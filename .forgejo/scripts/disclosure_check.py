@@ -170,10 +170,18 @@ def find(line, deny, known_object=None, only=None, commit_message=False):
 
 def scan(text, where, deny, known_object=None, commit_message=False):
     """Return list of 'where line L col C: category' strings."""
-    lines = text.split("\n") if commit_message else text.splitlines()
+    if commit_message:
+        lines = []
+        for chunk in text.split("\n"):
+            split = chunk.splitlines() or [""]
+            lines.extend((line, chunk == COPILOT_APP_COAUTHOR_TRAILER)
+                         for line in split)
+    else:
+        lines = [(line, False) for line in text.splitlines()]
     return ["%s line %d col %d: %s" % (where, ln, col + 1, cat)
-            for ln, line in enumerate(lines, 1)
-            for col, cat in find(line, deny, known_object, commit_message=commit_message)]
+            for ln, (line, allow_trailer) in enumerate(lines, 1)
+            for col, cat in find(line, deny, known_object,
+                                 commit_message=allow_trailer)]
 
 
 def git(*args):

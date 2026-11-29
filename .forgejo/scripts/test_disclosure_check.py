@@ -58,6 +58,20 @@ class CommitMessagePolicy(unittest.TestCase):
                     <= {hit.rsplit(": ", 1)[1] for hit in hits}
                 )
 
+    def test_merge_rules_still_see_lines_after_non_lf_separators(self):
+        for separator in ("\r", "\v", "\f", "\x1c", "\x85", "\u2028"):
+            with self.subTest(separator=repr(separator)):
+                hits = dc.scan(
+                    "ordinary text" + separator + "Merge branch 'private-change'",
+                    "commit test",
+                    None,
+                    commit_message=True,
+                )
+                self.assertIn(
+                    "default-merge-text",
+                    {hit.rsplit(": ", 1)[1] for hit in hits},
+                )
+
     def test_near_miss_trailers_are_rejected(self):
         near_misses = (
             COPILOT_TRAILER.lower(),

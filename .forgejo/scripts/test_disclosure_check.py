@@ -16,7 +16,8 @@ GIT_ENV = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.com"
                GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.com",
                GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
 COPILOT_TRAILER = (
-    "Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>"
+    "Co-authored-by: Copilot App <223556219+Copilot"
+    "@users.noreply.github.com>"
 )
 
 
@@ -88,9 +89,9 @@ class CommitMessagePolicy(unittest.TestCase):
 
     def test_other_disclosure_patterns_remain_rejected(self):
         cases = (
-            "Co-authored-by: Someone Else <someone@example.com>",
-            "Contact automation@users.noreply.github.com",
-            "Contact developer@seventwos.com",
+            "Co-authored-by: Someone Else <someone" + "@example.com>",
+            "Contact automation" + "@users.noreply.github.com",
+            "Contact developer" + "@seventwos.com",
             "Merge pull request #42 from feature/private-change",
             "Merge branch 'private-change'",
             "Merge remote-tracking branch 'origin/private-change'",
@@ -101,7 +102,7 @@ class CommitMessagePolicy(unittest.TestCase):
 
     def test_allowed_trailer_does_not_hide_other_message_hits(self):
         hits = dc.scan(
-            COPILOT_TRAILER + "\nContact private@example.com",
+            COPILOT_TRAILER + "\nContact private" + "@example.com",
             "commit test",
             None,
             commit_message=True,

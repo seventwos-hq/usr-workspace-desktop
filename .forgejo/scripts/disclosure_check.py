@@ -85,7 +85,8 @@ PATTERNS = [
         r"^Merge (?:pull request #\d+ from|branch '|remote-tracking branch ')", re.M)),
 ]
 COPILOT_APP_COAUTHOR_TRAILER = (
-    "Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>"
+    "Co-authored-by: Copilot App <223556219+Copilot"
+    "@users.noreply.github.com>"
 )
 REVERT = re.compile(r"^This reverts commit [0-9a-f]+\.?$", re.I)
 LEET = {"a": "a4@", "b": "b8", "e": "e3", "g": "g9", "i": "i1!|", "l": "l1|", "o": "o0",

@@ -74,6 +74,38 @@ describe("theme schema", () => {
         expect(() => parseEnvelope({ keyId: "x", payloadBytes: "!!!", signature: "AAAA" })).toThrow();
         expect(() => parseEnvelope({ keyId: "x", payloadBytes: "e30=", signature: "AAAA", extra: true })).toThrow();
     });
+    it("accepts only bounded explicit SVG icon slot records", () => {
+        const icons = {
+            brand: { viewBox: [0, 0, 24, 24], paths: [{ d: "M2 2h20v20H2z", fillRule: "nonzero" }] },
+            search: { viewBox: [0, 0, 24, 24], paths: [{ d: "M3 3l18 18" }] },
+        };
+        expect(() => parseTheme({ ...theme, icons })).not.toThrow();
+        expect(() => parseTheme({ ...theme, icons: STOCK_THEME.icons })).not.toThrow();
+        expect(Object.keys(STOCK_THEME.icons)).toEqual([
+            "brand",
+            "search",
+            "compose",
+            "send",
+            "notifications",
+            "settings",
+            "space",
+            "room",
+        ]);
+        expect(() => parseTheme({ ...theme, icons: { ...icons, extra: icons.brand } })).toThrow();
+        expect(() => parseTheme({ ...theme, icons: { brand: { ...icons.brand, viewBox: [0, 0, 0, 0] } } })).toThrow();
+        expect(() =>
+            parseTheme({
+                ...theme,
+                icons: { brand: { ...icons.brand, paths: [{ ...icons.brand.paths[0], href: "https://x.test/a" }] } },
+            }),
+        ).toThrow();
+        expect(() =>
+            parseTheme({ ...theme, icons: { brand: { ...icons.brand, paths: [{ d: "url(#paint)" }] } } }),
+        ).toThrow();
+        expect(() =>
+            parseTheme({ ...theme, icons: { brand: { ...icons.brand, paths: Array(33).fill(icons.brand.paths[0]) } } }),
+        ).toThrow();
+    });
     it("rejects active content, security colours, unbounded fonts and invalid icons", () => {
         expect(() => parseTheme({ ...theme, name: "<script>x</script>" })).toThrow();
         expect(() => parseTheme({ ...theme, name: "Theme: alpha" })).toThrow();

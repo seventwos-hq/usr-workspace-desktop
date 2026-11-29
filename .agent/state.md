@@ -23,3 +23,5 @@ OCR lifecycle fix: renderer initialise deterministically requests a trusted acce
 OCR blocker remediation: requestThemeLogin now performs a scoped one-shot access-token request through the shared helper, logs in only after receiving its response, and no longer competes through a permanent userAccessToken listener; preload themeLogin requires its session key. Targeted RED/GREEN complete: ipc.test.ts 16 passed.
 
 Final OCR verification: desktop Vitest 19 files / 234 passed, 2 skipped; changed-file oxlint 0 warnings/errors; desktop src and node TypeScript checks passed; pr-preflight passed; PR #74 title set to WIP.
+
+PR #76 handoff verification: focused desktop Vitest 23/23 passed; upstream patch policy and 69/69 policy unit tests passed; desktop all-stage typecheck, changed-file oxlint, and pr-preflight passed. Pinned web bundle production build passed with 11 patches. Electron build passed TS/resources/unpacked packaging but final deb assembly hit EDQUOT despite 40G reported free. Generated artifacts cleaned.

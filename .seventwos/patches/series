@@ -11,3 +11,4 @@
 0007-point-help-links-at-existing-pages.patch  Help, logo and verification links point at seventwos.com pages that exist; drop the dead develop link
 0008-carry-remaining-web-delta.patch  Fix a type error in the QR code test helper
 0009-desktop-share-feedback.patch  Add Panel 1 Share feedback button and zero-LLM public GitHub issue popover
+# Theme patches start from 0010 onward.

@@ -310,6 +310,13 @@ export default defineConfig({
     },
     overrides: [
         {
+            files: ["packages/shared-components/src/core/i18n/I18nApi.ts"],
+            rules: {
+                // The implementation accepts a union; the overload narrows it at call sites.
+                "typescript/no-unnecessary-type-assertion": "off",
+            },
+        },
+        {
             files: ["apps/web/src/**/*", "{packages,modules}/*/src/**/*"],
             rules: {
                 "no-restricted-globals": [

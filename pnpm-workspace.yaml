@@ -41,8 +41,6 @@ catalog:
     vitest: 5.0.5
     "@vitest/coverage-v8": 5.0.5
     "@vitest/browser-playwright": 5.0.5
-    "@vitest/browser": 5.0.5
-    "@vitest/spy": 5.0.5
     "@vitest/ui": 5.0.5
     "@vitejs/plugin-react": 6.1.2
     unplugin-dts: 1.1.2
@@ -106,16 +104,12 @@ allowBuilds:
     pkcs11js: false
 
 patchedDependencies:
-    # Workaround for missing types export
-    "@vector-im/matrix-wysiwyg": patches/@vector-im__matrix-wysiwyg.patch
     # Workaround for lack of React 19 support
     react-blurhash: patches/react-blurhash.patch
     # Workaround for https://github.com/nfrasser/linkifyjs/issues/429
     linkify-html: patches/linkify-html.patch
     # Workaround to access a private API
     "@types/auto-launch": patches/@types__auto-launch.patch
-    # Workaround for missing return types
-    postcss-mixins: patches/postcss-mixins.patch
     # Workaround for some babel rules being false positively flagged
     knip: patches/knip.patch
     # Workaround for being stuck on an old version of plist due to electron-builder not supporting ESM yet

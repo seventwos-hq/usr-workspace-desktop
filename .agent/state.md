@@ -26,3 +26,7 @@ Forgejo quote follow-up (29 Nov 2026 UTC): rerun 3910 parsed double-quoted hashF
 PR #70 delegated verification (29 Nov 2026 UTC): exact pushed head 24d1ae9dc5 returns success for disclosure, alibaba-ocr-disclosure, pr-check, semgrep, security, and upstream-verify. OCR code review remains pending solely because the PR title is WIP. Focused pytest 4/4, lint:js, sequential workspace lint:types, and pr-preflight pass; direct Vitest is gated by devq and queued behind cargo work.
 
 PR #70 rebase/recheck (29 Nov 2026 UTC): rebased ca7537639c onto current origin/main with no replay or conflicts. Verified merge-base HEAD==origin/main and merge-tree clean. Forgejo pr-check failure cause was invalid hashFiles expression quoting; fix is retained as hashFiles single-quoted syntax. Focused pytest 4/4, workflow lint PASS, bounded devq Vitest 18 files/212 passed/2 skipped. A scoped pnpm lint:js invocation was non-actionable because oxlint ignores Python/YAML paths (0 files).
+
+Judge fix WIP: verify_head enforces import policy, pin tag, HEAD tree, and patches.
+
+Judge follow-up: restored unconditional verify-head tree/patch checks with drift regression; absent apps/web now enforces import allowlist and pinned tag. Verification: 95 upstream policy tests PASS; both upstream_verify modes PASS; pr-preflight PASS (merge_clean=True).

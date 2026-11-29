@@ -1,6 +1,6 @@
 # Signing and dependency inventory
 
-Static review of `develop` (no builds run). Scope: desktop code signing, the web bundle source, and other
+Static review of `main` (no builds run). Scope: desktop code signing, the web bundle source, and other
 upstream-controlled sources. Nothing here changes behaviour.
 
 ## 1. Code signing

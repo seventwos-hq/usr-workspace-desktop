@@ -7,7 +7,7 @@ Element Web contains two sets of Playwright tests:
 1. **Element Web E2E Tests** (`playwright/e2e/`) - Full end-to-end tests of the Element Web application with real homeserver instances
 2. **Shared Components Tests** (`packages/shared-components/`) - Visual regression tests for the shared component library using Storybook
 
-Both test suites run automatically in CI on every pull request and on every merge to develop & master.
+Both test suites run automatically in CI on every pull request and on every merge to main.
 
 ## Prerequisites
 

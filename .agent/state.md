@@ -30,3 +30,18 @@ PR #70 rebase/recheck (29 Nov 2026 UTC): rebased ca7537639c onto current origin/
 Judge fix WIP: verify_head enforces import policy, pin tag, HEAD tree, and patches.
 
 Judge follow-up: restored unconditional verify-head tree/patch checks with drift regression; absent apps/web now enforces import allowlist and pinned tag. Verification: 95 upstream policy tests PASS; both upstream_verify modes PASS; pr-preflight PASS (merge_clean=True).
+
+Split follow-up checkpoint (29 Nov 2026 UTC): main-based docs/scripts branch isolates the excluded scope from PR #71. upstream_verify PASS (no import); pytest 98 passed, 43 subtests, 1 failed because test_repository_does_not_track_apps_web depends on PR #71 removing apps/web. Keep local until PR #71 merges, then rebase and run full gates.
+
+
+PR #71 follow-up rebase (29 Nov 2026 UTC): #71 squash-merged as 0f26dd12da; removed its worktree/local branch. Rebased chore/patch-build-documentation cleanly onto updated origin/main at a18bc18332. Running unit tests, upstream_verify, and pr-preflight before Draft WIP PR.
+
+Judge PR #73 follow-up (29 Nov 2026 UTC): converted build patch-path contracts to unittest.TestCase discovery and retained feedback slot as an index assertion; focused 4/4 PASS.
+
+Restored import-plus-patches verifier regression coverage; focused contract PASS.
+
+Hardened isolated archive extraction: reject invalid roots/member paths, require directory root, safely validate pre-3.12 fallback, and use sys.executable. Focused extraction tests PASS.
+
+Updated upstream intake documentation to reference scripts/upstream/build_webapp.py.
+
+Final verification: unittest 101 PASS (including 6 discovered build patch-path contracts); upstream_verify --base origin/main --head HEAD --verify-head PASS; pr-preflight PASS, merge_clean=True.

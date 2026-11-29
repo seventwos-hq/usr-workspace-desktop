@@ -395,6 +395,7 @@ app.on("ready", async () => {
     ); // Use Mac OS 15+ native picker
 
     setupMediaAuth(global.mainWindow);
+
 });
 
 app.on("window-all-closed", () => {

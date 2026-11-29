@@ -63,12 +63,21 @@ contextBridge.exposeInMainWorld("electron", {
         supportsBadgeOverlay: boolean;
     }> {
         ipcRenderer.emit("initialise");
+        ipcRenderer.send("requestThemeLogin");
         const [{ protocol, sessionId }, config, supportedSettings] = await Promise.all([
             ipcRenderer.invoke("getProtocol"),
             ipcRenderer.invoke("getConfig"),
             ipcRenderer.invoke("getSupportedSettings"),
         ]);
         return { protocol, sessionId, config, supportedSettings, supportsBadgeOverlay: process.platform === "win32" };
+    },
+
+    async getVerifiedTheme(sessionKey?: string): Promise<unknown> {
+        return ipcRenderer.invoke("getVerifiedTheme", sessionKey);
+    },
+
+    async themeLogin(sessionKey: string): Promise<void> {
+        return ipcRenderer.invoke("themeLogin", sessionKey);
     },
 
     async setSettingValue(settingName: string, value: any): Promise<void> {

@@ -1,5 +1,7 @@
-"""Tests for disclosure_check whole-file (UTF-16/32) scanning. Run: python3 -m unittest discover -s .forgejo/scripts"""
+"""Tests for disclosure_check. Run: python3 -m unittest discover -s .forgejo/scripts"""
 import codecs
+import contextlib
+import io
 import os
 import re
 import subprocess
@@ -13,6 +15,99 @@ import disclosure_check as dc  # noqa: E402
 GIT_ENV = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.com",
                GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.com",
                GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
+COPILOT_TRAILER = (
+    "Co-authored-by: Copilot App <223556219+Copilot"
+    "@users.noreply.github.com>"
+)
+
+
+class CommitMessagePolicy(unittest.TestCase):
+    @staticmethod
+    def categories(text, commit_message=True):
+        return {category for _, category in dc.find(
+            text, None, commit_message=commit_message
+        )}
+
+    def test_exact_mandatory_trailer_is_allowed_in_commit_messages(self):
+        self.assertEqual(set(), self.categories(COPILOT_TRAILER))
+
+    def test_exact_trailer_is_not_allowed_outside_commit_messages(self):
+        self.assertEqual(
+            {"co-author-trailer", "email"},
+            self.categories(COPILOT_TRAILER, commit_message=False),
+        )
+
+    def test_exact_trailer_does_not_bypass_denylist(self):
+        hits = dc.find(
+            COPILOT_TRAILER,
+            dc.compile_terms(["Copilot"]),
+            commit_message=True,
+        )
+        self.assertIn("denylist", {category for _, category in hits})
+
+    def test_non_lf_separators_are_not_normalized_out_of_commit_messages(self):
+        for separator in ("\r", "\v", "\f", "\x1c", "\x85", "\u2028"):
+            with self.subTest(separator=repr(separator)):
+                hits = dc.scan(
+                    COPILOT_TRAILER + separator,
+                    "commit test",
+                    None,
+                    commit_message=True,
+                )
+                self.assertTrue(
+                    {"co-author-trailer", "email"}
+                    <= {hit.rsplit(": ", 1)[1] for hit in hits}
+                )
+
+    def test_merge_rules_still_see_lines_after_non_lf_separators(self):
+        for separator in ("\r", "\v", "\f", "\x1c", "\x85", "\u2028"):
+            with self.subTest(separator=repr(separator)):
+                hits = dc.scan(
+                    "ordinary text" + separator + "Merge branch 'private-change'",
+                    "commit test",
+                    None,
+                    commit_message=True,
+                )
+                self.assertIn(
+                    "default-merge-text",
+                    {hit.rsplit(": ", 1)[1] for hit in hits},
+                )
+
+    def test_near_miss_trailers_are_rejected(self):
+        near_misses = (
+            COPILOT_TRAILER.lower(),
+            COPILOT_TRAILER + " ",
+            COPILOT_TRAILER.replace("Copilot App", "Copilot Bot"),
+            COPILOT_TRAILER.replace("223556219+", "223556218+"),
+            COPILOT_TRAILER.replace("+Copilot", "+copilot"),
+        )
+        for text in near_misses:
+            with self.subTest(text=text):
+                self.assertTrue(
+                    {"co-author-trailer", "email"} & self.categories(text)
+                )
+
+    def test_other_disclosure_patterns_remain_rejected(self):
+        cases = (
+            "Co-authored-by: Someone Else <someone" + "@example.com>",
+            "Contact automation" + "@users.noreply.github.com",
+            "Contact developer" + "@seventwos.com",
+            "Merge pull request #42 from feature/private-change",
+            "Merge branch 'private-change'",
+            "Merge remote-tracking branch 'origin/private-change'",
+        )
+        for text in cases:
+            with self.subTest(text=text):
+                self.assertTrue(self.categories(text))
+
+    def test_allowed_trailer_does_not_hide_other_message_hits(self):
+        hits = dc.scan(
+            COPILOT_TRAILER + "\nContact private" + "@example.com",
+            "commit test",
+            None,
+            commit_message=True,
+        )
+        self.assertTrue(any(hit.endswith(": email") for hit in hits))
 
 
 class RepoCase(unittest.TestCase):
@@ -28,16 +123,51 @@ class RepoCase(unittest.TestCase):
     def git(self, *args):
         return subprocess.run(("git",) + args, check=True, capture_output=True, env=GIT_ENV).stdout
 
-    def commit(self, files):
+    def commit(self, files, message="c"):
         for name, data in files.items():
             with open(name, "wb") as f:
                 f.write(data)
         self.git("add", "-A")
-        self.git("commit", "-q", "-m", "c")
+        self.git("commit", "-q", "-m", message)
         return self.git("rev-parse", "HEAD").decode().strip()
 
     def scan(self, base):
         return dc.scan_content(base, self.deny)
+
+
+class CommitMessageRange(RepoCase):
+    def run_check(self, base):
+        with (
+            contextlib.redirect_stdout(io.StringIO()) as stdout,
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            status = dc.main([
+                "--range", base + "..HEAD",
+                "--no-author-check",
+            ])
+        return status, stdout.getvalue()
+
+    def test_range_allows_exact_mandatory_trailer(self):
+        base = self.commit({"a.txt": b"base\n"})
+        self.commit(
+            {"a.txt": b"changed\n"},
+            "allowed\n\n" + COPILOT_TRAILER,
+        )
+        self.assertEqual((0, ""), self.run_check(base))
+
+    def test_range_still_checks_commits_after_allowed_trailer(self):
+        base = self.commit({"a.txt": b"base\n"})
+        self.commit(
+            {"a.txt": b"allowed\n"},
+            "allowed\n\n" + COPILOT_TRAILER,
+        )
+        self.commit(
+            {"a.txt": b"blocked\n"},
+            "Merge branch 'private-change'\n\n" + COPILOT_TRAILER,
+        )
+        status, output = self.run_check(base)
+        self.assertEqual(1, status)
+        self.assertIn("default-merge-text", output)
 
 
 class WideContent(RepoCase):

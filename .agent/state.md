@@ -10,3 +10,5 @@ Review fix (26 Nov 2026 UTC): addressed OCR blocking findings by fail-closing re
 Follow-up (26 Nov 2026 UTC): explicitly fetch non-local PR/merge-group base SHAs before upstream verification; added a regression contract test for fail-closed base selection, HEAD verification, and SHA fetch. Verification: 47 upstream/workflow policy tests pass; workflow lint pass; upstream_verify PR-scope pass.
 
 Follow-up verification fix (26 Nov 2026 UTC): separated PR-diff allowlist validation from unconditional HEAD tree verification so unrelated workflow/script changes do not masquerade as an import; regression now includes an unrelated README change. Verification: 47 policy tests, workflow lint, PR-scope and --verify-head upstream checks pass.
+
+Disclosure policy fix (29 Nov 2026 UTC): exact mandatory Copilot App co-author trailer is being limited to commit messages while other trailers, emails, merge defaults, ranges, and file-content checks remain unchanged. Focused commit-policy and UTF-16/32 content tests pass; PR and original local feature-commit verification remain pending.

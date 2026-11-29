@@ -18,6 +18,8 @@ Allowances (to keep false positives low):
   0.0.0.0 and 127.0.0.1 are allowed;
 - 'This reverts commit <sha>' lines are ignored for the long-hex check, and
   40/64-char hex that names an object in the local git repo is allowed;
+- the exact mandatory Copilot App co-author trailer is allowed only in
+  commit messages;
 - hex strings are only flagged at 32+ chars, base64-like at 40+ chars
   that mix letters and digits and are not plain file paths.
 
@@ -82,6 +84,10 @@ PATTERNS = [
     ("default-merge-text", re.compile(
         r"^Merge (?:pull request #\d+ from|branch '|remote-tracking branch ')", re.M)),
 ]
+COPILOT_APP_COAUTHOR_TRAILER = (
+    "Co-authored-by: Copilot App <223556219+Copilot"
+    "@users.noreply.github.com>"
+)
 REVERT = re.compile(r"^This reverts commit [0-9a-f]+\.?$", re.I)
 LEET = {"a": "a4@", "b": "b8", "e": "e3", "g": "g9", "i": "i1!|", "l": "l1|", "o": "o0",
         "s": "s5$", "t": "t7"}
@@ -139,7 +145,7 @@ def is_object_id(g, known_object):
             and re.fullmatch(r"[0-9a-fA-F]+", g) is not None and known_object(g.lower()))
 
 
-def find(line, deny, known_object=None, only=None):
+def find(line, deny, known_object=None, only=None, commit_message=False):
     """Return sorted unique (col, category) hits in one line."""
     found = []
     if deny is not None:
@@ -152,6 +158,9 @@ def find(line, deny, known_object=None, only=None):
             continue
         for m in rx.finditer(line):
             g = m.group()
+            if (commit_message and line == COPILOT_APP_COAUTHOR_TRAILER
+                    and cat in ("email", "co-author-trailer")):
+                continue
             if cat == "long-base64" and not (re.search(r"\d", g) and re.search(r"[A-Za-z]", g)):
                 continue
             if cat in ("long-hex", "long-base64") and is_object_id(g, known_object):
@@ -160,11 +169,20 @@ def find(line, deny, known_object=None, only=None):
     return sorted({f for f in found if only is None or f[1] in only})
 
 
-def scan(text, where, deny, known_object=None):
+def scan(text, where, deny, known_object=None, commit_message=False):
     """Return list of 'where line L col C: category' strings."""
+    if commit_message:
+        lines = []
+        for chunk in text.split("\n"):
+            split = chunk.splitlines() or [""]
+            lines.extend((line, chunk == COPILOT_APP_COAUTHOR_TRAILER)
+                         for line in split)
+    else:
+        lines = [(line, False) for line in text.splitlines()]
     return ["%s line %d col %d: %s" % (where, ln, col + 1, cat)
-            for ln, line in enumerate(text.splitlines(), 1)
-            for col, cat in find(line, deny, known_object)]
+            for ln, (line, allow_trailer) in enumerate(lines, 1)
+            for col, cat in find(line, deny, known_object,
+                                 commit_message=allow_trailer)]
 
 
 def git(*args):
@@ -440,7 +458,8 @@ def main(argv=None):
                 # public author identity: only the denylist applies
                 hits += [h for h in scan(text, where, deny) if h.endswith(": denylist")]
         else:
-            hits += scan(text, where, deny, known)
+            hits += scan(text, where, deny, known,
+                         commit_message=where.startswith("commit "))
     for h in hits:
         print(h)
     for h in content_hits:

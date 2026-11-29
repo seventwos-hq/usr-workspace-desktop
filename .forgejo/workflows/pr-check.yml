@@ -20,6 +20,11 @@ jobs:
       npm_config_network_concurrency: "6"
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/pnpm-store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
       - run: |
           corepack enable
           pnpm config set --location=global store-dir /tmp/pnpm-store

@@ -10,3 +10,19 @@ Review fix (26 Nov 2026 UTC): addressed OCR blocking findings by fail-closing re
 Follow-up (26 Nov 2026 UTC): explicitly fetch non-local PR/merge-group base SHAs before upstream verification; added a regression contract test for fail-closed base selection, HEAD verification, and SHA fetch. Verification: 47 upstream/workflow policy tests pass; workflow lint pass; upstream_verify PR-scope pass.
 
 Follow-up verification fix (26 Nov 2026 UTC): separated PR-diff allowlist validation from unconditional HEAD tree verification so unrelated workflow/script changes do not masquerade as an import; regression now includes an unrelated README change. Verification: 47 policy tests, workflow lint, PR-scope and --verify-head upstream checks pass.
+
+Card 1917816036212606634 (29 Nov 2026 UTC): isolated worktree card/1917816036212606634-desktop-debt-wins from origin/main. Scope: add lockfile-keyed pnpm store cache to Forgejo pr-check; preserve existing install retry policy.
+
+Verification (29 Nov 2026 UTC): cache contract RED then GREEN; lint:js PASS (0 warnings/errors); workspace lint:types PASS; desktop Vitest 18 files, 212 passed, 2 skipped. Full pnpm lint blocked on 35 pre-existing format issues; changed implementation remains surgical. Next: preflight, push, Draft PR.
+
+Push gate follow-up: reproduced long-base64 false positive on generated card branch. Added a narrow card/<digits>- prefix normalization in disclosure checker with regressions for card and non-card branches. Focused suite 3 passed; exact branch checker 0 hits.
+
+CI repair (29 Nov 2026 UTC): PR #70 root causes were Forgejo rejecting an unquoted hashFiles lockfile expression and the trusted base checker flagging the generated card numeric prefix. Added runner-compatible quoting and normalized only the card prefix in disclosure.yml before passing the branch to the unchanged base checker. RED/GREEN: 2 failures then 4 focused tests passed; exact base-checker repro passes with normalized branch. Commit 7e363146cd.
+
+Verification closeout (29 Nov 2026 UTC): focused pytest 4 passed; pnpm lint:js passed (0 warnings/errors); sequential workspace lint:types passed; devq desktop Vitest with --maxWorkers=2 passed 18 files, 212 tests passed, 2 skipped; pr-preflight passed merge_clean=True. Push-ready commits 7e363146cd and af4827c234.
+
+Forgejo quote follow-up (29 Nov 2026 UTC): rerun 3910 parsed double-quoted hashFiles expression but Forgejo expressions only accept single-quoted strings. Changed to hashFiles('pnpm-lock.yaml') and matching contract; focused 4/4 passed. Commit c4098eac39.
+
+PR #70 delegated verification (29 Nov 2026 UTC): exact pushed head 24d1ae9dc5 returns success for disclosure, alibaba-ocr-disclosure, pr-check, semgrep, security, and upstream-verify. OCR code review remains pending solely because the PR title is WIP. Focused pytest 4/4, lint:js, sequential workspace lint:types, and pr-preflight pass; direct Vitest is gated by devq and queued behind cargo work.
+
+PR #70 rebase/recheck (29 Nov 2026 UTC): rebased ca7537639c onto current origin/main with no replay or conflicts. Verified merge-base HEAD==origin/main and merge-tree clean. Forgejo pr-check failure cause was invalid hashFiles expression quoting; fix is retained as hashFiles single-quoted syntax. Focused pytest 4/4, workflow lint PASS, bounded devq Vitest 18 files/212 passed/2 skipped. A scoped pnpm lint:js invocation was non-actionable because oxlint ignores Python/YAML paths (0 files).

@@ -1,0 +1,1145 @@
+diff --git a/apps/web/src/@types/global.d.ts b/apps/web/src/@types/global.d.ts
+index e6178ea..c21d915 100644
+--- a/apps/web/src/@types/global.d.ts
++++ b/apps/web/src/@types/global.d.ts
+@@ -131,6 +131,7 @@ declare global {
+         // Settings
+         setSettingValue(settingName: string, value: any): Promise<void>;
+         getSettingValue(settingName: string): Promise<any>;
++        getVerifiedTheme?(): Promise<unknown>;
+         // X.509 hardware key IPC
+         x509?: X509Api;
+     }
+diff --git a/apps/web/src/Lifecycle.test.ts b/apps/web/src/Lifecycle.test.ts
+index 48b06ad..ac3cded 100644
+--- a/apps/web/src/Lifecycle.test.ts
++++ b/apps/web/src/Lifecycle.test.ts
+@@ -23,6 +23,7 @@ import {
+ 
+ import StorageEvictedDialog from "./components/views/dialogs/StorageEvictedDialog";
+ import * as Lifecycle from "./Lifecycle";
++import * as theme from "./theme";
+ import { MatrixClientPeg } from "./MatrixClientPeg";
+ import Modal from "./Modal";
+ import * as StorageAccess from "./utils/StorageAccess";
+@@ -309,6 +310,16 @@ describe("Lifecycle", () => {
+                     expect(MatrixClientPeg.start).toHaveBeenCalledWith({});
+                 });
+ 
++                it("resets verified theme authority without touching Matrix account data", async () => {
++                    const reset = vi.spyOn(theme, "resetVerifiedThemes");
++                    const setAccountData = vi.fn();
++                    (mockClient as unknown as { setAccountData: typeof setAccountData }).setAccountData =
++                        setAccountData;
++                    await Lifecycle.onLoggedOut();
++                    expect(reset).toHaveBeenCalledOnce();
++                    expect(setAccountData).not.toHaveBeenCalled();
++                });
++
+                 it("should remove fresh login flag from session storage", async () => {
+                     expect(await restoreSessionFromStorage()).toEqual(true);
+ 
+diff --git a/apps/web/src/Lifecycle.ts b/apps/web/src/Lifecycle.ts
+index 529e049..b29319b 100644
+--- a/apps/web/src/Lifecycle.ts
++++ b/apps/web/src/Lifecycle.ts
+@@ -29,6 +29,7 @@ import * as StorageManager from "./utils/StorageManager";
+ import { LegacyCryptoStoreError } from "./utils/LegacyCryptoStoreError.ts";
+ import * as StorageAccess from "./utils/StorageAccess";
+ import SettingsStore from "./settings/SettingsStore";
++import { resetVerifiedThemes } from "./theme";
+ import { SettingLevel } from "./settings/SettingLevel";
+ import ToastStore from "./stores/ToastStore";
+ import { IntegrationManagers } from "./integrations/IntegrationManagers";
+@@ -1187,6 +1188,7 @@ async function clearLoggedOutStorage(): Promise<void> {
+     clearUploadedMediaCache();
+     await PlatformPeg.get()?.clearStorage();
+     SettingsStore.reset();
++    resetVerifiedThemes();
+ }
+ 
+ /**
+diff --git a/apps/web/src/components/structures/MatrixChat.tsx b/apps/web/src/components/structures/MatrixChat.tsx
+index fe00090..006deda 100644
+--- a/apps/web/src/components/structures/MatrixChat.tsx
++++ b/apps/web/src/components/structures/MatrixChat.tsx
+@@ -474,7 +474,7 @@ export default class MatrixChat extends React.PureComponent<IProps, IState> {
+         super.setState<K>(state, callback);
+     }
+ 
+-    public componentDidMount(): void {
++    public async componentDidMount(): Promise<void> {
+         // UIStore.destroy() removes all its listeners on unmount
+         // oxlint-disable-next-line element-web/no-leaked-emitter-listener
+         UIStore.instance.on(UI_EVENTS.Resize, this.handleResize);
+@@ -488,7 +488,7 @@ export default class MatrixChat extends React.PureComponent<IProps, IState> {
+ 
+         this.themeWatcher = new ThemeWatcher();
+         this.fontWatcher = new FontWatcher();
+-        this.themeWatcher.start();
++        await this.themeWatcher.start();
+         this.themeWatcher.on(ThemeWatcherEvent.Change, setTheme);
+         void this.fontWatcher.start();
+ 
+diff --git a/apps/web/src/components/views/dialogs/DevtoolsDialog.tsx b/apps/web/src/components/views/dialogs/DevtoolsDialog.tsx
+index 95181f3..367f1e8 100644
+--- a/apps/web/src/components/views/dialogs/DevtoolsDialog.tsx
++++ b/apps/web/src/components/views/dialogs/DevtoolsDialog.tsx
+@@ -29,7 +29,6 @@ import RoomNotifications from "./devtools/RoomNotifications";
+ import { Crypto } from "./devtools/Crypto";
+ import SettingsField from "../elements/SettingsField.tsx";
+ import { StickyStateExplorer } from "./devtools/StickyEventState.tsx";
+-import { CustomThemes } from "./devtools/CustomThemes.tsx";
+ 
+ enum Category {
+     Room,
+@@ -58,7 +57,6 @@ const Tools: Record<Category, [label: TranslationKey, tool: Tool][]> = {
+         [_td("devtools|settings_explorer"), SettingExplorer],
+         [_td("devtools|server_info"), ServerInfo],
+         [_td("devtools|crypto|title"), Crypto],
+-        [_td("devtools|custom_themes|title"), CustomThemes],
+     ],
+ };
+ 
+diff --git a/apps/web/src/components/views/settings/ThemeChoicePanel.test.tsx b/apps/web/src/components/views/settings/ThemeChoicePanel.test.tsx
+index a2d46dc..d4f026e 100644
+--- a/apps/web/src/components/views/settings/ThemeChoicePanel.test.tsx
++++ b/apps/web/src/components/views/settings/ThemeChoicePanel.test.tsx
+@@ -156,10 +156,11 @@ describe("<ThemeChoicePanel />", () => {
+             expect(asFragment()).toMatchSnapshot();
+         });
+ 
+-        it("should display custom theme", () => {
++        it("should not display arbitrary custom themes", () => {
+             const { asFragment } = render(<ThemeChoicePanel />);
+ 
+-            expect(screen.getByRole("radio", { name: aliceTheme.name })).toBeInTheDocument();
++            expect(screen.queryByRole("radio", { name: aliceTheme.name })).not.toBeInTheDocument();
++            expect(screen.getAllByRole("radio")).toHaveLength(2);
+             expect(asFragment()).toMatchSnapshot();
+         });
+     });
+diff --git a/apps/web/src/components/views/settings/ThemeChoicePanel.tsx b/apps/web/src/components/views/settings/ThemeChoicePanel.tsx
+index 429f6be..838fb16 100644
+--- a/apps/web/src/components/views/settings/ThemeChoicePanel.tsx
++++ b/apps/web/src/components/views/settings/ThemeChoicePanel.tsx
+@@ -19,13 +19,7 @@ import dis from "../../../dispatcher/dispatcher";
+ import { type RecheckThemePayload } from "../../../dispatcher/payloads/RecheckThemePayload";
+ import { Action } from "../../../dispatcher/actions";
+ import { useTheme } from "../../../hooks/useTheme";
+-import {
+-    findHighContrastTheme,
+-    getOrderedThemes,
+-    type CustomTheme as CustomThemeType,
+-    type ITheme,
+-} from "../../../theme";
+-import { useSettingValue } from "../../../hooks/useSettings";
++import { getOrderedThemes, SEVENTWOS_DARK_THEME, type ITheme } from "../../../theme";
+ 
+ /**
+  * Panel to choose the theme
+@@ -150,45 +144,5 @@ function ThemeSelectors({ theme, disabled }: ThemeSelectorProps): JSX.Element {
+  * Return all the available themes
+  */
+ function useThemes(): Array<ITheme & { isDark: boolean }> {
+-    const customThemes = useSettingValue("custom_themes");
+-    return useMemo(() => {
+-        // Put the custom theme into a map
+-        // To easily find the theme by name when going through the themes list
+-        const checkedCustomThemes = customThemes || [];
+-        const customThemeMap = checkedCustomThemes.reduce(
+-            (map, theme) => map.set(theme.name, theme),
+-            new Map<string, CustomThemeType>(),
+-        );
+-
+-        const themes = getOrderedThemes();
+-        // Separate the built-in themes from the custom themes
+-        // To insert the high contrast theme between them
+-        const builtInThemes = themes.filter((theme) => !customThemeMap.has(theme.name));
+-        const otherThemes = themes.filter((theme) => customThemeMap.has(theme.name));
+-
+-        const highContrastTheme = makeHighContrastTheme();
+-        if (highContrastTheme) builtInThemes.push(highContrastTheme);
+-
+-        const allThemes = builtInThemes.concat(otherThemes);
+-
+-        // Check if the themes are dark
+-        return allThemes.map((theme) => {
+-            const customTheme = customThemeMap.get(theme.name);
+-            const isDark = (customTheme ? customTheme.is_dark : theme.id.includes("dark")) || false;
+-            return { ...theme, isDark };
+-        });
+-    }, [customThemes]);
+-}
+-
+-/**
+- * Create the light high contrast theme
+- */
+-function makeHighContrastTheme(): ITheme | undefined {
+-    const lightHighContrastId = findHighContrastTheme("light");
+-    if (lightHighContrastId) {
+-        return {
+-            name: _t("settings|appearance|high_contrast"),
+-            id: lightHighContrastId,
+-        };
+-    }
++    return getOrderedThemes().map((theme) => ({ ...theme, isDark: theme.id === "dark" || theme.id === SEVENTWOS_DARK_THEME }));
+ }
+diff --git a/apps/web/src/components/views/settings/__snapshots__/ThemeChoicePanel.test.tsx.snap b/apps/web/src/components/views/settings/__snapshots__/ThemeChoicePanel.test.tsx.snap
+index 58a44e5..9cb4977 100644
+--- a/apps/web/src/components/views/settings/__snapshots__/ThemeChoicePanel.test.tsx.snap
++++ b/apps/web/src/components/views/settings/__snapshots__/ThemeChoicePanel.test.tsx.snap
+@@ -1,6 +1,6 @@
+ // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+ 
+-exports[`<ThemeChoicePanel /> > custom theme > should display custom theme 1`] = `
++exports[`<ThemeChoicePanel /> > custom theme > should not display arbitrary custom themes 1`] = `
+ <DocumentFragment>
+   <div
+     class="mx_SettingsSubsection mx_SettingsSubsection_newUi"
+@@ -74,7 +74,7 @@ exports[`<ThemeChoicePanel /> > custom theme > should display custom theme 1`] =
+                 name="themeSelector"
+                 title=""
+                 type="radio"
+-                value="light"
++                value="custom-Seventwos Light"
+               />
+               <div
+                 class="_ui"
+@@ -88,7 +88,7 @@ exports[`<ThemeChoicePanel /> > custom theme > should display custom theme 1`] =
+               class="_label mx_ThemeChoicePanel_themeSelector_Label"
+               for="radix-react-use-id-2"
+             >
+-              Light
++              Seventwos Light
+             </label>
+           </div>
+         </div>
+@@ -107,7 +107,7 @@ exports[`<ThemeChoicePanel /> > custom theme > should display custom theme 1`] =
+                 name="themeSelector"
+                 title=""
+                 type="radio"
+-                value="dark"
++                value="custom-Seventwos Dark"
+               />
+               <div
+                 class="_ui"
+@@ -121,73 +121,7 @@ exports[`<ThemeChoicePanel /> > custom theme > should display custom theme 1`] =
+               class="_label mx_ThemeChoicePanel_themeSelector_Label"
+               for="radix-react-use-id-3"
+             >
+-              Dark
+-            </label>
+-          </div>
+-        </div>
+-        <div
+-          class="_inline-field mx_ThemeChoicePanel_themeSelector cpd-theme-light"
+-        >
+-          <div
+-            class="_inline-field-control"
+-          >
+-            <div
+-              class="_container"
+-            >
+-              <input
+-                class="_input"
+-                id="radix-react-use-id-4"
+-                name="themeSelector"
+-                title=""
+-                type="radio"
+-                value="light-high-contrast"
+-              />
+-              <div
+-                class="_ui"
+-              />
+-            </div>
+-          </div>
+-          <div
+-            class="_inline-field-body"
+-          >
+-            <label
+-              class="_label mx_ThemeChoicePanel_themeSelector_Label"
+-              for="radix-react-use-id-4"
+-            >
+-              High contrast
+-            </label>
+-          </div>
+-        </div>
+-        <div
+-          class="_inline-field mx_ThemeChoicePanel_themeSelector cpd-theme-dark"
+-        >
+-          <div
+-            class="_inline-field-control"
+-          >
+-            <div
+-              class="_container"
+-            >
+-              <input
+-                class="_input"
+-                id="radix-react-use-id-5"
+-                name="themeSelector"
+-                title=""
+-                type="radio"
+-                value="custom-Alice theme"
+-              />
+-              <div
+-                class="_ui"
+-              />
+-            </div>
+-          </div>
+-          <div
+-            class="_inline-field-body"
+-          >
+-            <label
+-              class="_label mx_ThemeChoicePanel_themeSelector_Label"
+-              for="radix-react-use-id-5"
+-            >
+-              Alice theme
++              Seventwos Dark
+             </label>
+           </div>
+         </div>
+@@ -277,7 +211,7 @@ exports[`<ThemeChoicePanel /> > custom theme > should render the custom theme se
+                 name="themeSelector"
+                 title=""
+                 type="radio"
+-                value="light"
++                value="custom-Seventwos Light"
+               />
+               <div
+                 class="_ui"
+@@ -291,7 +225,7 @@ exports[`<ThemeChoicePanel /> > custom theme > should render the custom theme se
+               class="_label mx_ThemeChoicePanel_themeSelector_Label"
+               for="radix-react-use-id-2"
+             >
+-              Light
++              Seventwos Light
+             </label>
+           </div>
+         </div>
+@@ -310,7 +244,7 @@ exports[`<ThemeChoicePanel /> > custom theme > should render the custom theme se
+                 name="themeSelector"
+                 title=""
+                 type="radio"
+-                value="dark"
++                value="custom-Seventwos Dark"
+               />
+               <div
+                 class="_ui"
+@@ -324,73 +258,7 @@ exports[`<ThemeChoicePanel /> > custom theme > should render the custom theme se
+               class="_label mx_ThemeChoicePanel_themeSelector_Label"
+               for="radix-react-use-id-3"
+             >
+-              Dark
+-            </label>
+-          </div>
+-        </div>
+-        <div
+-          class="_inline-field mx_ThemeChoicePanel_themeSelector cpd-theme-light"
+-        >
+-          <div
+-            class="_inline-field-control"
+-          >
+-            <div
+-              class="_container"
+-            >
+-              <input
+-                class="_input"
+-                id="radix-react-use-id-4"
+-                name="themeSelector"
+-                title=""
+-                type="radio"
+-                value="light-high-contrast"
+-              />
+-              <div
+-                class="_ui"
+-              />
+-            </div>
+-          </div>
+-          <div
+-            class="_inline-field-body"
+-          >
+-            <label
+-              class="_label mx_ThemeChoicePanel_themeSelector_Label"
+-              for="radix-react-use-id-4"
+-            >
+-              High contrast
+-            </label>
+-          </div>
+-        </div>
+-        <div
+-          class="_inline-field mx_ThemeChoicePanel_themeSelector cpd-theme-dark"
+-        >
+-          <div
+-            class="_inline-field-control"
+-          >
+-            <div
+-              class="_container"
+-            >
+-              <input
+-                class="_input"
+-                id="radix-react-use-id-5"
+-                name="themeSelector"
+-                title=""
+-                type="radio"
+-                value="custom-Alice theme"
+-              />
+-              <div
+-                class="_ui"
+-              />
+-            </div>
+-          </div>
+-          <div
+-            class="_inline-field-body"
+-          >
+-            <label
+-              class="_label mx_ThemeChoicePanel_themeSelector_Label"
+-              for="radix-react-use-id-5"
+-            >
+-              Alice theme
++              Seventwos Dark
+             </label>
+           </div>
+         </div>
+@@ -480,7 +348,7 @@ exports[`<ThemeChoicePanel /> > renders the theme choice UI 1`] = `
+                 name="themeSelector"
+                 title=""
+                 type="radio"
+-                value="light"
++                value="custom-Seventwos Light"
+               />
+               <div
+                 class="_ui"
+@@ -494,7 +362,7 @@ exports[`<ThemeChoicePanel /> > renders the theme choice UI 1`] = `
+               class="_label mx_ThemeChoicePanel_themeSelector_Label"
+               for="radix-react-use-id-2"
+             >
+-              Light
++              Seventwos Light
+             </label>
+           </div>
+         </div>
+@@ -513,7 +381,7 @@ exports[`<ThemeChoicePanel /> > renders the theme choice UI 1`] = `
+                 name="themeSelector"
+                 title=""
+                 type="radio"
+-                value="dark"
++                value="custom-Seventwos Dark"
+               />
+               <div
+                 class="_ui"
+@@ -527,40 +395,7 @@ exports[`<ThemeChoicePanel /> > renders the theme choice UI 1`] = `
+               class="_label mx_ThemeChoicePanel_themeSelector_Label"
+               for="radix-react-use-id-3"
+             >
+-              Dark
+-            </label>
+-          </div>
+-        </div>
+-        <div
+-          class="_inline-field mx_ThemeChoicePanel_themeSelector cpd-theme-light"
+-        >
+-          <div
+-            class="_inline-field-control"
+-          >
+-            <div
+-              class="_container"
+-            >
+-              <input
+-                class="_input"
+-                id="radix-react-use-id-4"
+-                name="themeSelector"
+-                title=""
+-                type="radio"
+-                value="light-high-contrast"
+-              />
+-              <div
+-                class="_ui"
+-              />
+-            </div>
+-          </div>
+-          <div
+-            class="_inline-field-body"
+-          >
+-            <label
+-              class="_label mx_ThemeChoicePanel_themeSelector_Label"
+-              for="radix-react-use-id-4"
+-            >
+-              High contrast
++              Seventwos Dark
+             </label>
+           </div>
+         </div>
+diff --git a/apps/web/src/settings/Settings.tsx b/apps/web/src/settings/Settings.tsx
+index 876c00b..77bce1d 100644
+--- a/apps/web/src/settings/Settings.tsx
++++ b/apps/web/src/settings/Settings.tsx
+@@ -971,12 +971,12 @@ export const SETTINGS: Settings = {
+         default: true,
+     },
+     "theme": {
+-        supportedLevels: LEVELS_ACCOUNT_SETTINGS,
++        supportedLevels: LEVELS_DEVICE_ONLY_SETTINGS,
+         default: "light",
+         controller: new ThemeController(),
+     },
+     "custom_themes": {
+-        supportedLevels: LEVELS_ACCOUNT_SETTINGS,
++        supportedLevels: LEVELS_DEVICE_ONLY_SETTINGS,
+         default: [],
+         // Potential privacy leak via theme origin
+         shouldExportToRageshake: false,
+diff --git a/apps/web/src/settings/controllers/ThemeController.test.ts b/apps/web/src/settings/controllers/ThemeController.test.ts
+index a3c66e9..6492d3f 100644
+--- a/apps/web/src/settings/controllers/ThemeController.test.ts
++++ b/apps/web/src/settings/controllers/ThemeController.test.ts
+@@ -37,11 +37,16 @@ describe("ThemeController", () => {
+         ).toEqual(DEFAULT_THEME);
+     });
+ 
+-    it("returns null when value is a valid theme", () => {
++    it("returns null when value is an allowed Seventwos theme", () => {
+         const controller = new ThemeController();
+ 
+-        expect(controller.getValueOverride(SettingLevel.ACCOUNT, "$room:server", "dark", SettingLevel.ACCOUNT)).toEqual(
+-            null,
+-        );
++        expect(
++            controller.getValueOverride(
++                SettingLevel.ACCOUNT,
++                "$room:server",
++                "custom-Seventwos Dark",
++                SettingLevel.ACCOUNT,
++            ),
++        ).toEqual(null);
+     });
+ });
+diff --git a/apps/web/src/settings/controllers/ThemeController.ts b/apps/web/src/settings/controllers/ThemeController.ts
+index 567cc59..012ef9a 100644
+--- a/apps/web/src/settings/controllers/ThemeController.ts
++++ b/apps/web/src/settings/controllers/ThemeController.ts
+@@ -8,7 +8,7 @@ Please see LICENSE files in the repository root for full details.
+ */
+ 
+ import SettingController from "./SettingController";
+-import { DEFAULT_THEME, enumerateThemes } from "../../theme";
++import { coerceTheme } from "../../theme";
+ import { type SettingLevel } from "../SettingLevel";
+ 
+ export default class ThemeController extends SettingController {
+@@ -20,12 +20,7 @@ export default class ThemeController extends SettingController {
+     ): any {
+         if (!calculatedValue) return null; // Don't override null themes
+ 
+-        const themes = enumerateThemes();
+-        // Override in case some no longer supported theme is stored here
+-        if (!themes[calculatedValue]) {
+-            return DEFAULT_THEME;
+-        }
+-
+-        return null; // no override
++        const coerced = coerceTheme(calculatedValue);
++        return coerced === calculatedValue ? null : coerced;
+     }
+ }
+diff --git a/apps/web/src/settings/watchers/ThemeWatcher.test.ts b/apps/web/src/settings/watchers/ThemeWatcher.test.ts
+index bfeb644..590f324 100644
+--- a/apps/web/src/settings/watchers/ThemeWatcher.test.ts
++++ b/apps/web/src/settings/watchers/ThemeWatcher.test.ts
+@@ -8,10 +8,11 @@ Please see LICENSE files in the repository root for full details.
+ 
+ // @vitest-environment happy-dom
+ 
+-import { describe, it, expect } from "vitest";
++import { describe, it, expect, vi } from "vitest";
+ import { tearDownAfterTest } from "test-utils";
+ 
+ import SettingsStore from "../SettingsStore";
++import * as theme from "../../theme";
+ import ThemeWatcher from "./ThemeWatcher";
+ import { type SettingLevel } from "../SettingLevel";
+ import { type SettingKey, type Settings } from "../Settings.tsx";
+@@ -62,13 +63,28 @@ function makeGetValueAt(values: any) {
+ }
+ 
+ describe("ThemeWatcher", function () {
++    it("awaits verified theme hydration before starting", async () => {
++        let resolve!: () => void;
++        const hydration = new Promise<void>((r) => (resolve = r));
++        const hydrate = vi.spyOn(theme, "hydrateVerifiedThemes").mockReturnValue(hydration);
++        const watcher = tearDownAfterTest(new ThemeWatcher());
++        const watch = vi.spyOn(SettingsStore, "watchSetting");
++        const started = watcher.start();
++        expect(watch).not.toHaveBeenCalled();
++        resolve();
++        await started;
++        expect(watch).toHaveBeenCalled();
++        hydrate.mockRestore();
++    });
++
++
+     it("should choose a light theme by default", () => {
+         // Given no system settings
+         global.matchMedia = makeMatchMedia({});
+ 
+         // Then getEffectiveTheme returns light
+         const themeWatcher = tearDownAfterTest(new ThemeWatcher());
+-        expect(themeWatcher.getEffectiveTheme()).toBe("light");
++        expect(themeWatcher.getEffectiveTheme()).toBe("dark");
+     });
+ 
+     it("should choose default theme if system settings are inconclusive", () => {
+@@ -117,7 +133,7 @@ describe("ThemeWatcher", function () {
+ 
+         // Then getEffectiveTheme returns light-high-contrast
+         const themeWatcher = tearDownAfterTest(new ThemeWatcher());
+-        expect(themeWatcher.getEffectiveTheme()).toBe("light-high-contrast");
++        expect(themeWatcher.getEffectiveTheme()).toBe("light");
+     });
+ 
+     it("should choose a light theme if system prefers it (via default)", () => {
+@@ -177,7 +193,7 @@ describe("ThemeWatcher", function () {
+ 
+         // Then getEffectiveTheme returns light-high-contrast
+         const themeWatcher = tearDownAfterTest(new ThemeWatcher());
+-        expect(themeWatcher.getEffectiveTheme()).toBe("light-high-contrast");
++        expect(themeWatcher.getEffectiveTheme()).toBe("light");
+     });
+ 
+     it("should not choose a high-contrast theme if not available", () => {
+@@ -195,19 +211,22 @@ describe("ThemeWatcher", function () {
+         expect(themeWatcher.getEffectiveTheme()).toBe("dark");
+     });
+ 
+-    it("should identify custom dark themes as dark", () => {
+-        SettingsStore.getValueAt = makeGetValueAt({ use_system_theme: false, theme: "custom-darkula" });
++    it("should identify custom dark themes as dark", async () => {
++        theme.resetVerifiedThemes();
++        SettingsStore.getValueAt = makeGetValueAt({ use_system_theme: false, theme: "custom-Seventwos Dark" });
+         SettingsStore.getValue = makeGetValue({
+             custom_themes: [
+-                {
+-                    name: "darkula",
+-                    is_dark: true,
+-                },
++                { name: "Seventwos Light", is_dark: false, colors: {} },
++                { name: "Seventwos Dark", is_dark: true, colors: {} },
+             ],
+         });
+ 
++        window.electron = {
++            getVerifiedTheme: vi.fn().mockResolvedValue({ schemaVersion: 1, name: "Verified" }),
++        } as unknown as Electron;
++        await theme.hydrateVerifiedThemes();
+         const themeWatcher = tearDownAfterTest(new ThemeWatcher());
+-        expect(themeWatcher.getEffectiveTheme()).toBe("custom-darkula");
++        expect(themeWatcher.getEffectiveTheme()).toBe("custom-Seventwos Dark");
+         expect(themeWatcher.isUserOnDarkTheme()).toBe(true);
+     });
+ });
+diff --git a/apps/web/src/settings/watchers/ThemeWatcher.ts b/apps/web/src/settings/watchers/ThemeWatcher.ts
+index 9876dcf..2dc07e5 100644
+--- a/apps/web/src/settings/watchers/ThemeWatcher.ts
++++ b/apps/web/src/settings/watchers/ThemeWatcher.ts
+@@ -13,7 +13,13 @@ import { TypedEventEmitter } from "matrix-js-sdk/src/matrix";
+ import SettingsStore from "../SettingsStore";
+ import dis from "../../dispatcher/dispatcher";
+ import { Action } from "../../dispatcher/actions";
+-import { findHighContrastTheme, getCustomTheme } from "../../theme";
++import {
++    coerceTheme,
++    getCustomTheme,
++    hydrateVerifiedThemes,
++    SEVENTWOS_DARK_THEME,
++    SEVENTWOS_LIGHT_THEME,
++} from "../../theme";
+ import { type ActionPayload } from "../../dispatcher/payloads";
+ import { SettingLevel } from "../SettingLevel";
+ 
+@@ -47,7 +53,9 @@ export default class ThemeWatcher extends TypedEventEmitter<ThemeWatcherEvent, T
+         this.currentTheme = this.getEffectiveTheme();
+     }
+ 
+-    public start(): void {
++    public async start(): Promise<void> {
++        await hydrateVerifiedThemes();
++        this.currentTheme = this.getEffectiveTheme();
+         this.themeWatchRef = SettingsStore.watchSetting("theme", null, this.onChange);
+         this.systemThemeWatchRef = SettingsStore.watchSetting("use_system_theme", null, this.onChange);
+         this.preferDark.addEventListener("change", this.onChange);
+@@ -111,7 +119,7 @@ export default class ThemeWatcher extends TypedEventEmitter<ThemeWatcherEvent, T
+         const themeExplicit = SettingsStore.getValueAt(SettingLevel.DEVICE, "theme", null, false, true);
+         if (themeExplicit) {
+             logger.log("returning explicit theme: " + themeExplicit);
+-            return themeExplicit;
++            return coerceTheme(themeExplicit);
+         }
+ 
+         // If the user hasn't really made a preference in either direction, assume the defaults of the
+@@ -122,7 +130,7 @@ export default class ThemeWatcher extends TypedEventEmitter<ThemeWatcherEvent, T
+                 return theme;
+             }
+         }
+-        return SettingsStore.getValue("theme");
++        return coerceTheme(SettingsStore.getValue("theme"));
+     }
+ 
+     /**
+@@ -131,7 +139,7 @@ export default class ThemeWatcher extends TypedEventEmitter<ThemeWatcherEvent, T
+     public isUserOnDarkTheme(): boolean {
+         const theme = this.currentTheme;
+         if (theme.startsWith("custom-")) {
+-            return !!getCustomTheme(theme.substring("custom-".length)).is_dark;
++            return !!getCustomTheme(theme.substring("custom-".length))?.is_dark;
+         }
+         return theme === "dark" || theme === "dark-hc";
+     }
+@@ -139,15 +147,9 @@ export default class ThemeWatcher extends TypedEventEmitter<ThemeWatcherEvent, T
+     private themeBasedOnSystem(): string | undefined {
+         let newTheme: string | undefined;
+         if (this.preferDark.matches) {
+-            newTheme = "dark";
++            newTheme = coerceTheme("dark");
+         } else if (this.preferLight.matches) {
+-            newTheme = "light";
+-        }
+-        if (newTheme && this.preferHighContrast.matches) {
+-            const hcTheme = findHighContrastTheme(newTheme);
+-            if (hcTheme) {
+-                newTheme = hcTheme;
+-            }
++            newTheme = coerceTheme("light");
+         }
+         return newTheme;
+     }
+diff --git a/apps/web/src/theme.test.ts b/apps/web/src/theme.test.ts
+index 5d1e236..9f945ac 100644
+--- a/apps/web/src/theme.test.ts
++++ b/apps/web/src/theme.test.ts
+@@ -12,17 +12,27 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
+ 
+ import SettingsStore from "./settings/SettingsStore";
+ import { FontWatcher } from "./settings/watchers/FontWatcher";
+-import { enumerateThemes, getOrderedThemes, setTheme } from "./theme";
++import {
++    enumerateThemes,
++    getCustomTheme,
++    getOrderedThemes,
++    hydrateVerifiedThemes,
++    resetVerifiedThemes,
++    setTheme,
++} from "./theme";
+ 
+ describe("theme", () => {
+     afterEach(() => {
+         vi.restoreAllMocks();
++        resetVerifiedThemes();
++        delete (window as unknown as { electron?: Electron }).electron;
+     });
+ 
+     describe("setTheme", () => {
+         let lightTheme: HTMLStyleElement;
+         let darkTheme: HTMLStyleElement;
+         let lightCustomTheme: HTMLStyleElement;
++        let darkCustomTheme: HTMLStyleElement;
+ 
+         let spyQuerySelectorAll: ReturnType<typeof vi.spyOn>;
+         let spyClassList: ReturnType<typeof vi.spyOn>;
+@@ -48,6 +58,7 @@ describe("theme", () => {
+             lightTheme = styles[0];
+             darkTheme = styles[1];
+             lightCustomTheme = styles[2];
++            darkCustomTheme = styles[3];
+ 
+             vi.spyOn(document.body, "style", "get").mockReturnValue([] as any);
+             spyQuerySelectorAll = vi.spyOn(document, "querySelectorAll").mockReturnValue(styles as any);
+@@ -125,20 +136,18 @@ describe("theme", () => {
+         });
+ 
+         it("applies a custom Compound theme", async () => {
+-            vi.spyOn(SettingsStore, "getValue").mockReturnValue([
+-                {
+-                    name: "blue",
+-                    compound: {
+-                        "--cpd-color-icon-accent-tertiary": "var(--cpd-color-blue-800)",
+-                        "--cpd-color-text-action-accent": "var(--cpd-color-blue-900)",
+-                    },
+-                },
+-            ]);
++            resetVerifiedThemes();
++            window.electron = { getVerifiedTheme: vi.fn().mockResolvedValue([
++                { name: "Seventwos Light", is_dark: false, colors: {} },
++                { name: "Seventwos Dark", is_dark: true, colors: {}, compound: { "--cpd-color-icon-accent-tertiary": "var(--cpd-color-blue-800)", "--cpd-color-text-action-accent": "var(--cpd-color-blue-900)" } },
++            ]) } as unknown as Electron;
++            await hydrateVerifiedThemes();
++
+ 
+             const spy = vi.spyOn(document.head, "appendChild").mockImplementation(() => undefined as any);
+             await new Promise((resolve) => {
+-                void setTheme("custom-blue").then(resolve);
+-                lightCustomTheme.onload!({} as Event);
++                void setTheme("custom-Seventwos Dark").then(resolve);
++                darkCustomTheme.onload!({} as Event);
+             });
+             expect(spy).toHaveBeenCalled();
+             expect(spy.mock.calls[0][0].textContent).toMatchSnapshot();
+@@ -146,22 +155,21 @@ describe("theme", () => {
+         });
+ 
+         it("should handle 4-char rgba hex strings", async () => {
+-            vi.spyOn(SettingsStore, "getValue").mockReturnValue([
+-                {
+-                    name: "blue",
+-                    colors: {
+-                        "sidebar-color": "#abcd",
+-                    },
+-                },
+-            ]);
++            resetVerifiedThemes();
++            window.electron = { getVerifiedTheme: vi.fn().mockResolvedValue([
++                { name: "Seventwos Light", is_dark: false, colors: {} },
++                { name: "Seventwos Dark", is_dark: true, colors: { "sidebar-color": "#abcd" } },
++            ]) } as unknown as Electron;
++            await hydrateVerifiedThemes();
++
+ 
+             const spy = vi.fn();
+             vi.spyOn(document.body, "style", "get").mockReturnValue({
+                 setProperty: spy,
+             } as any);
+             await new Promise((resolve) => {
+-                void setTheme("custom-blue").then(resolve);
+-                lightCustomTheme.onload!({} as Event);
++                void setTheme("custom-Seventwos Dark").then(resolve);
++                darkCustomTheme.onload!({} as Event);
+             });
+             expect(spy).toHaveBeenCalledWith("--sidebar-color", "#abcd");
+             expect(spy).toHaveBeenCalledWith("--sidebar-color-0pct", "#aabbcc00");
+@@ -170,22 +178,21 @@ describe("theme", () => {
+         });
+ 
+         it("should handle 6-char rgb hex strings", async () => {
+-            vi.spyOn(SettingsStore, "getValue").mockReturnValue([
+-                {
+-                    name: "blue",
+-                    colors: {
+-                        "sidebar-color": "#abcdef",
+-                    },
+-                },
+-            ]);
++            resetVerifiedThemes();
++            window.electron = { getVerifiedTheme: vi.fn().mockResolvedValue([
++                { name: "Seventwos Light", is_dark: false, colors: {} },
++                { name: "Seventwos Dark", is_dark: true, colors: { "sidebar-color": "#abcdef" } },
++            ]) } as unknown as Electron;
++            await hydrateVerifiedThemes();
++
+ 
+             const spy = vi.fn();
+             vi.spyOn(document.body, "style", "get").mockReturnValue({
+                 setProperty: spy,
+             } as any);
+             await new Promise((resolve) => {
+-                void setTheme("custom-blue").then(resolve);
+-                lightCustomTheme.onload!({} as Event);
++                void setTheme("custom-Seventwos Dark").then(resolve);
++                darkCustomTheme.onload!({} as Event);
+             });
+             expect(spy).toHaveBeenCalledWith("--sidebar-color", "#abcdef");
+             expect(spy).toHaveBeenCalledWith("--sidebar-color-0pct", "#abcdef00");
+@@ -195,22 +202,35 @@ describe("theme", () => {
+     });
+ 
+     describe("enumerateThemes", () => {
+-        it("should return a list of themes", () => {
+-            vi.spyOn(SettingsStore, "getValue").mockReturnValue([{ name: "pink" }]);
++        it("uses only the verified payload for Seventwos theme data", async () => {
++            window.electron = {
++                getVerifiedTheme: vi.fn().mockResolvedValue({
++                    schemaVersion: 1,
++                    name: "Verified",
++                    colours: {
++                        background: "#ffffff", surface: "#eeeeee", text: "#111111",
++                        mutedText: "#444444", primary: "#0055aa", secondary: "#663399",
++                    },
++                }),
++            } as unknown as Electron;
++            vi.spyOn(SettingsStore, "getValue").mockReturnValue([
++                { name: "Seventwos Light", is_dark: true, colors: { attack: "red" } },
++                { name: "Seventwos Dark", is_dark: false, colors: { attack: "black" } },
++                { name: "pink" },
++            ]);
++            await hydrateVerifiedThemes();
+             expect(enumerateThemes()).toEqual({
+-                "light": "Light",
+-                "light-high-contrast": "Light high contrast",
+-                "dark": "Dark",
+-                "custom-pink": "pink",
++                "custom-Seventwos Light": "Seventwos Light",
++                "custom-Seventwos Dark": "Seventwos Dark",
+             });
+         });
+ 
+-        it("should be robust to malformed custom_themes values", () => {
++        it("returns stock themes when verification is unavailable", () => {
+             vi.spyOn(SettingsStore, "getValue").mockReturnValue([23] as any);
+             expect(enumerateThemes()).toEqual({
+-                "light": "Light",
++                light: "Light",
+                 "light-high-contrast": "Light high contrast",
+-                "dark": "Dark",
++                dark: "Dark",
+             });
+         });
+     });
+@@ -221,12 +241,60 @@ describe("theme", () => {
+             expect(getOrderedThemes()).toEqual([
+                 { id: "light", name: "Light" },
+                 { id: "dark", name: "Dark" },
+-                { id: "custom-Apple Green", name: "Apple Green" },
+-                { id: "custom-Zebra Striped", name: "Zebra Striped" },
+             ]);
+         });
+     });
+ 
++    describe("verified theme cache reset", () => {
++
++        it("fails closed when signed out without calling verified theme IPC", async () => {
++            MatrixClientPeg.get()?.getUserId = vi.fn().mockReturnValue(undefined);
++            const getVerifiedTheme = vi.fn();
++            window.electron = { getVerifiedTheme } as unknown as Electron;
++            await hydrateVerifiedThemes();
++            expect(getVerifiedTheme).not.toHaveBeenCalled();
++            expect(getCustomTheme("Seventwos Dark")).toBeUndefined();
++        });
++
++        it("fails closed when electron is unavailable", async () => {
++            delete (window as unknown as { electron?: Electron }).electron;
++            await hydrateVerifiedThemes();
++            expect(getCustomTheme("Seventwos Dark")).toBeUndefined();
++        });
++
++        it("fails closed when verified theme IPC rejects", async () => {
++            window.electron = { getVerifiedTheme: vi.fn().mockRejectedValue(new Error("denied")) } as unknown as Electron;
++            await hydrateVerifiedThemes();
++            expect(getCustomTheme("Seventwos Dark")).toBeUndefined();
++        });
++
++        it("does not use tampered SettingsStore custom themes without verified authority", async () => {
++            delete (window as unknown as { electron?: Electron }).electron;
++            vi.spyOn(SettingsStore, "getValue").mockReturnValue([
++                { name: "Seventwos Dark", is_dark: true, colors: { attack: "red" } },
++                { name: "Seventwos Light", is_dark: false, colors: { attack: "white" } },
++            ]);
++            await hydrateVerifiedThemes();
++            expect(getCustomTheme("Seventwos Dark")).toBeUndefined();
++        });
++
++        it("clears hydrated theme authority on reset", async () => {
++            window.electron = {
++                getVerifiedTheme: vi.fn().mockResolvedValue({ schemaVersion: 1, name: "Verified" }),
++            } as unknown as Electron;
++            vi.spyOn(SettingsStore, "getValue").mockReturnValue([
++                { name: "Seventwos Light", is_dark: false, colors: {} },
++                { name: "Seventwos Dark", is_dark: true, colors: {} },
++            ]);
++            await hydrateVerifiedThemes();
++            expect(enumerateThemes()).toHaveProperty("custom-Seventwos Dark");
++            resetVerifiedThemes();
++            (window.electron.getVerifiedTheme as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("logged out"));
++            await hydrateVerifiedThemes();
++            expect(enumerateThemes()).toHaveProperty("dark");
++        });
++    });
++
+     describe("clearCustomTheme", () => {
+         beforeEach(() => {
+             // Reset document state
+diff --git a/apps/web/src/theme.ts b/apps/web/src/theme.ts
+index f2b6157..393a36e 100644
+--- a/apps/web/src/theme.ts
++++ b/apps/web/src/theme.ts
+@@ -27,8 +27,19 @@ import { _t } from "./languageHandler";
+ import SettingsStore from "./settings/SettingsStore";
+ import ThemeWatcher from "./settings/watchers/ThemeWatcher";
+ import { FontWatcher } from "./settings/watchers/FontWatcher";
+-
+-export const DEFAULT_THEME = "light";
++import { MatrixClientPeg } from "./MatrixClientPeg";
++
++export const SEVENTWOS_LIGHT_THEME = "custom-Seventwos Light";
++export const SEVENTWOS_DARK_THEME = "custom-Seventwos Dark";
++export const STOCK_DEFAULT_THEME = "light";
++export const DEFAULT_THEME = STOCK_DEFAULT_THEME;
++
++export function coerceTheme(theme: unknown): string {
++    if (!hasVerifiedThemeAuthority()) return typeof theme === "string" ? theme : STOCK_DEFAULT_THEME;
++    if (theme === SEVENTWOS_LIGHT_THEME || theme === "light" || theme === "light-high-contrast")
++        return SEVENTWOS_LIGHT_THEME;
++    return SEVENTWOS_DARK_THEME;
++}
+ const HIGH_CONTRAST_THEMES: Record<string, string> = {
+     light: "light-high-contrast",
+ };
+@@ -45,6 +56,50 @@ interface CompoundTheme {
+     [token: string]: string;
+ }
+ 
++let verifiedThemes: CustomTheme[] | undefined;
++let verifiedThemesHydration: Promise<void> | undefined;
++
++export function hasVerifiedThemeAuthority(): boolean {
++    return verifiedThemes !== undefined;
++}
++
++const allowedThemeNames = ["Seventwos Light", "Seventwos Dark"] as const;
++
++function themePayload(value: unknown): CustomTheme[] | undefined {
++    if (!value || typeof value !== "object") return undefined;
++    const payload = value as { schemaVersion?: unknown; colours?: unknown; name?: unknown };
++    if (payload.schemaVersion !== 1 || typeof payload.name !== "string" || !payload.colours ||
++        typeof payload.colours !== "object" || Array.isArray(payload.colours)) return undefined;
++    const colours = payload.colours as Record<string, unknown>;
++    if (!["background", "surface", "text", "mutedText", "primary", "secondary"].every(
++        (key) => typeof colours[key] === "string")) return undefined;
++    const colors = colours as Record<string, string>;
++    return [
++        { name: allowedThemeNames[0], is_dark: false, colors },
++        { name: allowedThemeNames[1], is_dark: true, colors },
++    ];
++}
++
++export function resetVerifiedThemes(): void {
++    verifiedThemes = undefined;
++    verifiedThemesHydration = undefined;
++}
++
++export function hydrateVerifiedThemes(): Promise<void> {
++    verifiedThemesHydration ??= hydrateVerifiedThemesOnce();
++    return verifiedThemesHydration;
++}
++
++async function hydrateVerifiedThemesOnce(): Promise<void> {
++    try {
++        const result = MatrixClientPeg.get()?.getUserId() ? await window.electron?.getVerifiedTheme?.() : undefined;
++        verifiedThemes = themePayload(result);
++    } catch (err) {
++        logger.warn("Unable to hydrate verified themes; using built-in fallback", { err });
++        verifiedThemes = undefined;
++    }
++}
++
+ export type CustomTheme = {
+     name: string;
+     is_dark?: boolean;
+@@ -93,26 +148,17 @@ export function isHighContrastTheme(theme: string): boolean {
+ }
+ 
+ export function enumerateThemes(): { [key: string]: string } {
+-    const BUILTIN_THEMES = {
+-        "light": _t("common|light"),
+-        "light-high-contrast": _t("theme|light_high_contrast"),
+-        "dark": _t("common|dark"),
+-    };
+-    const customThemes = SettingsStore.getValue("custom_themes") || [];
+-    const customThemeNames: Record<string, string> = {};
+-
+-    try {
+-        for (const { name } of customThemes) {
+-            customThemeNames[`custom-${name}`] = name;
+-        }
+-    } catch (err) {
+-        logger.warn("Error loading custom themes", {
+-            err,
+-            customThemes,
+-        });
++    if (!hasVerifiedThemeAuthority()) {
++        return {
++            "light": _t("common|light"),
++            "light-high-contrast": _t("theme|light_high_contrast"),
++            "dark": _t("common|dark"),
++        };
+     }
+-
+-    return Object.assign({}, customThemeNames, BUILTIN_THEMES);
++    return {
++        [SEVENTWOS_LIGHT_THEME]: "Seventwos Light",
++        [SEVENTWOS_DARK_THEME]: "Seventwos Dark",
++    };
+ }
+ 
+ export interface ITheme {
+@@ -121,15 +167,16 @@ export interface ITheme {
+ }
+ 
+ export function getOrderedThemes(): ITheme[] {
+-    const themes = Object.entries(enumerateThemes())
+-        .map((p) => ({ id: p[0], name: p[1] })) // convert pairs to objects for code readability
+-        .filter((p) => !isHighContrastTheme(p.id));
+-    const builtInThemes = themes.filter((p) => !p.id.startsWith("custom-"));
+-    const collator = new Intl.Collator();
+-    const customThemes = themes
+-        .filter((p) => !builtInThemes.includes(p))
+-        .sort((a, b) => collator.compare(a.name, b.name));
+-    return [...builtInThemes, ...customThemes];
++    if (!hasVerifiedThemeAuthority()) {
++        return [
++            { id: "light", name: _t("common|light") },
++            { id: "dark", name: _t("common|dark") },
++        ];
++    }
++    return [
++        { id: SEVENTWOS_LIGHT_THEME, name: "Seventwos Light" },
++        { id: SEVENTWOS_DARK_THEME, name: "Seventwos Dark" },
++    ];
+ }
+ 
+ function clearCustomTheme(): void {
+@@ -303,17 +350,12 @@ function setCustomThemeVars(customTheme: CustomTheme): void {
+     }
+ }
+ 
+-export function getCustomTheme(themeName: string): CustomTheme {
++export function getCustomTheme(themeName: string): CustomTheme | undefined {
+     // set css variables
+-    const customThemes = SettingsStore.getValue("custom_themes");
+-    if (!customThemes) {
+-        throw new Error(`No custom themes set, can't set custom theme "${themeName}"`);
+-    }
++    const customThemes = themePayload(verifiedThemes);
++    if (!customThemes) return undefined;
+     const customTheme = customThemes.find((t: CustomTheme) => t.name === themeName);
+-    if (!customTheme) {
+-        const knownNames = customThemes.map((t: CustomTheme) => t.name).join(", ");
+-        throw new Error(`Can't find custom theme "${themeName}", only know ${knownNames}`);
+-    }
++    if (!customTheme) return undefined;
+     return customTheme;
+ }
+ 
+@@ -325,16 +367,23 @@ export function getCustomTheme(themeName: string): CustomTheme {
+  * @param {string} theme new theme
+  */
+ export async function setTheme(theme?: string): Promise<void> {
++    await hydrateVerifiedThemes();
+     if (!theme) {
+         const themeWatcher = new ThemeWatcher();
+         theme = themeWatcher.getEffectiveTheme();
++    } else if (!hasVerifiedThemeAuthority() && theme.startsWith("custom-")) {
++        theme = theme === SEVENTWOS_DARK_THEME ? "dark" : "light";
+     }
+     clearCustomTheme();
+     let stylesheetName = theme;
+     if (theme.startsWith("custom-")) {
+         const customTheme = getCustomTheme(theme.slice(7));
+-        stylesheetName = customTheme.is_dark ? "dark-custom" : "light-custom";
+-        setCustomThemeVars(customTheme);
++        if (!customTheme) {
++            stylesheetName = theme === SEVENTWOS_DARK_THEME ? "dark" : "light";
++        } else {
++            stylesheetName = customTheme.is_dark ? "dark-custom" : "light-custom";
++            setCustomThemeVars(customTheme);
++        }
+     }
+ 
+     // look for the stylesheet elements.

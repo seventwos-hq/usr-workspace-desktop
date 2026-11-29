@@ -109,12 +109,28 @@ describe("signed theme service", () => {
         });
         expect(() => subject.verifyEnvelopeText(invalid)).toThrow("Invalid theme signature");
     });
+    it.each([undefined, "", "   \t"])(
+        "rejects a missing or blank login key without refresh or cache work",
+        async (sessionKey) => {
+            const fetch = vi.fn<typeof globalThis.fetch>().mockRejectedValue(new Error("offline"));
+            const directory = await mkdtemp(path.join(tmpdir(), "theme-cache-"));
+            const cachePath = path.join(directory, "verified-theme-v1.json");
+            await import("node:fs/promises").then(({ writeFile }) => writeFile(cachePath, "cached"));
+            const subject = await service(fetch, undefined, directory);
+
+            await subject.login(sessionKey);
+
+            expect(fetch).not.toHaveBeenCalled();
+            expect(await readFile(cachePath, "utf8")).toBe("cached");
+            expect(await subject.getVerifiedTheme()).toEqual(STOCK_THEME);
+        },
+    );
     it("fetches after login with no redirects and uses stock on invalid network data", async () => {
         const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(response("bad"));
         const subject = await service(fetch);
         expect(await subject.getVerifiedTheme()).toEqual(STOCK_THEME);
         expect(fetch).not.toHaveBeenCalled();
-        await subject.login();
+        await subject.login("token-a");
         expect(fetch).toHaveBeenCalledWith(
             expect.any(URL),
             expect.objectContaining({ redirect: "error", credentials: "omit" }),
@@ -128,13 +144,13 @@ describe("signed theme service", () => {
         const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(response(envelope));
         const directory = await mkdtemp(path.join(tmpdir(), "theme-cache-"));
         const subject = await service(fetch, publicKeyDer, directory);
-        await subject.login();
+        await subject.login("token-a");
         expect(await subject.getVerifiedTheme()).toEqual(validTheme());
         const cachePath = path.join(directory, "verified-theme-v1.json");
         expect(await readFile(cachePath, "utf8")).toBe(envelope);
         fetch.mockRejectedValue(new Error("offline"));
         const reloaded = await service(fetch, publicKeyDer, directory);
-        await reloaded.login();
+        await reloaded.login("token-a");
         expect(await reloaded.getVerifiedTheme()).toEqual(validTheme());
     });
     it("falls back to stock for a tampered cache", async () => {
@@ -149,11 +165,11 @@ describe("signed theme service", () => {
         const cachePath = path.join(directory, "verified-theme-v1.json");
         const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(response(signedEnvelope(pair, validTheme())));
         const writer = await service(fetch, publicKeyDer, directory);
-        await writer.login();
+        await writer.login("token-a");
         const envelope = JSON.parse(await readFile(cachePath, "utf8"));
         envelope.payloadBytes = Buffer.from(JSON.stringify({ ...validTheme(), name: "Tampered" })).toString("base64");
         await import("node:fs/promises").then(({ writeFile }) => writeFile(cachePath, JSON.stringify(envelope)));
-        await subject.login();
+        await subject.login("token-a");
         expect(await subject.getVerifiedTheme()).toEqual(STOCK_THEME);
     });
     it("removes a real cache file on logout", async () => {
@@ -167,7 +183,7 @@ describe("signed theme service", () => {
             directory,
         );
         const cachePath = path.join(directory, "verified-theme-v1.json");
-        await subject.login();
+        await subject.login("token-a");
         expect(await readFile(cachePath, "utf8")).toBe(envelope);
         await subject.logout();
         expect(await readFile(cachePath).catch(() => null)).toBeNull();
@@ -189,7 +205,7 @@ describe("signed theme service", () => {
         const directory = await mkdtemp(path.join(tmpdir(), "theme-cache-"));
         const subject = await service(fetch, publicKeyDer, directory);
         const cachePath = path.join(directory, "verified-theme-v1.json");
-        const login = subject.login();
+        const login = subject.login("token-a");
         await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
         await subject.logout();
         if (resolveFetch) resolveFetch(response(signedEnvelope(pair, validTheme())));
@@ -215,7 +231,7 @@ describe("signed theme service", () => {
         );
         const directory = await mkdtemp(path.join(tmpdir(), "theme-cache-"));
         const subject = await service(fetch, publicKeyDer, directory);
-        const login = subject.login();
+        const login = subject.login("token-a");
         await vi.waitFor(() => expect(finishBody).toBeTypeOf("function"));
         const logout = subject.logout();
         let loggedOut = false;
@@ -231,8 +247,8 @@ describe("signed theme service", () => {
         const fetch = vi.fn<typeof globalThis.fetch>().mockRejectedValue(new Error("offline"));
         const subject = await service(fetch);
 
-        await subject.login();
-        await subject.login();
+        await subject.login("token-a");
+        await subject.login("token-a");
         await subject.getVerifiedTheme();
 
         expect(fetch).toHaveBeenCalledOnce();
@@ -315,10 +331,10 @@ describe("signed theme service", () => {
             .fn<typeof globalThis.fetch>()
             .mockResolvedValue(response("x", { headers: { "content-length": "999999" } }));
         const subject = await service(fetch);
-        await subject.login();
+        await subject.login("token-a");
         expect(await subject.getVerifiedTheme()).toEqual(STOCK_THEME);
         fetch.mockResolvedValue(new Response("x", { status: 302, headers: { location: "https://other.test/" } }));
-        await subject.login();
+        await subject.login("token-a");
         expect(await subject.getVerifiedTheme()).toEqual(STOCK_THEME);
     });
 });

@@ -13,6 +13,7 @@ import { consumeDisplayMediaCallback } from "./displayMediaCallback.js";
 import Store, { clearData } from "./store.js";
 import { getConfig } from "./config.js";
 import { SeventwosThemeService } from "./theme-service.js";
+import { STOCK_THEME } from "./theme-schema.js";
 import { getBuildConfig } from "./build-config.js";
 import { getAccessToken } from "./media-auth.js";
 
@@ -283,24 +284,17 @@ ipcMain.handle("themeLogin", async (event, sessionKey: unknown) => {
     await getThemeService().login(sessionKey);
 });
 
-ipcMain.handle("getVerifiedTheme", async (event, sessionKey?: unknown) => {
+ipcMain.handle("getVerifiedTheme", async (event) => {
     if (!isThemeIpcSender(event.sender)) throw new Error("Invalid IPC sender");
-    if (sessionKey !== undefined) {
-        if (!isSessionKey(sessionKey)) throw new TypeError("Invalid session key");
-        await getThemeService().login(sessionKey);
-    }
-    return getThemeService().getVerifiedTheme();
+    const theme = await getThemeService().getVerifiedTheme();
+    return theme.schemaVersion === STOCK_THEME.schemaVersion && theme.name === STOCK_THEME.name ? undefined : theme;
 });
 
 export function isSessionKey(value: unknown): value is string {
-    return (
-        typeof value === "string" && value.length > 0 && value.length <= 8192 && value.trim().length === value.length
-    );
+    return typeof value === "string" && value.length > 0 && value.length <= 8192 && value.trim().length === value.length;
 }
 
 export async function notifyThemeLogin(sessionKey: unknown): Promise<void> {
     if (!isSessionKey(sessionKey)) return;
-    await getThemeService()
-        .login(sessionKey)
-        .catch((error) => console.error("Failed to log in theme service", error));
+    await getThemeService().login(sessionKey).catch((error) => console.error("Failed to log in theme service", error));
 }

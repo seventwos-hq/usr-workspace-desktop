@@ -42,7 +42,12 @@ contextBridge.exposeInMainWorld("electron", {
             console.error(`Unknown IPC channel ${channel} ignored`);
             return;
         }
-        ipcRenderer.on(channel, listener);
+        ipcRenderer.on(channel, (event, ...args) => {
+            listener(event, ...args);
+            if (channel === "userAccessToken" && typeof args[0] === "string" && args[0].length > 0) {
+                void ipcRenderer.invoke("themeLogin", args[0]);
+            }
+        });
     },
     send(channel: string, ...args: any[]): void {
         if (!CHANNELS.includes(channel)) {

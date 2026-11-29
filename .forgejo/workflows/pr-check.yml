@@ -29,6 +29,8 @@ jobs:
           corepack enable
           pnpm config set --location=global store-dir /tmp/pnpm-store
           pnpm install --frozen-lockfile --network-concurrency=6
+          # Electron downloads lazily on first import; resolve it before parallel Vitest workers.
+          pnpm --filter seventwos-workspace-desktop exec node -e "require('electron')"
       - run: pnpm lint:js
       - run: pnpm -r --workspace-concurrency=1 lint:types
       # desktop unit tests only: root test:unit also runs browser (playwright) projects that need chromium, absent on the runner

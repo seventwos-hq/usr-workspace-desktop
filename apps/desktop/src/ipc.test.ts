@@ -240,16 +240,14 @@ describe("verified theme IPC sender", () => {
         await expect(ipcHandlers["getVerifiedTheme"]({ sender: trusted })).resolves.toBe("theme");
         expect(mockThemeService.login).not.toHaveBeenCalled();
         await expect(ipcHandlers["getVerifiedTheme"]({ sender: trusted }, "session-a")).resolves.toBe("theme");
-        expect(mockThemeService.login).toHaveBeenCalledExactlyOnceWith("session-a");
+        expect(mockThemeService.login).not.toHaveBeenCalled();
         await expect(ipcHandlers["themeLogin"]({ sender: trusted }, 7)).rejects.toThrow("Invalid session key");
         mockThemeService.login.mockRejectedValueOnce(new Error("offline"));
         const { notifyThemeLogin } = await import("./ipc.js");
         await expect(notifyThemeLogin("session-b")).resolves.toBeUndefined();
-        await expect(ipcHandlers["getVerifiedTheme"]({ sender: trusted }, " token ")).rejects.toThrow(
-            "Invalid session key",
-        );
+        await expect(ipcHandlers["getVerifiedTheme"]({ sender: trusted }, " token ")).resolves.toBe("theme");
         await expect(ipcHandlers["getVerifiedTheme"]({ sender: {} })).rejects.toThrow("Invalid IPC sender");
-        expect(mockThemeService.getVerifiedTheme).toHaveBeenCalledTimes(2);
+        expect(mockThemeService.getVerifiedTheme).toHaveBeenCalledTimes(3);
     });
 });
 

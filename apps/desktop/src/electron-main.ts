@@ -21,13 +21,14 @@ import {
     session,
     protocol,
     desktopCapturer,
+    ipcMain,
 } from "electron";
 import * as Sentry from "@sentry/electron/main";
 import path from "node:path";
 import windowStateKeeper from "electron-window-state";
 import { URL, fileURLToPath } from "node:url";
 
-import "./ipc.js";
+import { isThemeIpcSender, notifyThemeLogin } from "./ipc.js";
 import "./seshat.js";
 import "./settings.js";
 import "./badge.js";
@@ -396,6 +397,10 @@ app.on("ready", async () => {
 
     setupMediaAuth(global.mainWindow);
 
+    ipcMain.on("userAccessToken", (event, token) => {
+        if (!isThemeIpcSender(event.sender)) return;
+        if (typeof token === "string" && token.length > 0) void notifyThemeLogin(token);
+    });
 });
 
 app.on("window-all-closed", () => {

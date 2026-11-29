@@ -73,6 +73,7 @@ export class SeventwosThemeService {
     }
 
     public async login(sessionKey?: string): Promise<void> {
+        if (sessionKey === undefined || (typeof sessionKey === "string" && sessionKey.trim().length === 0)) return;
         if (
             sessionKey !== undefined &&
             (typeof sessionKey !== "string" ||

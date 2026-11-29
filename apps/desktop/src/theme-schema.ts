@@ -135,6 +135,7 @@ export function parseTheme(input: unknown): ThemeV1 {
         typeof input.name !== "string" ||
         input.name.length < 1 ||
         input.name.length > 80 ||
+        !noActiveContent(input.name) ||
         !/^[A-Za-z0-9 _.-]+$/.test(input.name)
     )
         throw new Error("Invalid theme metadata");

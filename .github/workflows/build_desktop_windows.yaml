@@ -78,6 +78,12 @@ on:
                 required: false
             SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT:
                 required: false
+            AZURE_CLIENT_ID:
+                required: false
+            AZURE_TENANT_ID:
+                required: false
+            AZURE_SUBSCRIPTION_ID:
+                required: false
 jobs:
     build:
         name: Build Windows ${{ inputs.arch }}

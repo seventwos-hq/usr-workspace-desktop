@@ -137,11 +137,20 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
         self.assertIn("signing-environment: desktop-release", release_windows)
         self.assertIn("contents: read", release_windows)
         self.assertIn("id-token: write", release_windows)
-        self.assertNotIn("secrets:", release_windows)
         workflow_call = workflow[:workflow.index("jobs:")]
-        for secret in ("AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SUBSCRIPTION_ID"):
-            self.assertNotIn(secret, release_windows)
-            self.assertNotIn(f"            {secret}:", workflow_call)
+        release_secrets = release_windows.split("        secrets:\n", 1)[1].split("        with:", 1)[0]
+        release_secret_names = {
+            line.strip().split(":", 1)[0] for line in release_secrets.splitlines() if line.strip()
+        }
+        azure_secrets = {"AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SUBSCRIPTION_ID"}
+        self.assertEqual(release_secret_names, azure_secrets)
+        for secret in azure_secrets:
+            self.assertIn(f"            {secret}: ${{{{ secrets.{secret} }}}}", release_windows)
+            self.assertIn(
+                f"            {secret}:\n                required: false",
+                workflow_call,
+            )
+        self.assertNotIn("secrets: inherit", release_windows)
 
         credentials = workflow[
             workflow.index("            - name: Require release signing credentials"):workflow.index(

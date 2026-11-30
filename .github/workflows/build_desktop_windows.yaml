@@ -63,6 +63,11 @@ on:
                 required: false
                 description: "Require release signing credentials and an Authenticode-valid MSI"
                 default: false
+            signing-environment:
+                type: string
+                required: false
+                description: "Optional protected GitHub environment that provides signing credentials"
+                default: ""
         secrets:
             SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME:
                 required: false
@@ -74,6 +79,7 @@ jobs:
     build:
         name: Build Windows ${{ inputs.arch }}
         runs-on: windows-2025
+        environment: ${{ inputs.signing-environment }}
         steps:
             - uses: nbucic/variable-mapper@0673f6891a0619ba7c002ecfed0f9f4f39017b6f
               id: config

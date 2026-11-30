@@ -125,8 +125,11 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
         signing = workflow[workflow.index("            require-signing:"):workflow.index("        secrets:")]
         self.assertIn("type: boolean", signing)
         self.assertIn("default: false", signing)
+        self.assertIn("signing-environment:", workflow)
+        self.assertIn("environment: ${{ inputs.signing-environment }}", workflow)
         release_windows = release[release.index("    windows:"):release.index("    macos:")]
         self.assertIn("require-signing: true", release_windows)
+        self.assertIn("signing-environment: desktop-release", release_windows)
 
         credentials = workflow[workflow.index("            - name: Require release signing credentials"):workflow.index("            - name: Build App")]
         self.assertIn("if: inputs.require-signing", credentials)

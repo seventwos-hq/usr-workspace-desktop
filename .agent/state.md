@@ -13,6 +13,7 @@ Follow-up verification fix (26 Nov 2026 UTC): separated PR-diff allowlist valida
 
 Windows signing gate (30 Nov 2026 UTC): tag-gated desktop releases now require signing inputs and an
 Authenticode-`Valid` MSI before artifact upload; the manual artifact workflow no longer forwards signing
-secrets. Focused workflow tests pass, changed workflows pass `action-validator`, and the gate rejects the
+or notarization secrets. Release signing runs in the protected `desktop-release` environment. Focused
+workflow tests pass, changed workflows pass `action-validator`, and the gate rejects the
 published `v1.12.38` x64 MSI with `NotSigned`. A signing-environment certificate/import path remains an
 external L2 release-owner dependency.

@@ -28,6 +28,7 @@ jobs:
             artifact-prefix: release-
             test: false
             require-signing: true
+            signing-environment: desktop-release
 
     macos:
         needs: prepare

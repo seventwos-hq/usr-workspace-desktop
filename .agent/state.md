@@ -17,7 +17,6 @@ Implementation: deterministic renderer token request retained; removed unreachab
 
 Verification: focused 38 passed. Full unit run: 473 passed, 2 skipped; aggregate failed on missing libatk for Playwright browser.
 
-
 OCR lifecycle fix: renderer initialise deterministically requests a trusted access-token response; invalid and oversized session keys are rejected at IPC/service boundaries; session switches clear stale themes; dead generation branch removed; notify failure is caught. Verification: focused Vitest 35 passed; desktop typecheck PASS; changed-file oxlint PASS.
 
 OCR blocker remediation: requestThemeLogin now performs a scoped one-shot access-token request through the shared helper, logs in only after receiving its response, and no longer competes through a permanent userAccessToken listener; preload themeLogin requires its session key. Targeted RED/GREEN complete: ipc.test.ts 16 passed.
@@ -27,5 +26,13 @@ Final OCR verification: desktop Vitest 19 files / 234 passed, 2 skipped; changed
 PR #76 handoff verification: focused desktop Vitest 23/23 passed; upstream patch policy and 69/69 policy unit tests passed; desktop all-stage typecheck, changed-file oxlint, and pr-preflight passed. Pinned web bundle production build passed with 11 patches. Electron build passed TS/resources/unpacked packaging but final deb assembly hit EDQUOT despite 40G reported free. Generated artifacts cleaned.
 
 ## F5 viz renderer
+
 - Implemented safe com.seventwos.viz renderer for all nine chart kinds.
 - Unit tests, typecheck, build, oxlint, and four Light/Dark desktop/mobile screenshots verified.
+
+## B4 viz chart/table accessibility states
+
+- Added roving arrow/Home/End chart focus, accessible data marks/captions, and empty/loading/error states.
+- Focused Vitest 60 passed; typecheck/build/oxlint/format pass; Playwright Light/Dark desktop and 390px checks pass.
+
+- 2026-11-30: Heatmap contrast remediation uses fixed foreground/background pairs for all intensity bands; removed duplicate title tooltip announcement. Added heatmap/pie/scatter keyboard coverage, heatmap contrast/title assertions, and custom errorMessage coverage. Focused Vitest 66 passed; typecheck/build/format/oxlint/preflight pass. Playwright attempted 7 tests but Electron could not launch on host (missing libgtk-3.so.0); Docker fallback unavailable because daemon is not running.

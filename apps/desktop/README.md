@@ -100,18 +100,20 @@ call, or Scalar endpoints. Add only operated Seventwos services in an explicit c
 
 # Release readiness workflow
 
-`Build Seventwos Desktop Artifacts` is manual and artifact-only. It requires an exact upstream web bundle HTTPS URL
-and SHA-256 digest, builds unsigned packages, and never publishes them. It has no release-event trigger, deployment
-permissions, Element credentials, Element package-service integration, or inherited secret access.
+`Build Seventwos Desktop Artifacts` is manual and artifact-only. It builds unsigned packages and never publishes them.
+It has no release-event trigger, deployment permissions, Element credentials, Element package-service integration,
+or inherited secret access. `Publish Seventwos Desktop Release` is tag-gated and requires the protected Windows
+signing subject and thumbprint; its reusable Windows build fails closed unless every release MSI is Authenticode
+`Valid` before the artifact is uploaded.
 
 `Desktop Validation` is the required release-branch, PR, and merge-queue safety gate. It runs desktop source and script
 type checks, validates the remaining workflow definitions and checked-in Seventwos JSON configs, and runs the desktop
 unit suite. It does not fetch a web bundle, package applications, sign artifacts, publish releases, or contact
 deployment services.
 
-No signing secrets are accepted because Seventwos does not yet have Apple or Windows signing accounts. When those
-accounts exist, add signing in a reviewed change using protected environments and Seventwos-prefixed secrets only.
-Do not add credentials to this repository.
+Protected release signing secrets remain outside this repository. The Windows values are consumed only by the
+tag-gated release workflow, and the signing certificate itself must already be available to the hosted signing
+environment. Do not add signing credentials to this repository.
 
 Windows package builds accept `SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME` and
 `SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT`. Linux package builds accept

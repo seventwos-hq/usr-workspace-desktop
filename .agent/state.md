@@ -10,3 +10,10 @@ Review fix (26 Nov 2026 UTC): addressed OCR blocking findings by fail-closing re
 Follow-up (26 Nov 2026 UTC): explicitly fetch non-local PR/merge-group base SHAs before upstream verification; added a regression contract test for fail-closed base selection, HEAD verification, and SHA fetch. Verification: 47 upstream/workflow policy tests pass; workflow lint pass; upstream_verify PR-scope pass.
 
 Follow-up verification fix (26 Nov 2026 UTC): separated PR-diff allowlist validation from unconditional HEAD tree verification so unrelated workflow/script changes do not masquerade as an import; regression now includes an unrelated README change. Verification: 47 policy tests, workflow lint, PR-scope and --verify-head upstream checks pass.
+
+Windows signing gate (30 Nov 2026 UTC): tag-gated desktop releases now require signing inputs and an
+Authenticode-`Valid` MSI before artifact upload; the manual artifact workflow no longer forwards signing
+or notarization secrets. Release signing runs in the protected `desktop-release` environment. Focused
+workflow tests pass, changed workflows pass `action-validator`, and the gate rejects the
+published `v1.12.38` x64 MSI with `NotSigned`. A signing-environment certificate/import path remains an
+external L2 release-owner dependency.

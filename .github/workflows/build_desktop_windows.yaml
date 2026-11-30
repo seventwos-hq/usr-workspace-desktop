@@ -58,6 +58,16 @@ on:
                 required: false
                 description: "List of targets to build"
                 default: "squirrel msi"
+            require-signing:
+                type: boolean
+                required: false
+                description: "Require release signing credentials and an Authenticode-valid MSI"
+                default: false
+            signing-environment:
+                type: string
+                required: false
+                description: "Optional protected GitHub environment that provides signing credentials"
+                default: ""
         secrets:
             SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME:
                 required: false
@@ -69,6 +79,7 @@ jobs:
     build:
         name: Build Windows ${{ inputs.arch }}
         runs-on: windows-2025
+        environment: ${{ inputs.signing-environment }}
         steps:
             - uses: nbucic/variable-mapper@0673f6891a0619ba7c002ecfed0f9f4f39017b6f
               id: config
@@ -101,6 +112,20 @@ jobs:
               with:
                   name: ${{ inputs.prepare-artifact-name }}
                   path: apps/desktop/
+
+            - name: Require release signing credentials
+              if: inputs.require-signing
+              shell: pwsh
+              env:
+                  SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME: ${{ secrets.SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME }}
+                  SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT: ${{ secrets.SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT }}
+              run: |
+                  if ([string]::IsNullOrWhiteSpace($env:SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME)) {
+                      throw "SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME is required for a signed release"
+                  }
+                  if ([string]::IsNullOrWhiteSpace($env:SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT)) {
+                      throw "SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT is required for a signed release"
+                  }
 
             - name: Cache .hak
               id: cache
@@ -225,14 +250,6 @@ jobs:
                   SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME: ${{ secrets.SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME }}
                   SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT: ${{ secrets.SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT }}
 
-            - name: Upload Artifacts
-              uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-              with:
-                  name: ${{ inputs.artifact-prefix }}win-${{ inputs.arch }}
-                  path: |
-                      apps/desktop/dist
-                  retention-days: 1
-
             - name: Assert executable is present
               working-directory: apps/desktop
               run: |
@@ -251,6 +268,36 @@ jobs:
               working-directory: apps/desktop
               run: |
                   Test-Path './dist/Seventwos Workspace*.msi'
+
+            - name: Assert MSI is Authenticode signed
+              if: inputs.require-signing && contains(inputs.targets, 'msi')
+              working-directory: apps/desktop
+              shell: pwsh
+              env:
+                  SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT: ${{ secrets.SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT }}
+              run: |
+                  $installers = @(Get-ChildItem -Path './dist' -File -Filter 'Seventwos Workspace*.msi')
+                  if ($installers.Count -ne 1) {
+                      throw "Expected exactly one MSI, found $($installers.Count)"
+                  }
+                  $signature = Get-AuthenticodeSignature -FilePath $installers[0].FullName
+                  if ($signature.Status -ne [System.Management.Automation.SignatureStatus]::Valid) {
+                      throw "MSI Authenticode verification failed for $($installers[0].Name): $($signature.Status) - $($signature.StatusMessage)"
+                  }
+                  $actualThumbprint = $signature.SignerCertificate.Thumbprint.Replace(' ', '').ToUpperInvariant()
+                  $expectedThumbprint = $env:SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT.Replace(' ', '').ToUpperInvariant()
+                  if ($actualThumbprint -ne $expectedThumbprint) {
+                      throw "MSI signer thumbprint does not match the release signing certificate"
+                  }
+                  Write-Output "Verified Authenticode signature for $($installers[0].Name): $($signature.SignerCertificate.Subject)"
+
+            - name: Upload Artifacts
+              uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+              with:
+                  name: ${{ inputs.artifact-prefix }}win-${{ inputs.arch }}
+                  path: |
+                      apps/desktop/dist
+                  retention-days: 1
 
     test:
         name: Test Windows ${{ inputs.arch }}

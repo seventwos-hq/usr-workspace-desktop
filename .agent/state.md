@@ -25,3 +25,7 @@ OCR blocker remediation: requestThemeLogin now performs a scoped one-shot access
 Final OCR verification: desktop Vitest 19 files / 234 passed, 2 skipped; changed-file oxlint 0 warnings/errors; desktop src and node TypeScript checks passed; pr-preflight passed; PR #74 title set to WIP.
 
 PR #76 handoff verification: focused desktop Vitest 23/23 passed; upstream patch policy and 69/69 policy unit tests passed; desktop all-stage typecheck, changed-file oxlint, and pr-preflight passed. Pinned web bundle production build passed with 11 patches. Electron build passed TS/resources/unpacked packaging but final deb assembly hit EDQUOT despite 40G reported free. Generated artifacts cleaned.
+
+## F5 viz renderer
+- Implemented safe com.seventwos.viz renderer for all nine chart kinds.
+- Unit tests, typecheck, build, oxlint, and four Light/Dark desktop/mobile screenshots verified.

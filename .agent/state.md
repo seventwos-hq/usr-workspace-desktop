@@ -17,3 +17,10 @@ or notarization secrets. Release signing runs in the protected `desktop-release`
 workflow tests pass, changed workflows pass `action-validator`, and the gate rejects the
 published `v1.12.38` x64 MSI with `NotSigned`. A signing-environment certificate/import path remains an
 external L2 release-owner dependency.
+
+Release OIDC wiring (1 Dec 2026 UTC): run `46471708615` at main `7889f8f3` failed x64 and arm64
+signing preflight because the protected `desktop-release` Azure identity secrets were referenced
+inside the reusable Windows workflow but not passed by its caller. The release caller now passes
+only `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID`; the called workflow declares
+those optional inputs so the manual unsigned caller retains zero signing-secret access. The
+workflow regression test failed before the wiring and passes after it.

@@ -120,12 +120,12 @@ unit suite. It does not fetch a web bundle, package applications, sign artifacts
 deployment services.
 
 There are no repository signing secrets or Key Vault dependencies. The protected `desktop-release` environment owns
-the non-secret OIDC service-principal identifiers (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and
-`AZURE_SUBSCRIPTION_ID`) as environment `vars`, alongside the signing variables (`AZURE_SIGNING_ENDPOINT`,
+the OIDC service-principal identifiers (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and
+`AZURE_SUBSCRIPTION_ID`) as environment secrets, alongside the signing variables (`AZURE_SIGNING_ENDPOINT`,
 `AZURE_SIGNING_ACCOUNT`, `AZURE_SIGNING_PROFILE`, and `AZURE_SIGNING_PUBLISHER_NAME`). The reusable Windows build
-reads these identifiers from `vars.*`, without inheriting release secrets. The service principal receives only
-`Artifact Signing Certificate Profile Signer` on the signing account. Do not add client secrets, signing
-certificates, private keys, or Key Vault access.
+receives exactly these three identifier secrets from the release caller without inheriting other release secrets.
+The service principal receives only `Artifact Signing Certificate Profile Signer` on the signing account. Do not
+add client secrets, signing certificates, private keys, or Key Vault access.
 
 Local Windows builds can use the Azure signing variables after authenticating Azure CLI, or they can retain the legacy
 certificate-store variables `SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME` and

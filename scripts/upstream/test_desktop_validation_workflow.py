@@ -135,9 +135,11 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
         self.assertIn("signing-environment: desktop-release", release_windows)
         self.assertIn("contents: read", release_windows)
         self.assertIn("id-token: write", release_windows)
+        self.assertNotIn("secrets:", release_windows)
+        workflow_call = workflow[:workflow.index("jobs:")]
         for secret in ("AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SUBSCRIPTION_ID"):
-            self.assertIn(secret, release_windows)
-            self.assertIn(f"            {secret}:", workflow)
+            self.assertNotIn(secret, release_windows)
+            self.assertNotIn(f"            {secret}:", workflow_call)
 
         credentials = workflow[
             workflow.index("            - name: Require release signing credentials"):workflow.index(
@@ -195,6 +197,12 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
         self.assertIn("Get-ChildItem -Path './dist/win-*unpacked/Seventwos Workspace*.exe' -File", verify)
         self.assertIn("foreach ($artifact in @($installers + $executables))", verify)
         self.assertIn('CN=$escapedPublisher', verify)
+        self.assertIn(
+            '$addressPattern = "(^|,\\s*)(?:STREET|POSTALCODE|OID\\.2\\.5\\.4\\.9|OID\\.2\\.5\\.4\\.17)="',
+            verify,
+        )
+        self.assertIn("$signature.SignerCertificate.Subject -match $addressPattern", verify)
+        self.assertIn("contains a street address or postal code", verify)
         self.assertIn("Microsoft (?:Identity Verification|ID Verified)", verify)
         self.assertIn("Trusted Signing", verify)
         self.assertIn("$actualThumbprint -ne $expectedThumbprint", verify)
@@ -254,9 +262,8 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
         self.assertIn('--name "manifest-${{ steps.manifest.outputs.channel }}.json"', workflow)
         self.assertIn("--overwrite true", workflow)
         self.assertNotIn("SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME", workflow)
-        self.assertIn("AZURE_CLIENT_ID", workflow)
-        self.assertIn("AZURE_TENANT_ID", workflow)
-        self.assertIn("AZURE_SUBSCRIPTION_ID", workflow)
+        for secret in ("AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SUBSCRIPTION_ID"):
+            self.assertIn(secret, workflow[publish:])
         self.assertIn("SEVENTWOS_WORKSPACE_APPLE_TEAM_ID", workflow)
 
 

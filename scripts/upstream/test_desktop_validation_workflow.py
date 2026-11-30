@@ -122,6 +122,8 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
     def test_release_requires_valid_windows_signatures_before_upload(self) -> None:
         workflow = (ROOT / ".github/workflows/build_desktop_windows.yaml").read_text(encoding="utf-8")
         release = RELEASE_WORKFLOW.read_text(encoding="utf-8")
+        self.assertNotIn("secrets: inherit", workflow)
+        self.assertNotIn("secrets: inherit", release)
         signing = workflow[workflow.index("            require-signing:"):workflow.index("        secrets:")]
         self.assertIn("type: boolean", signing)
         self.assertIn("default: false", signing)
@@ -165,13 +167,24 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
             "AZURE_SUBSCRIPTION_ID",
         ):
             self.assertIn(required_input, credentials)
+        for variable in ("AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SUBSCRIPTION_ID"):
+            self.assertIn(f"{variable}: ${{{{ vars.{variable} }}}}", credentials)
+            self.assertNotIn(f"{variable}: ${{{{ secrets.{variable} }}}}", credentials)
 
         login = workflow.index("            - name: Sign in to Azure for Artifact Signing")
         build_app = workflow.index("            - name: Build App")
+        azure_login = workflow[login:build_app]
         self.assertLess(workflow.index("            - name: Build Natives"), login)
         self.assertLess(login, build_app)
-        self.assertIn("azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0", workflow[login:build_app])
-        self.assertIn("steps.signing.outputs.mode == 'azure'", workflow[login:build_app])
+        self.assertIn("azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0", azure_login)
+        self.assertIn("steps.signing.outputs.mode == 'azure'", azure_login)
+        for input_name, variable in (
+            ("client-id", "AZURE_CLIENT_ID"),
+            ("tenant-id", "AZURE_TENANT_ID"),
+            ("subscription-id", "AZURE_SUBSCRIPTION_ID"),
+        ):
+            self.assertIn(f"{input_name}: ${{{{ vars.{variable} }}}}", azure_login)
+            self.assertNotIn(f"{input_name}: ${{{{ secrets.{variable} }}}}", azure_login)
 
         build = workflow[
             workflow.index("            - name: Build App"):workflow.index(

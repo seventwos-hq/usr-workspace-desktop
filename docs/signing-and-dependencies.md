@@ -1,23 +1,32 @@
 # Signing and dependency inventory
 
-Static review of `develop` (no builds run). Scope: desktop code signing, the web bundle source, and other
+Static inventory of the desktop code-signing, web-bundle, and
 upstream-controlled sources. Nothing here changes behaviour.
 
 ## 1. Code signing
 
 | Platform | Mechanism in repo | Env vars / secrets read | Status |
 |---|---|---|---|
-| Windows | `apps/desktop/electron-builder.ts` sets `win.signtoolOptions` (sha256) | `SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME` + `SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT`; legacy fallbacks `ED_SIGNTOOL_SUBJECT_NAME`, `ED_SIGNTOOL_THUMBPRINT`. Signing is applied only if both are set. | Uses local signtool/cert-store (SHA-1 thumbprint). No Azure Trusted Signing or other remote signer configured. |
+| Windows | Release builds select `signing-mode: azure` and set `win.azureSignOptions`; explicit private builds can select `legacy` and set `win.signtoolOptions` (sha256). | Azure: `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT`, `AZURE_SIGNING_PROFILE`, `AZURE_SIGNING_PUBLISHER_NAME` plus GitHub OIDC identifiers in the protected `desktop-release` environment. Legacy: subject + thumbprint, with `ED_*` fallback names. | `s2-artifact-signing` / `s2-desktop-public-v1` signs public-trust Windows artifacts as `Seventwos Pte Ltd`. `electron-builder` uses `TrustedSigning` and RFC3161 timestamping. |
 | macOS | `mac.hardenedRuntime`, entitlements plist, `strictVerify`, `gatekeeperAssess` | `APPLE_TEAM_ID` is read only to decide `resetAdHocDarwinSignature`. No notarize script/afterSign hook exists. | Not signable or notarizable as configured. Identity and notarization credentials are not wired up. |
 | Linux | `deb`/`tar.gz` targets, no signing | `SEVENTWOS_WORKSPACE_DEBIAN_CHANGELOG` (legacy `ED_DEBIAN_CHANGELOG`) | No package or repo signing. gpg appears only for verifying the upstream bundle (section 2). |
-| CI | `.github/workflows/build_desktop_*.yaml` | None. `CSC_IDENTITY_AUTO_DISCOVERY: false`; jobs are labelled "unsigned". No `secrets.*` used. | Artifacts are unsigned by design (see `apps/desktop/README.md`). |
+| CI | `.github/workflows/build_desktop_windows.yaml` | Manual workflow: no signing values or OIDC permission. Tag-gated release: protected environment values and `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`. | Manual artifacts remain unsigned. Release jobs get `contents: read` + `id-token: write`, run pinned `azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906`, and fail closed before build/upload on missing signing inputs. |
 
-Hardcoded Element signing identities: **none found** (no team ID, cert subject, thumbprint or publisher name in
-the builder config, build config, entitlements or workflows). `build.json` appId is `com.seventwos.workspace.desktop`.
+Hardcoded Element signing identities: **none found**. The Seventwos publisher `Seventwos Pte Ltd` is intentionally
+checked in the release workflow; no Element team ID, certificate subject, or thumbprint is configured.
+`build.json` appId is `com.seventwos.workspace.desktop`.
 
 Residual notes:
 - `electron_windows_cert_sn` (the subject name) is embedded in package metadata and used by `src/tray.ts` to derive a
-  tray GUID. Changing the cert subject later changes that GUID on Windows (tray icon identity/pinning resets).
+  tray GUID. Azure and legacy modes both set this to `Seventwos Pte Ltd` in release automation, preserving the Windows
+  tray identity even when Azure rotates its three-day leaf certificate and thumbprint.
+- Azure Artifact Signing mode is configured with SHA256 file/timestamp digests and
+  `http://timestamp.acs.microsoft.com`. Every release MSI and unpacked executable must have a valid signature,
+  timestamp, exact `CN=Seventwos Pte Ltd`, and a Microsoft Identity Verification / Trusted Signing issuer. Legacy mode
+  retains exact thumbprint verification.
+- `desktop-release` authentication uses GitHub OIDC and Azure CLI; there is no client secret, signing-certificate
+  export, or Key Vault access. The identity has `Artifact Signing Certificate Profile Signer` only on the signing
+  account.
 - Legacy `ED_*` aliases still exist; they are inherited names, not Element credentials.
 - Source file headers still say "Element Creations Ltd" (licence headers; not an identity used for signing).
 
@@ -45,7 +54,7 @@ Two paths exist:
 | Web bundle tarball | GitHub release assets of `element-hq/element-web` | Upstream-controlled content (including any telemetry/default endpoints in the bundle); release asset can be re-uploaded. | Keep pinning an immutable tag plus SHA-256. Mirror the verified tarball to Seventwos storage and build from the mirror. Review bundle config defaults on every bump. |
 | Bundle signature key | Element-hosted `.asc` key URL (`fetch-package.ts`, `validate_policy.py`) | Key fetched over HTTPS from a third-party host; `fetch-package.ts` does not pin the fingerprint. | Verify fingerprints in `validate_policy.py` before import, or vendor the key (SHA-256 already recorded) in the repo. Add a gpg verification step to CI in addition to the digest. |
 | Custom bundle URL mode | `fetch-package.ts` arbitrary HTTPS URL | Skips signature verification. | Restrict use to documented cases, or require a digest argument. |
-| Windows signing | Local cert via env vars (SUBJECT_NAME, THUMBPRINT) | No cert exists yet. SHA-1 thumbprint selects a local store cert, which is hard to use on CI runners. | Decide on a signing service (EV cert, Azure Trusted Signing, or similar) and add it in a reviewed change with protected environments. |
+| Windows signing | Azure Artifact Signing through electron-builder's `TrustedSigning` PowerShell integration; explicit legacy cert fallback remains | Short-lived three-day certificates require RFC3161 timestamps; incorrect publisher names would change tray identity. | Keep exact publisher/name checks, verify every MSI/executable before upload, and retain the OIDC identity's narrow signer-only scope. |
 | macOS signing/notarization | Not implemented | Apps cannot be distributed outside dev. Gatekeeper blocks unsigned apps. | Add Developer ID identity and notarization (`APPLE_*` secrets under a Seventwos prefix) once an Apple Developer account exists. |
 | Auto-update | `update_base_url` is a Seventwos URL in the checked-in configs; `enable_auto_update` is false | No Element update server is referenced. Risk only when enabled. | Keep disabled until the update service exists. Update feeds must be signed on Windows/macOS. |
 | `@element-hq/*`, `@vector-im/*`, `@matrix-org/*` npm packages | npm registry via `pnpm-workspace.yaml`; workspace packages under `packages/` carry `@element-hq` names | Upstream supply chain; names are Element-branded. | Keep `pnpm-lock.yaml` frozen (CI already uses `--frozen-lockfile`). Renaming workspace packages is optional and affects imports. |
@@ -60,13 +69,16 @@ build is the key URL noted above.
 
 ## 4. What Alvin must provide
 
-Nothing below exists in the repo, and no values are recorded here.
+Windows Artifact Signing is already configured in the protected `desktop-release` environment. No values are recorded
+in this repository.
 
-- **Windows**: a code-signing certificate or signing-service account and its subject name; for the legacy path the
-  SHA-1 thumbprint of the cert on the build machine. Decide whether to use a remote signing service.
+- **Windows**: the `s2-artifact-signing` account and `s2-desktop-public-v1` profile remain Active, and OIDC
+  `s2-desktop-release-oidc` remains allowlisted for tagged releases with signer-only scope. Legacy private environments,
+  if used, must provide both the subject and thumbprint of a certificate installed on that machine.
 - **macOS**: an Apple Developer Program account, a Developer ID Application certificate, the team ID, and notarization
   credentials (App Store Connect API key or Apple ID with app-specific password).
 - **Linux**: optionally, a GPG key if `.deb`/tarball or apt-repo signing is wanted.
 - **Update service**: hosting for `https://workspace.seventwos.com/desktop/update/` and the signing keys for it.
 - **Bundle pinning**: the chosen upstream release tag plus the SHA-256 of the tarball to build.
-- **Secret storage**: a protected CI environment to hold the above, using `SEVENTWOS_WORKSPACE_*` names.
+- **Secret storage**: protected CI environments hold only the values needed by each release integration. Windows uses
+  environment-scoped OIDC identifiers and signing variables, never repository secrets.

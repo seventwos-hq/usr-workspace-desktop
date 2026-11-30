@@ -20,7 +20,18 @@ workflow page in this repository:
 ### Signing and distribution
 
 The manual workflow produces unsigned artifacts only and does not publish them. The separate
-`Publish Seventwos Desktop Release` workflow is tag-gated; Windows release builds require protected signing inputs
-and an Authenticode-`Valid` MSI before artifact upload or publication. Certificate material is owned by the signing
-environment and is never stored in this repository. macOS notarisation and Linux package signing remain separate
-future work.
+`Publish Seventwos Desktop Release` workflow is tag-gated. Its Windows jobs use the protected `desktop-release`
+environment, receive `id-token: write`, exchange GitHub OIDC with `azure/login`, and sign with Azure Artifact Signing
+account `s2-artifact-signing` / certificate profile `s2-desktop-public-v1`. OIDC is limited to those release jobs;
+manual artifact builds receive no signing secrets and no `id-token` permission.
+
+The signing configuration uses `https://jpe.codesigning.azure.net/` and publisher `Seventwos Pte Ltd`, with SHA256
+file and timestamp digests and the Microsoft RFC3161 timestamp service. Every release MSI and unpacked Windows
+executable is checked for a valid, timestamped Authenticode signature, the exact publisher CN, and the expected
+Microsoft Identity Verification / Trusted Signing chain before upload or publication. Certificate material is issued
+for three days by Azure and remains validated by the timestamp; no certificate or private key is stored in the
+repository.
+
+The explicit `signing-mode: legacy` subject-and-thumbprint configuration remains available to protected private build
+environments.
+macOS notarisation and Linux package signing remain separate future work.

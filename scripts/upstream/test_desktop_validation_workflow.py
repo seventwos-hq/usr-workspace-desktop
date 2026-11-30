@@ -125,26 +125,84 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
         signing = workflow[workflow.index("            require-signing:"):workflow.index("        secrets:")]
         self.assertIn("type: boolean", signing)
         self.assertIn("default: false", signing)
+        self.assertIn("signing-mode:", workflow)
+        self.assertIn('default: "azure"', workflow)
         self.assertIn("signing-environment:", workflow)
         self.assertIn("environment: ${{ inputs.signing-environment }}", workflow)
         release_windows = release[release.index("    windows:"):release.index("    macos:")]
         self.assertIn("require-signing: true", release_windows)
+        self.assertIn("signing-mode: azure", release_windows)
         self.assertIn("signing-environment: desktop-release", release_windows)
+        self.assertIn("contents: read", release_windows)
+        self.assertIn("id-token: write", release_windows)
+        for secret in ("AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SUBSCRIPTION_ID"):
+            self.assertIn(secret, release_windows)
+            self.assertIn(f"            {secret}:", workflow)
 
-        credentials = workflow[workflow.index("            - name: Require release signing credentials"):workflow.index("            - name: Build App")]
+        credentials = workflow[
+            workflow.index("            - name: Require release signing credentials"):workflow.index(
+                "            - name: Cache .hak"
+            )
+        ]
         self.assertIn("if: inputs.require-signing", credentials)
+        self.assertIn("SIGNING_MODE: ${{ inputs.signing-mode }}", credentials)
         self.assertIn("SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME", credentials)
         self.assertIn("SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT", credentials)
         self.assertIn("IsNullOrWhiteSpace", credentials)
+        self.assertIn('-notin @("azure", "legacy")', credentials)
+        self.assertIn("mode=legacy", credentials)
+        self.assertIn("mode=azure", credentials)
+        self.assertIn('"Seventwos Pte Ltd"', credentials)
+        for required_input in (
+            "AZURE_SIGNING_ENDPOINT",
+            "AZURE_SIGNING_ACCOUNT",
+            "AZURE_SIGNING_PROFILE",
+            "AZURE_SIGNING_PUBLISHER_NAME",
+            "AZURE_CLIENT_ID",
+            "AZURE_TENANT_ID",
+            "AZURE_SUBSCRIPTION_ID",
+        ):
+            self.assertIn(required_input, credentials)
 
-        verify = workflow[workflow.index("            - name: Assert MSI is Authenticode signed"):workflow.index("            - name: Upload Artifacts")]
-        self.assertIn("if: inputs.require-signing && contains(inputs.targets, 'msi')", verify)
+        login = workflow.index("            - name: Sign in to Azure for Artifact Signing")
+        build_app = workflow.index("            - name: Build App")
+        self.assertLess(workflow.index("            - name: Build Natives"), login)
+        self.assertLess(login, build_app)
+        self.assertIn("azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0", workflow[login:build_app])
+        self.assertIn("steps.signing.outputs.mode == 'azure'", workflow[login:build_app])
+
+        build = workflow[
+            workflow.index("            - name: Build App"):workflow.index(
+                "            - name: Assert executable is present"
+            )
+        ]
+        self.assertIn("AZURE_SIGNING_ENDPOINT: ${{ steps.signing.outputs.mode == 'azure'", build)
+        self.assertIn("AZURE_SIGNING_ACCOUNT: ${{ steps.signing.outputs.mode == 'azure'", build)
+        self.assertIn("AZURE_SIGNING_PROFILE: ${{ steps.signing.outputs.mode == 'azure'", build)
+        self.assertIn("AZURE_SIGNING_PUBLISHER_NAME: ${{ steps.signing.outputs.mode == 'azure'", build)
+        self.assertIn("SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME: ${{ steps.signing.outputs.mode == 'legacy'", build)
+
+        verify = workflow[
+            workflow.index("            - name: Assert Windows release artifacts are Authenticode signed"):workflow.index(
+                "            - name: Upload Artifacts"
+            )
+        ]
+        self.assertIn("if: inputs.require-signing", verify)
         self.assertIn("Get-AuthenticodeSignature", verify)
         self.assertIn("[System.Management.Automation.SignatureStatus]::Valid", verify)
-        self.assertIn("SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT", verify)
+        self.assertIn("TimeStamperCertificate", verify)
+        self.assertIn("Get-ChildItem -Path './dist' -File -Filter 'Seventwos Workspace*.msi'", verify)
+        self.assertIn("Get-ChildItem -Path './dist/win-*unpacked/Seventwos Workspace*.exe' -File", verify)
+        self.assertIn("foreach ($artifact in @($installers + $executables))", verify)
+        self.assertIn('CN=$escapedPublisher', verify)
+        self.assertIn("Microsoft (?:Identity Verification|ID Verified)", verify)
+        self.assertIn("Trusted Signing", verify)
         self.assertIn("$actualThumbprint -ne $expectedThumbprint", verify)
         self.assertIn("throw", verify)
-        self.assertLess(workflow.index("            - name: Assert MSI is Authenticode signed"), workflow.index("            - name: Upload Artifacts"))
+        self.assertLess(
+            workflow.index("            - name: Assert Windows release artifacts are Authenticode signed"),
+            workflow.index("            - name: Upload Artifacts"),
+        )
 
         manual = MANUAL_WORKFLOW.read_text(encoding="utf-8")
         manual_windows = manual[manual.index("    windows:"):manual.index("    macos:")]
@@ -155,6 +213,10 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
         self.assertNotIn("secrets: inherit", manual_macos)
         for secret in (
             "SEVENTWOS_WORKSPACE_SIGNTOOL_",
+            "AZURE_CLIENT_ID",
+            "AZURE_TENANT_ID",
+            "AZURE_SUBSCRIPTION_ID",
+            "AZURE_SIGNING_",
             "SEVENTWOS_WORKSPACE_APPLE_TEAM_ID",
             "APPLE_ID",
             "APPLE_APP_SPECIFIC_PASSWORD",
@@ -165,6 +227,8 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
             "APPLE_KEYCHAIN_PROFILE",
         ):
             self.assertNotIn(secret, manual)
+        self.assertNotIn("id-token:", manual)
+        self.assertNotIn("azure/login@", manual)
 
     def test_release_upload_is_tag_gated_and_oidc_only(self) -> None:
         workflow = RELEASE_WORKFLOW.read_text(encoding="utf-8")
@@ -189,8 +253,10 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
         self.assertIn("Publish current channel manifest", workflow)
         self.assertIn('--name "manifest-${{ steps.manifest.outputs.channel }}.json"', workflow)
         self.assertIn("--overwrite true", workflow)
-        self.assertIn("SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME", workflow)
-        self.assertIn("SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT", workflow)
+        self.assertNotIn("SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME", workflow)
+        self.assertIn("AZURE_CLIENT_ID", workflow)
+        self.assertIn("AZURE_TENANT_ID", workflow)
+        self.assertIn("AZURE_SUBSCRIPTION_ID", workflow)
         self.assertIn("SEVENTWOS_WORKSPACE_APPLE_TEAM_ID", workflow)
 
 

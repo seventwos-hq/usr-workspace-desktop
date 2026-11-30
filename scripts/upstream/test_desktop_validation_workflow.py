@@ -5,6 +5,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github/workflows/desktop-validation.yaml"
 PREPARE_WORKFLOW = ROOT / ".github/workflows/build_desktop_prepare.yaml"
 RELEASE_WORKFLOW = ROOT / ".github/workflows/seventwos-desktop-release.yml"
+MANUAL_WORKFLOW = ROOT / ".github/workflows/build_desktop_and_deploy.yaml"
 
 
 class DesktopValidationWorkflowTests(unittest.TestCase):
@@ -117,6 +118,50 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
         )
         self.assertIn("rm -f manifest-key.pem manifest.json", uploads)
         self.assertEqual(workflow.count("fail-fast: false"), 2)
+
+    def test_release_requires_valid_windows_signatures_before_upload(self) -> None:
+        workflow = (ROOT / ".github/workflows/build_desktop_windows.yaml").read_text(encoding="utf-8")
+        release = RELEASE_WORKFLOW.read_text(encoding="utf-8")
+        signing = workflow[workflow.index("            require-signing:"):workflow.index("        secrets:")]
+        self.assertIn("type: boolean", signing)
+        self.assertIn("default: false", signing)
+        release_windows = release[release.index("    windows:"):release.index("    macos:")]
+        self.assertIn("require-signing: true", release_windows)
+
+        credentials = workflow[workflow.index("            - name: Require release signing credentials"):workflow.index("            - name: Build App")]
+        self.assertIn("if: inputs.require-signing", credentials)
+        self.assertIn("SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME", credentials)
+        self.assertIn("SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT", credentials)
+        self.assertIn("IsNullOrWhiteSpace", credentials)
+
+        verify = workflow[workflow.index("            - name: Assert MSI is Authenticode signed"):workflow.index("            - name: Upload Artifacts")]
+        self.assertIn("if: inputs.require-signing && contains(inputs.targets, 'msi')", verify)
+        self.assertIn("Get-AuthenticodeSignature", verify)
+        self.assertIn("[System.Management.Automation.SignatureStatus]::Valid", verify)
+        self.assertIn("SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT", verify)
+        self.assertIn("$actualThumbprint -ne $expectedThumbprint", verify)
+        self.assertIn("throw", verify)
+        self.assertLess(workflow.index("            - name: Assert MSI is Authenticode signed"), workflow.index("            - name: Upload Artifacts"))
+
+        manual = MANUAL_WORKFLOW.read_text(encoding="utf-8")
+        manual_windows = manual[manual.index("    windows:"):manual.index("    macos:")]
+        manual_macos = manual[manual.index("    macos:"):manual.index("    linux:")]
+        self.assertNotIn("secrets:", manual_windows)
+        self.assertNotIn("secrets: inherit", manual_windows)
+        self.assertNotIn("secrets:", manual_macos)
+        self.assertNotIn("secrets: inherit", manual_macos)
+        for secret in (
+            "SEVENTWOS_WORKSPACE_SIGNTOOL_",
+            "SEVENTWOS_WORKSPACE_APPLE_TEAM_ID",
+            "APPLE_ID",
+            "APPLE_APP_SPECIFIC_PASSWORD",
+            "APPLE_API_KEY",
+            "APPLE_API_KEY_ID",
+            "APPLE_API_ISSUER",
+            "APPLE_KEYCHAIN",
+            "APPLE_KEYCHAIN_PROFILE",
+        ):
+            self.assertNotIn(secret, manual)
 
     def test_release_upload_is_tag_gated_and_oidc_only(self) -> None:
         workflow = RELEASE_WORKFLOW.read_text(encoding="utf-8")

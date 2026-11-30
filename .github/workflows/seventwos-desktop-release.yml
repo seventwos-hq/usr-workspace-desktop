@@ -27,6 +27,7 @@ jobs:
             arch: ${{ matrix.arch }}
             artifact-prefix: release-
             test: false
+            require-signing: true
 
     macos:
         needs: prepare

@@ -13,7 +13,7 @@ MACOS_WORKFLOW = ROOT / ".github/workflows/build_desktop_macos.yaml"
 class DesktopReleaseNativeLinkTest(unittest.TestCase):
     def test_release_metadata_is_packager_compatible(self) -> None:
         package = json.loads(PACKAGE.read_text(encoding="utf-8"))
-        self.assertEqual(package["version"], "1.12.38")
+        self.assertEqual(package["version"], "1.12.39")
         self.assertEqual(package["author"]["email"], "dev@seventwos.app")
 
     def test_hak_link_does_not_resolve_workspace_dependencies(self) -> None:

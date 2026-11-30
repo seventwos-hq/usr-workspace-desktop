@@ -16,8 +16,10 @@ import { LogMessageByKey } from "app-builder-lib/out/node-module-collector/modul
  * This script has different outputs depending on your os platform.
  *
  * On Windows:
- *  Passes $SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT and $SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME to
- *      build.win.signtoolOptions.signingHashAlgorithms and build.win.signtoolOptions.certificateSubjectName respectively if specified.
+ *  Configures Azure Artifact Signing when $AZURE_SIGNING_ENDPOINT, $AZURE_SIGNING_ACCOUNT,
+ *  $AZURE_SIGNING_PROFILE, and $AZURE_SIGNING_PUBLISHER_NAME are set.
+ *  Falls back to the legacy certificate-store configuration when
+ *  $SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT and $SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME are set.
  *
  * On Linux:
  *  Replaces spaces in the product name with dashes as spaces in paths can cause issues
@@ -185,9 +187,6 @@ const config: Omit<Writable<Configuration>, "electronFuses"> & {
     },
     win: {
         target: ["squirrel", "msi"],
-        signtoolOptions: {
-            signingHashAlgorithms: ["sha256"],
-        },
         icon: "build/icon.ico",
     },
     msi: {
@@ -229,17 +228,51 @@ if (variant["linux.deb.name"]) {
     config.deb.fpm.push("--name", variant["linux.deb.name"]);
 }
 
-/**
- * Allow specifying windows signing cert via env vars
- * Legacy ED_SIGNTOOL_* names remain fallback aliases for existing private build environments.
- */
+// Legacy ED_SIGNTOOL_* names remain fallback aliases for existing private build environments.
 const signingSubjectName =
     process.env.SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME ?? process.env.ED_SIGNTOOL_SUBJECT_NAME;
 const signingThumbprint = process.env.SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT ?? process.env.ED_SIGNTOOL_THUMBPRINT;
 if (signingSubjectName && signingThumbprint) {
-    config.win.signtoolOptions!.certificateSubjectName = signingSubjectName;
-    config.win.signtoolOptions!.certificateSha1 = signingThumbprint;
-    config.extraMetadata.electron_windows_cert_sn = config.win.signtoolOptions!.certificateSubjectName;
+    config.win.signtoolOptions = {
+        signingHashAlgorithms: ["sha256"],
+        certificateSubjectName: signingSubjectName,
+        certificateSha1: signingThumbprint,
+    };
+    config.extraMetadata.electron_windows_cert_sn = signingSubjectName;
+} else {
+    const azureSigning = {
+        endpoint: process.env.AZURE_SIGNING_ENDPOINT,
+        codeSigningAccountName: process.env.AZURE_SIGNING_ACCOUNT,
+        certificateProfileName: process.env.AZURE_SIGNING_PROFILE,
+        publisherName: process.env.AZURE_SIGNING_PUBLISHER_NAME,
+    };
+    const configuredAzureSigning = Object.entries(azureSigning).filter(([, value]) => value?.trim());
+
+    if (configuredAzureSigning.length > 0) {
+        const { endpoint, codeSigningAccountName, certificateProfileName, publisherName } = azureSigning;
+        if (
+            !endpoint?.trim() ||
+            !codeSigningAccountName?.trim() ||
+            !certificateProfileName?.trim() ||
+            !publisherName?.trim()
+        ) {
+            const missing = Object.entries(azureSigning)
+                .filter(([, value]) => !value?.trim())
+                .map(([name]) => name);
+            throw new Error(`Incomplete Azure Artifact Signing configuration; missing: ${missing.join(", ")}`);
+        }
+
+        config.win.azureSignOptions = {
+            endpoint,
+            codeSigningAccountName,
+            certificateProfileName,
+            publisherName,
+            fileDigest: "SHA256",
+            timestampRfc3161: "http://timestamp.acs.microsoft.com",
+            timestampDigest: "SHA256",
+        };
+        config.extraMetadata.electron_windows_cert_sn = publisherName;
+    }
 }
 
 if (os.platform() === "linux") {

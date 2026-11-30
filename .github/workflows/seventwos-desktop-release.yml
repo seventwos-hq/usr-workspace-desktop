@@ -15,19 +15,20 @@ jobs:
 
     windows:
         needs: prepare
+        permissions:
+            contents: read
+            id-token: write
         strategy:
             fail-fast: false
             matrix:
                 arch: [x64, arm64]
         uses: ./.github/workflows/build_desktop_windows.yaml
-        secrets:
-            SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME: ${{ secrets.SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME }}
-            SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT: ${{ secrets.SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT }}
         with:
             arch: ${{ matrix.arch }}
             artifact-prefix: release-
             test: false
             require-signing: true
+            signing-mode: azure
             signing-environment: desktop-release
 
     macos:

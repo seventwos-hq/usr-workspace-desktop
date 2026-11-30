@@ -1,5 +1,10 @@
 ## Packaging builds
 
+### Versioning
+Seventwos Desktop uses Seventwos SemVer, starting at `0.1.0` and reaching `1.0.0` at GA.
+Stable releases use `desktop-vX.Y.Z` tags; beta releases use `desktop-vX.Y.Z-beta.N`.
+This version is decoupled from upstream Element versions and keeps Windows MSI `ProductVersion` within its numeric bounds.
+
 Seventwos Workspace for Desktop artifacts are built by the
 [`build_desktop_and_deploy.yaml`](https://github.com/seventwos-hq/usr-workspace-desktop/blob/main/.github/workflows/build_desktop_and_deploy.yaml)
 GitHub Actions workflow.

@@ -150,6 +150,8 @@ overrides:
     config-file-ts: 0.2.8-rc1
     node-abi: 4.40.0
 
+    # https://github.com/advisories/GHSA-ghv9-86vm-4v8m
+    cross-spawn@<7.1.0: ^7.1.0
     # https://github.com/advisories/GHSA-6v5v-wf23-fmfq
     markdown-it: ^14.3.3
     axios@>1.0.0 <=1.16.1: ^1.16.1

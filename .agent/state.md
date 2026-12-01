@@ -60,3 +60,5 @@ inside the reusable Windows workflow but not passed by its caller. The release c
 only `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID`; the called workflow declares
 those optional inputs so the manual unsigned caller retains zero signing-secret access. The
 workflow regression test failed before the wiring and passes after it.
+
+Card 1920233096544781691: branch created from origin/main; added cross-spawn security override for all versions below 7.1.0; lockfile regenerated to cross-spawn 7.1.2; unrelated floating Git refresh removed; pr-preflight, frozen lockfile, JS lint, and desktop unit tests pass (242 passed, 2 skipped). Format check reports 32 pre-existing untouched files.

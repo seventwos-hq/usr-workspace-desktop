@@ -71,11 +71,7 @@ jobs:
                   CONFIG: ${{ inputs.config }}
               run: |
                   set -euo pipefail
-                  python3 scripts/upstream/apply_patches.py --root .
-                  VERSION="$(node -p 'require("./apps/desktop/package.json").version')" pnpm --dir apps/web build
-                  cp "apps/desktop/$CONFIG/config.json" apps/web/webapp/config.json
-                  pnpm --dir apps/desktop exec asar pack ../../apps/web/webapp webapp.asar
-                  cp "apps/desktop/$CONFIG/build.json" apps/desktop/variant.json
+                  python3 scripts/upstream/build_webapp.py
 
             - name: Generate native cache inputs
               working-directory: apps/desktop
@@ -93,6 +89,7 @@ jobs:
                   if-no-files-found: error
                   path: |
                       apps/desktop/webapp.asar
+                      apps/desktop/webapp.provenance.json
                       apps/desktop/electronVersion
                       apps/desktop/hakHash
                       apps/desktop/variant.json

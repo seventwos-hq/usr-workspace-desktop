@@ -27,7 +27,7 @@ This repository is a monorepo inherited from Element Web and governed by `.seven
 
 ### 3. Read-only upstream imports (`upstream-import-only` — do not edit in place)
 
-- `packages/` (and `apps/web/` when present as a pinned source import) — must match a byte-identical import of the pinned upstream Element Web release tag recorded in `.seventwos/upstream-pin.json` (verified by `scripts/upstream/upstream_verify.py`). Never hand-edit files under `packages/` or `apps/web/`; layer Seventwos changes via `modules/`, `apps/desktop/seventwos.com/`, or `.seventwos/patches/`.
+- `packages/`  — must match a byte-identical import of the pinned upstream Element Web release tag recorded in `.seventwos/upstream-pin.json` (verified by `scripts/upstream/upstream_verify.py`). Never hand-edit files under `packages/`; `apps/web/` stays absent and is built only from the pinned tag in a temporary tree; layer Seventwos changes via `modules/`, `apps/desktop/seventwos.com/`, or `.seventwos/patches/`.
 
 ## Selective upstream synchronization
 
@@ -35,8 +35,7 @@ This repository is a desktop shell plus a separately pinned Element Web release,
 upstream branch history. Repository-owned policy under [`.seventwos/`](https://github.com/seventwos-hq/usr-workspace-desktop/tree/main/.seventwos) defines the upstream path map,
 invariants, current selection state, immutable evidence, and append-only decision ledger.
 
-The upstream assessment workflow is read-only and report-only: it observes the `element-hq/element-web` `develop`
-tip and reports candidate state without applying changes, merging commits, or changing bundle selection. It runs
+The upstream assessment workflow is read-only and report-only: it observes pinned `element-hq/element-web` release tags and reports candidate state without applying changes, merging commits, or changing bundle selection. It runs
 for every pull request targeting `main` and merge-queue check request, as well as weekly and manual assessments.
 Pull requests and merge groups validate the append-only ledger against their event's base SHA. A bundle
 cannot be packaged until its exact release tag, HTTPS URL, SHA-256 digest, detached signature, provenance, rollback

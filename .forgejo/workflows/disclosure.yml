@@ -31,6 +31,7 @@ jobs:
           DISCLOSURE_DENYLIST_FILE: ""
         run: |
           printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr_body.txt"
+          PR_BRANCH_NORMALIZED=$(printf %s "$PR_BRANCH" | sed -E s#^card/[0-9]+-##)
           # added file lines fail closed once the base checker supports --content
           set --
           if grep -q -- '--content' "$RUNNER_TEMP/disclosure_check.py"; then
@@ -40,6 +41,6 @@ jobs:
           python3 "$RUNNER_TEMP/disclosure_check.py" \
             --title "$PR_TITLE" \
             --body-file "$RUNNER_TEMP/pr_body.txt" \
-            --branch "$PR_BRANCH" \
+            --branch "$PR_BRANCH_NORMALIZED" \
             --range "origin/${PR_BASE}..HEAD" \
             "$@"

@@ -23,6 +23,7 @@ interface BuildConfig {
     // Subject name of the code signing cert used for Windows packages, if signed
     // used as a basis for the Tray GUID which must be rolled if the certificate changes.
     windowsCertSubjectName: string | undefined;
+    themeServerUrl: string | undefined;
 }
 
 export function getBuildConfig(): BuildConfig {
@@ -32,6 +33,7 @@ export function getBuildConfig(): BuildConfig {
             appId: (packageJson["electron_appId"] as string) || "com.seventwos.workspace.desktop",
             protocol: (packageJson["electron_protocol"] as string) || "seventwos-workspace",
             windowsCertSubjectName: packageJson["electron_windows_cert_sn"] as string,
+            themeServerUrl: packageJson["electron_theme_server_url"] as string | undefined,
         };
     }
 

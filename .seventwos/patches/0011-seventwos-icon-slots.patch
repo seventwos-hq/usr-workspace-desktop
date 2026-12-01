@@ -1,0 +1,245 @@
+diff --git a/apps/web/src/components/structures/NotificationPanel.tsx b/apps/web/src/components/structures/NotificationPanel.tsx
+index 68d8493..18b82ae 100644
+--- a/apps/web/src/components/structures/NotificationPanel.tsx
++++ b/apps/web/src/components/structures/NotificationPanel.tsx
+@@ -10,6 +10,7 @@ import React, { type JSX } from "react";
+ import { logger } from "matrix-js-sdk/src/logger";
+ import NotificationsIcon from "@vector-im/compound-design-tokens/assets/web/icons/notifications";
+
++import { ThemeIcon } from "../../theme";
+ import { _t } from "../../languageHandler";
+ import { MatrixClientPeg } from "../../MatrixClientPeg";
+ import BaseCard from "../views/right_panel/BaseCard";
+@@ -54,7 +55,7 @@ export default class NotificationPanel extends React.PureComponent<IProps, IStat
+     public render(): React.ReactNode {
+         const emptyState = (
+             <EmptyState
+-                Icon={NotificationsIcon}
++                Icon={(props) => <ThemeIcon slot="notifications" fallback={NotificationsIcon} {...props} />}
+                 title={_t("notif_panel|empty_heading")}
+                 description={_t("notif_panel|empty_description")}
+             />
+diff --git a/apps/web/src/components/views/auth/AuthHeaderLogo.tsx b/apps/web/src/components/views/auth/AuthHeaderLogo.tsx
+index 35d35bc..cd91826 100644
+--- a/apps/web/src/components/views/auth/AuthHeaderLogo.tsx
++++ b/apps/web/src/components/views/auth/AuthHeaderLogo.tsx
+@@ -9,15 +9,17 @@ Please see LICENSE files in the repository root for full details.
+ import React from "react";
+
+ import SdkConfig from "../../../SdkConfig";
++import { getThemeIcon } from "../../../theme";
+
+ export default class AuthHeaderLogo extends React.PureComponent {
+     public render(): React.ReactElement {
+         const brandingConfig = SdkConfig.getObject("branding");
++        const brandIcon = getThemeIcon("brand");
+         const logoUrl = brandingConfig?.get("auth_header_logo_url") ?? "themes/element/img/logos/element-logo.svg";
+
+         return (
+             <aside className="mx_AuthHeaderLogo">
+-                <img src={logoUrl} alt="Element" />
++                {brandIcon ? <svg viewBox={brandIcon.viewBox.join(" ")} role="img" aria-label="Seventwos">{brandIcon.paths.map((path, index) => <path key={index} d={path.d} fillRule={path.fillRule} />)}</svg> : <img src={logoUrl} alt="Seventwos" />}
+             </aside>
+         );
+     }
+diff --git a/apps/web/src/components/views/dialogs/spotlight/SpotlightDialog.tsx b/apps/web/src/components/views/dialogs/spotlight/SpotlightDialog.tsx
+index 8d3df20..8ca61e2 100644
+--- a/apps/web/src/components/views/dialogs/spotlight/SpotlightDialog.tsx
++++ b/apps/web/src/components/views/dialogs/spotlight/SpotlightDialog.tsx
+@@ -41,6 +41,7 @@ import {
+     LinkIcon,
+ } from "@vector-im/compound-design-tokens/assets/web/icons";
+
++import { ThemeIcon } from "../../../../theme";
+ import { KeyBindingAction } from "../../../../accessibility/KeyboardShortcuts";
+ import {
+     findNextSiblingElement,
+@@ -143,9 +144,9 @@ function filterToIcon(filter: Filter): JSX.Element {
+         case Filter.People:
+             return <UserProfileIcon />;
+         case Filter.PublicRooms:
+-            return <RoomIcon />;
++            return <ThemeIcon slot="room" fallback={RoomIcon} />;
+         case Filter.PublicSpaces:
+-            return <SpaceIcon />;
++            return <ThemeIcon slot="space" fallback={SpaceIcon} />;
+     }
+ }
+
+diff --git a/apps/web/src/components/views/right_panel/RoomSummaryCardView.tsx b/apps/web/src/components/views/right_panel/RoomSummaryCardView.tsx
+index d53f6ff..b4ced47 100644
+--- a/apps/web/src/components/views/right_panel/RoomSummaryCardView.tsx
++++ b/apps/web/src/components/views/right_panel/RoomSummaryCardView.tsx
+@@ -42,6 +42,7 @@ import { JoinRule, type Room } from "matrix-js-sdk/src/matrix";
+ import { Box, Flex, HistoryVisibilityBadge, LinkedText, StatusTextView } from "@element-hq/web-shared-components";
+
+ import BaseCard from "./BaseCard.tsx";
++import { ThemeIcon } from "../../../theme";
+ import { _t } from "../../../languageHandler";
+ import RoomAvatar from "../avatars/RoomAvatar";
+ import { E2EStatus } from "../../../utils/ShieldUtils.ts";
+@@ -297,7 +298,7 @@ const RoomSummaryCardView: React.FC<IProps> = ({
+                     </>
+                 )}
+
+-                <MenuItem Icon={SettingsIcon} label={_t("common|settings")} onSelect={vm.onRoomSettingsClick} />
++                <MenuItem Icon={(props) => <ThemeIcon slot="settings" fallback={SettingsIcon} {...props} />} label={_t("common|settings")} onSelect={vm.onRoomSettingsClick} />
+
+                 <Separator />
+                 <div className="mx_RoomSummaryCard_bottomOptions">
+diff --git a/apps/web/src/components/views/rooms/MessageComposer.tsx b/apps/web/src/components/views/rooms/MessageComposer.tsx
+index 44fe239..c3e7c5a 100644
+--- a/apps/web/src/components/views/rooms/MessageComposer.tsx
++++ b/apps/web/src/components/views/rooms/MessageComposer.tsx
+@@ -21,6 +21,7 @@ import { logger } from "matrix-js-sdk/src/logger";
+ import { LockOffIcon, SendSolidIcon } from "@vector-im/compound-design-tokens/assets/web/icons";
+ import { useCreateAutoDisposedViewModel } from "@element-hq/web-shared-components";
+
++import { ThemeIcon } from "../../../theme";
+ import { _t } from "../../../languageHandler";
+ import { MatrixClientPeg } from "../../../MatrixClientPeg";
+ import dis from "../../../dispatcher/dispatcher";
+@@ -83,7 +84,7 @@ function SendButton(props: ISendButtonProps): JSX.Element {
+             title={props.title ?? _t("composer|send_button_title")}
+             data-testid="sendmessagebtn"
+         >
+-            <SendSolidIcon />
++            <ThemeIcon slot="send" fallback={SendSolidIcon} />
+         </AccessibleButton>
+     );
+ }
+diff --git a/apps/web/src/components/views/rooms/RoomSearchAuxPanel.tsx b/apps/web/src/components/views/rooms/RoomSearchAuxPanel.tsx
+index b2a7119..fefe9c7 100644
+--- a/apps/web/src/components/views/rooms/RoomSearchAuxPanel.tsx
++++ b/apps/web/src/components/views/rooms/RoomSearchAuxPanel.tsx
+@@ -7,6 +7,7 @@ Please see LICENSE files in the repository root for full details.
+ */
+
+ import React from "react";
++import { ThemeIcon } from "../../../theme";
+ import SearchIcon from "@vector-im/compound-design-tokens/assets/web/icons/search";
+ import CloseIcon from "@vector-im/compound-design-tokens/assets/web/icons/close";
+ import { IconButton, Link } from "@vector-im/compound-web";
+@@ -32,7 +33,7 @@ const RoomSearchAuxPanel: React.FC<Props> = ({ searchInfo, isRoomEncrypted, onSe
+             <PosthogScreenTracker screenName="RoomSearch" />
+             <div className="mx_RoomSearchAuxPanel">
+                 <div className="mx_RoomSearchAuxPanel_summary">
+-                    <SearchIcon width="24px" height="24px" />
++                    <ThemeIcon slot="search" fallback={SearchIcon} width="24px" height="24px" />
+                     <div className="mx_RoomSearchAuxPanel_summary_text">
+                         {searchInfo?.count !== undefined ? (
+                             _t(
+diff --git a/apps/web/src/components/views/spaces/SpacePanel.tsx b/apps/web/src/components/views/spaces/SpacePanel.tsx
+index 5458e23..f1e1cc3 100644
+--- a/apps/web/src/components/views/spaces/SpacePanel.tsx
++++ b/apps/web/src/components/views/spaces/SpacePanel.tsx
+@@ -33,6 +33,7 @@ import {
+ } from "@vector-im/compound-design-tokens/assets/web/icons";
+ import { useCreateAutoDisposedViewModel, UserMenu } from "@element-hq/web-shared-components";
+
++import { ThemeIcon } from "../../../theme";
+ import { _t } from "../../../languageHandler";
+ import { useContextMenu } from "../../structures/ContextMenu";
+ import SpaceCreateMenu from "./SpaceCreateMenu";
+@@ -253,7 +254,7 @@ const CreateSpaceButton: React.FC<Pick<IInnerSpacePanelProps, "isPanelCollapsed"
+                 isNarrow={isPanelCollapsed}
+                 innerRef={handle}
+                 size="32px"
+-                icon={<PlusIcon />}
++                icon={<ThemeIcon slot="compose" fallback={PlusIcon} />}
+             />
+
+             {contextMenu}
+diff --git a/apps/web/src/theme.ts b/apps/web/src/theme.ts
+index 393a36e..3b3a3b2 100644
+--- a/apps/web/src/theme.ts
++++ b/apps/web/src/theme.ts
+@@ -22,6 +22,7 @@ import "@fontsource/fira-code/latin-ext-700.css";
+ import "@fontsource/fira-code/latin-700.css";
+
+ import { logger } from "matrix-js-sdk/src/logger";
++import React, { type ComponentType, type SVGProps } from "react";
+
+ import { _t } from "./languageHandler";
+ import SettingsStore from "./settings/SettingsStore";
+@@ -56,6 +57,25 @@ interface CompoundTheme {
+     [token: string]: string;
+ }
+
++
++export const ICON_SLOTS = ["brand", "search", "compose", "send", "notifications", "settings", "space", "room"] as const;
++export type IconSlot = (typeof ICON_SLOTS)[number];
++export interface ThemeIconDefinition {
++    viewBox: readonly [number, number, number, number];
++    paths: readonly { d: string; fillRule?: "nonzero" | "evenodd" }[];
++}
++let verifiedIcons: Partial<Record<IconSlot, ThemeIconDefinition>> | undefined;
++
++export function getThemeIcon(slot: IconSlot): ThemeIconDefinition | undefined {
++    return verifiedIcons?.[slot];
++}
++
++export function ThemeIcon({ slot, fallback: Fallback, ...props }: SVGProps<SVGSVGElement> & { slot: IconSlot; fallback: ComponentType<SVGProps<SVGSVGElement>> }): React.ReactElement {
++    const icon = getThemeIcon(slot);
++    if (!icon) return React.createElement(Fallback, props);
++    return React.createElement("svg", { ...props, viewBox: icon.viewBox.join(" "), fill: "currentColor", "aria-hidden": props["aria-hidden"] ?? true }, icon.paths.map((path, index) => React.createElement("path", { key: index, d: path.d, fillRule: path.fillRule })));
++}
++
+ let verifiedThemes: CustomTheme[] | undefined;
+ let verifiedThemesHydration: Promise<void> | undefined;
+
+@@ -65,14 +85,34 @@ export function hasVerifiedThemeAuthority(): boolean {
+
+ const allowedThemeNames = ["Seventwos Light", "Seventwos Dark"] as const;
+
++function iconPayload(value: unknown): Partial<Record<IconSlot, ThemeIconDefinition>> | undefined {
++    if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
++    const result: Partial<Record<IconSlot, ThemeIconDefinition>> = {};
++    for (const [slot, candidate] of Object.entries(value)) {
++        if (!ICON_SLOTS.includes(slot as IconSlot) || !candidate || typeof candidate !== "object") return undefined;
++        const icon = candidate as ThemeIconDefinition;
++        if (!Array.isArray(icon.viewBox) || icon.viewBox.length !== 4 ||
++            !icon.viewBox.every((coordinate) => Number.isFinite(coordinate) && Math.abs(coordinate) <= 4096) ||
++            icon.viewBox[2] <= 0 || icon.viewBox[3] <= 0 || !Array.isArray(icon.paths) || !icon.paths.length ||
++            icon.paths.length > 32 || !icon.paths.every((path) => typeof path.d === "string" && path.d.length > 0 &&
++                path.d.length <= 2048 && /^[MmLlHhVvCcSsQqTtAaZzEe0-9.,+\-\s]+$/.test(path.d) &&
++                (path.fillRule === undefined || path.fillRule === "nonzero" || path.fillRule === "evenodd"))) return undefined;
++        result[slot as IconSlot] = icon;
++    }
++    return result;
++}
++
+ function themePayload(value: unknown): CustomTheme[] | undefined {
+     if (!value || typeof value !== "object") return undefined;
+-    const payload = value as { schemaVersion?: unknown; colours?: unknown; name?: unknown };
++    const payload = value as { schemaVersion?: unknown; colours?: unknown; name?: unknown; icons?: unknown };
+     if (payload.schemaVersion !== 1 || typeof payload.name !== "string" || !payload.colours ||
+         typeof payload.colours !== "object" || Array.isArray(payload.colours)) return undefined;
+     const colours = payload.colours as Record<string, unknown>;
+     if (!["background", "surface", "text", "mutedText", "primary", "secondary"].every(
+         (key) => typeof colours[key] === "string")) return undefined;
++    const icons = payload.icons === undefined ? {} : iconPayload(payload.icons);
++    if (!icons) return undefined;
++    verifiedIcons = icons;
+     const colors = colours as Record<string, string>;
+     return [
+         { name: allowedThemeNames[0], is_dark: false, colors },
+@@ -83,6 +118,7 @@ function themePayload(value: unknown): CustomTheme[] | undefined {
+ export function resetVerifiedThemes(): void {
+     verifiedThemes = undefined;
+     verifiedThemesHydration = undefined;
++    verifiedIcons = undefined;
+ }
+
+ export function hydrateVerifiedThemes(): Promise<void> {
+@@ -94,8 +130,10 @@ async function hydrateVerifiedThemesOnce(): Promise<void> {
+     try {
+         const result = MatrixClientPeg.get()?.getUserId() ? await window.electron?.getVerifiedTheme?.() : undefined;
+         verifiedThemes = themePayload(result);
++        if (!verifiedThemes) verifiedIcons = undefined;
+     } catch (err) {
+         logger.warn("Unable to hydrate verified themes; using built-in fallback", { err });
+         verifiedThemes = undefined;
++        verifiedIcons = undefined;
+     }
+ }

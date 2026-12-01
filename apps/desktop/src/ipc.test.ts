@@ -12,7 +12,7 @@ import { getConfig } from "./config.js";
 import { consumeDisplayMediaCallback } from "./displayMediaCallback.js";
 import { clearData } from "./store.js";
 
-const { ipcHandlers, mockStore, send, randomArray } = vi.hoisted(() => ({
+const { ipcHandlers, mockStore, mockThemeService, send, randomArray } = vi.hoisted(() => ({
     ipcHandlers: {} as Record<string, (...args: unknown[]) => unknown>,
     mockStore: {
         isSecretUndecryptable: vi.fn<(key: string) => Promise<boolean>>(),
@@ -22,12 +22,17 @@ const { ipcHandlers, mockStore, send, randomArray } = vi.hoisted(() => ({
         set: vi.fn<(key: string, value: unknown) => void>(),
         get: vi.fn<(key: string) => unknown>(),
     },
+    mockThemeService: {
+        login: vi.fn<(sessionKey?: string) => Promise<void>>(),
+        logout: vi.fn<() => Promise<void>>(),
+        getVerifiedTheme: vi.fn<() => Promise<unknown>>(),
+    },
     send: vi.fn(),
     randomArray: vi.fn<(len: number) => Promise<string>>(),
 }));
 
 vi.mock("electron", () => ({
-    app: { getVersion: vi.fn(() => "1.0.0") },
+    app: { getVersion: vi.fn(() => "1.0.0"), getPath: vi.fn(() => "/tmp/theme-test") },
     autoUpdater: { getFeedURL: vi.fn() },
     desktopCapturer: { getSources: vi.fn() },
     ipcMain: {
@@ -56,7 +61,17 @@ vi.mock("./store.js", () => ({
         public override name = "SafeStorageDecryptionError";
     },
 }));
-vi.mock("./utils.js", () => ({ randomArray }));
+vi.mock("./utils.js", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("./utils.js")>()),
+    randomArray,
+}));
+vi.mock("./theme-service.js", () => ({
+    SeventwosThemeService: class {
+        public login = mockThemeService.login;
+        public logout = mockThemeService.logout;
+        public getVerifiedTheme = mockThemeService.getVerifiedTheme;
+    },
+}));
 vi.mock("./displayMediaCallback.js", () => ({
     consumeDisplayMediaCallback: vi.fn(),
 }));
@@ -199,18 +214,65 @@ describe("ipcCall: getDesktopCapturerSources", () => {
     });
 });
 
+describe("verified theme IPC sender", () => {
+    it("requests a renderer login token from the trusted window and logs in", async () => {
+        const trusted = { send };
+        (global as unknown as { mainWindow: unknown }).mainWindow = { webContents: trusted };
+        mockThemeService.login.mockResolvedValueOnce();
+
+        const request = ipcHandlers["requestThemeLogin"]({ sender: trusted });
+
+        expect(send).toHaveBeenCalledWith("userAccessToken");
+        ipcHandlers["userAccessToken"]({ sender: trusted }, "session-a");
+        await request;
+        expect(mockThemeService.login).toHaveBeenCalledExactlyOnceWith("session-a");
+
+        send.mockClear();
+        ipcHandlers["requestThemeLogin"]({ sender: {} });
+        expect(send).not.toHaveBeenCalled();
+    });
+
+    it("accepts only the main window webContents sender", async () => {
+        const trusted = { send };
+        (global as unknown as { mainWindow: unknown }).mainWindow = { webContents: trusted };
+        mockThemeService.getVerifiedTheme.mockResolvedValue("theme");
+
+        await expect(ipcHandlers["getVerifiedTheme"]({ sender: trusted })).resolves.toBe("theme");
+        expect(mockThemeService.login).not.toHaveBeenCalled();
+        await expect(ipcHandlers["getVerifiedTheme"]({ sender: trusted }, "session-a")).resolves.toBe("theme");
+        expect(mockThemeService.login).not.toHaveBeenCalled();
+        await expect(ipcHandlers["themeLogin"]({ sender: trusted }, 7)).rejects.toThrow("Invalid session key");
+        mockThemeService.login.mockRejectedValueOnce(new Error("offline"));
+        const { notifyThemeLogin } = await import("./ipc.js");
+        await expect(notifyThemeLogin("session-b")).resolves.toBeUndefined();
+        await expect(ipcHandlers["getVerifiedTheme"]({ sender: trusted }, " token ")).resolves.toBe("theme");
+        await expect(ipcHandlers["getVerifiedTheme"]({ sender: {} })).rejects.toThrow("Invalid IPC sender");
+        expect(mockThemeService.getVerifiedTheme).toHaveBeenCalledTimes(3);
+    });
+});
+
 describe("ipcCall: clearStorage", () => {
     const session = { flushStorageData: vi.fn(), clearStorageData: vi.fn() };
 
     beforeEach(() => {
         vi.clearAllMocks();
         vi.mocked(clearData).mockReset();
+        mockThemeService.logout.mockResolvedValue();
         (global as unknown as { mainWindow: unknown }).mainWindow = { webContents: { send, session } };
     });
 
-    it("clears data for the window's session without relaunching", async () => {
+    it("still clears browser storage when theme logout fails", async () => {
+        mockThemeService.logout.mockRejectedValueOnce(new Error("cache delete failed"));
+        await callIpc("clearStorage", 16, []);
+
+        expect(clearData).toHaveBeenCalledExactlyOnceWith(session);
+        expect(send).toHaveBeenCalledWith("ipcReply", { id: 16, reply: null });
+    });
+
+    it("clears the theme cache even before the theme service was previously used", async () => {
         await callIpc("clearStorage", 15, []);
 
+        expect(mockThemeService.logout).toHaveBeenCalledOnce();
         expect(clearData).toHaveBeenCalledExactlyOnceWith(session);
         expect(send).toHaveBeenCalledWith("ipcReply", { id: 15, reply: null });
     });

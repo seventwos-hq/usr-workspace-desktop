@@ -224,6 +224,15 @@ class UpstreamVerifyTests(unittest.TestCase):
         with self.assertRaisesRegex(UV.VerifyError, "apps/desktop/main.ts"):
             UV.verify("main", "HEAD", fetch=self.fetch, verify_head=True)
 
+    def test_verify_head_allows_unrelated_changes_when_web_is_removed(self):
+        self.import_web()
+        self.git("branch", "-f", "main", "HEAD")
+        self.git("rm", "-r", "apps/web")
+        self.write("apps/desktop/main.ts", b"repository owned\n")
+        self.commit("remove tracked web application")
+        result = UV.verify("main", "HEAD", fetch=self.fetch, verify_head=True)
+        self.assertIn("apps/web is absent", result)
+
     def test_verify_head_rejects_extra_pinned_patch_files(self):
         self.import_web(files={k: v for k, v in WEB.items() if not k.startswith("apps/web/")})
         self.write("patches/extra.patch", b"unpinned patch\n")

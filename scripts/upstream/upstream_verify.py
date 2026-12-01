@@ -334,11 +334,14 @@ def check_patches(head: str, fetch=download, pin: dict | None = None, archive: b
 def verify(base: str, head: str, fetch=download, *, verify_head: bool = False) -> str:
     paths = changed_paths(base, head)
     if verify_head:
+        web_present = bool(git("ls-tree", "-r", "--name-only", head, "--", "apps/web").strip())
+        web_at_base = bool(git("ls-tree", "-r", "--name-only", base, "--", "apps/web").strip())
+        if web_at_base and not web_present:
+            paths = [x for x in paths if not (x == "apps/web" or x.startswith("apps/web/"))]
         pin = read_pin(base)
         import_result = verify_import(base, head, fetch, paths=paths)
         if pinned_tag_at(head) != pin["tag"]:
             raise VerifyError(f'{STATE_PATH} must set "pinnedTag": "{pin["tag"]}"')
-        web_present = bool(git("ls-tree", "-r", "--name-only", head, "--", "apps/web").strip())
         archive = fetch(pin["url"])
         expected = tarball_tree(archive, pin["sha256"])
         actual = git_tree(head)

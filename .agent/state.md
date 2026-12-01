@@ -50,3 +50,6 @@ Forgejo/GitHub main reconciliation (1 Dec 2026 UTC): merged verified Forgejo `ma
 `0ad5e01e3691e48b61457bf3573fc40d9933b775` into freshly fetched GitHub `origin/main` while preserving
 Azure Artifact Signing/OIDC release automation from GitHub PRs #12-#17 and Forgejo PRs #70-#78,
 including the pinned web patch builder, signed themes, icon registry, theme authority, and visualization renderer.
+The upstream verifier now treats removal of a formerly tracked `apps/web` tree as the established no-web
+transition under `--verify-head` while still verifying the remaining imported tree, patches, and any true
+import allowlist changes.

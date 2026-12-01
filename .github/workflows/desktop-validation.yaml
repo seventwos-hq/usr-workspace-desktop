@@ -28,6 +28,11 @@ jobs:
                   fetch-depth: 1
                   persist-credentials: false
 
+            - name: Check repository-local working state
+              run: |
+                  python3 scripts/check-agent-state.py
+                  python3 -m unittest scripts/test_check_agent_state.py -v
+
             - name: Validate selective upstream policy
               env:
                   BASE_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event_name == 'push' && github.event.before || '' }}

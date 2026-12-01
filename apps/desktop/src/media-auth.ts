@@ -24,7 +24,7 @@ async function getSupportedVersions(window: BrowserWindow): Promise<string[]> {
  * Get the access token for the user.
  * This requires asking the renderer process for the access token.
  */
-async function getAccessToken(window: BrowserWindow): Promise<string | undefined> {
+export async function getAccessToken(window: BrowserWindow): Promise<string | undefined> {
     return new Promise((resolve) => {
         ipcMain.once("userAccessToken", (_, accessToken) => {
             resolve(accessToken);

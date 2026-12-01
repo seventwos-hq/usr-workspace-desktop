@@ -190,7 +190,8 @@ def collect(a):
     if body is not None:
         items.append(("body", body))
     if a.branch:
-        items.append(("branch", a.branch))
+        branch = re.sub(r"^card/[0-9]+-", "", a.branch)
+        items.append(("branch", branch))
     for r in a.refs or []:
         items.append(("ref", r))
     for tf in a.text_file or []:

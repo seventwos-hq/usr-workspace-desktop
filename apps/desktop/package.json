@@ -16,6 +16,7 @@
     },
     "license": "AGPL-3.0-only",
     "private": true,
+    "electron_theme_server_url": "https://workspace.seventwos.com/api/v1/theme",
     "type": "module",
     "files": [],
     "engines": {

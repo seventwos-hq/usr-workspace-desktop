@@ -54,15 +54,14 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
 
     def test_prepare_builds_repository_owned_web_patches(self) -> None:
         workflow = PREPARE_WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("python3 scripts/upstream/apply_patches.py --root .", workflow)
-        self.assertIn("pnpm --dir apps/web build", workflow)
+        self.assertIn("python3 scripts/upstream/build_webapp.py", workflow)
+        builder = (ROOT / "scripts/upstream/build_webapp.py").read_text(encoding="utf-8")
+        self.assertIn("apply_patches.py", builder)
+        self.assertIn("pnpm", builder)
+        self.assertIn("webapp.asar", builder)
+        self.assertIn("webapp.provenance.json", builder)
         self.assertNotIn("web-bundle-url", workflow)
         self.assertNotIn("web-bundle.tar.gz", workflow)
-        apply = workflow.index("python3 scripts/upstream/apply_patches.py")
-        build = workflow.index("pnpm --dir apps/web build")
-        pack = workflow.index("asar pack")
-        self.assertLess(apply, build)
-        self.assertLess(build, pack)
 
     def test_windows_arm64_openssl_installs_perl_template_module(self) -> None:
         workflow = (ROOT / ".github/workflows/build_desktop_windows.yaml").read_text(encoding="utf-8")

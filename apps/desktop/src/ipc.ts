@@ -12,6 +12,19 @@ import { randomArray } from "./utils.js";
 import { consumeDisplayMediaCallback } from "./displayMediaCallback.js";
 import Store, { clearData } from "./store.js";
 import { getConfig } from "./config.js";
+import { SeventwosThemeService } from "./theme-service.js";
+import { STOCK_THEME } from "./theme-schema.js";
+import { getBuildConfig } from "./build-config.js";
+import { getAccessToken } from "./media-auth.js";
+
+let themeService: SeventwosThemeService | undefined;
+function getThemeService(): SeventwosThemeService {
+    themeService ??= new SeventwosThemeService({
+        serverUrl: getBuildConfig().themeServerUrl,
+        userDataPath: app.getPath("userData"),
+    });
+    return themeService;
+}
 
 let focusHandlerAttached = false;
 ipcMain.on("loudNotification", function (): void {
@@ -173,6 +186,9 @@ ipcMain.on("ipcCall", async function (_ev: IpcMainEvent, payload) {
             break;
 
         case "clearStorage":
+            await getThemeService()
+                .logout()
+                .catch((error) => console.error("Failed to log out theme service", error));
             await clearData(global.mainWindow.webContents.session);
             ret = null;
             break;
@@ -252,3 +268,33 @@ export const initialisePromise = initialisePromiseWithResolvers.promise;
 ipcMain.once("initialise", () => {
     initialisePromiseWithResolvers.resolve();
 });
+
+export function isThemeIpcSender(sender: Electron.WebContents): boolean {
+    return sender === global.mainWindow?.webContents;
+}
+
+ipcMain.on("requestThemeLogin", async (event) => {
+    if (!isThemeIpcSender(event.sender) || !global.mainWindow) return;
+    await notifyThemeLogin(await getAccessToken(global.mainWindow));
+});
+
+ipcMain.handle("themeLogin", async (event, sessionKey: unknown) => {
+    if (!isThemeIpcSender(event.sender)) throw new Error("Invalid IPC sender");
+    if (!isSessionKey(sessionKey)) throw new TypeError("Invalid session key");
+    await getThemeService().login(sessionKey);
+});
+
+ipcMain.handle("getVerifiedTheme", async (event) => {
+    if (!isThemeIpcSender(event.sender)) throw new Error("Invalid IPC sender");
+    const theme = await getThemeService().getVerifiedTheme();
+    return theme.schemaVersion === STOCK_THEME.schemaVersion && theme.name === STOCK_THEME.name ? undefined : theme;
+});
+
+export function isSessionKey(value: unknown): value is string {
+    return typeof value === "string" && value.length > 0 && value.length <= 8192 && value.trim().length === value.length;
+}
+
+export async function notifyThemeLogin(sessionKey: unknown): Promise<void> {
+    if (!isSessionKey(sessionKey)) return;
+    await getThemeService().login(sessionKey).catch((error) => console.error("Failed to log in theme service", error));
+}

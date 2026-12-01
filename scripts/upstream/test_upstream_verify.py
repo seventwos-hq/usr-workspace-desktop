@@ -102,7 +102,6 @@ class UpstreamVerifyTests(unittest.TestCase):
         self.commit("patches")
 
     def test_patches_that_apply_pass_after_byte_identity(self):
-        self.accept_import()
         self.add_patches({"0001-a.patch": WEB_PATCH})
         result = self.verify()
         self.assertIn("no upstream import", result)
@@ -166,6 +165,12 @@ class UpstreamVerifyTests(unittest.TestCase):
         with self.assertRaisesRegex(UV.VerifyError, "nested patch path not allowed"):
             self.verify()
 
+    def test_verify_head_compatible_while_base_and_head_retain_web(self):
+        self.import_web()
+        result = UV.verify("main", "HEAD", fetch=self.fetch, verify_head=True)
+        self.assertIn("transition head retains apps/web", result)
+        self.assertIn("byte-identical", result)
+
     def test_verify_head_checks_imported_tree_without_import_diff(self):
         self.accept_import()
         self.write("apps/web/src/a.ts", b"export const a = 2;\n")
@@ -177,10 +182,87 @@ class UpstreamVerifyTests(unittest.TestCase):
         with self.assertRaisesRegex(UV.VerifyError, "content differs: apps/web/src/a.ts"):
             UV.verify("main", "HEAD", fetch=self.fetch, verify_head=True)
 
+    def test_root_patch_deletion_is_not_an_import(self):
+        self.accept_import()
+        Path("patches/dependency.patch").unlink()
+        self.commit("drop obsolete dependency patch")
+        self.assertIn("no upstream import", self.verify())
+
+    def test_check_patches_verifies_archive_before_extraction(self):
+        self.add_patches({"0001-a.patch": WEB_PATCH})
+        calls = []
+        original = UV.tarfile.open
+        def fail_open(*args, **kwargs):
+            calls.append(True)
+            return original(*args, **kwargs)
+        UV.tarfile.open = fail_open
+        try:
+            with self.assertRaisesRegex(UV.VerifyError, "does not match pinned"):
+                UV.check_patches("HEAD", fetch=lambda url: b"tampered", pin=json.loads(Path(".seventwos/upstream-pin.json").read_text()))
+            self.assertFalse(calls)
+        finally:
+            UV.tarfile.open = original
+
+    def test_verify_head_accepts_absent_web_tree_and_applies_patches_to_pin(self):
+        self.import_web(files={k: v for k, v in WEB.items() if not k.startswith("apps/web/")})
+        self.add_patches({"0001-a.patch": WEB_PATCH})
+        result = UV.verify("main", "HEAD", fetch=self.fetch, verify_head=True)
+        self.assertIn("apps/web is absent", result)
+        self.assertIn("1 patches apply cleanly", result)
+
+    def test_verify_head_without_web_rejects_wrong_pinned_tag(self):
+        self.import_web(files={k: v for k, v in WEB.items() if not k.startswith("apps/web/")})
+        self.write(".seventwos/upstream-state.json", json.dumps({"pinnedTag": "v0.9.0"}).encode())
+        self.commit("wrong pin")
+        with self.assertRaisesRegex(UV.VerifyError, "pinnedTag"):
+            UV.verify("main", "HEAD", fetch=self.fetch, verify_head=True)
+
+    def test_verify_head_without_web_checks_import_allowlist(self):
+        self.import_web(files={k: v for k, v in WEB.items() if not k.startswith("apps/web/")})
+        self.write("apps/desktop/main.ts", b"not allowed\n")
+        self.commit("outside allowlist")
+        with self.assertRaisesRegex(UV.VerifyError, "apps/desktop/main.ts"):
+            UV.verify("main", "HEAD", fetch=self.fetch, verify_head=True)
+
+    def test_verify_head_allows_unrelated_changes_when_web_is_removed(self):
+        self.import_web()
+        self.git("branch", "-f", "main", "HEAD")
+        self.git("rm", "-r", "apps/web")
+        self.write("apps/desktop/main.ts", b"repository owned\n")
+        self.write(
+            "oxlint.config.ts",
+            SUPPORT["oxlint.config.ts"].replace(b"Copyright 2025", b"Copyright 2026", 1)
+            + b"        {\n"
+            b'            files: ["packages/shared-components/src/core/i18n/I18nApi.ts"],\n'
+            b"            rules: {\n"
+            b"                // The implementation accepts a union; the overload narrows it at call sites.\n"
+            b'                "typescript/no-unnecessary-type-assertion": "off",\n'
+            b"            },\n"
+            b"        },\n",
+        )
+        self.commit("remove tracked web application")
+        result = UV.verify("main", "HEAD", fetch=self.fetch, verify_head=True)
+        self.assertIn("apps/web is absent", result)
+
+    def test_verify_head_rejects_extra_pinned_patch_files(self):
+        self.import_web(files={k: v for k, v in WEB.items() if not k.startswith("apps/web/")})
+        self.write("patches/extra.patch", b"unpinned patch\n")
+        self.commit("extra pinned patch")
+        with self.assertRaisesRegex(UV.VerifyError, "extra: patches/extra.patch"):
+            UV.verify("main", "HEAD", fetch=self.fetch, verify_head=True)
+
     def test_non_import_change_passes(self):
         self.write("README.md", b"y\n")
         self.commit("docs")
         self.assertIn("no upstream import", self.verify())
+
+    def test_verifier_changes_are_not_added_to_import_allowlist(self):
+        self.import_web()
+        self.write("scripts/upstream/upstream_verify.py", b"# verifier\n")
+        self.write("scripts/upstream/test_upstream_verify.py", b"# tests\n")
+        self.commit("bootstrap verifier")
+        with self.assertRaisesRegex(UV.VerifyError, "scripts/upstream/upstream_verify.py"):
+            self.verify()
 
     def test_exact_import_passes(self):
         self.import_web()
@@ -204,6 +286,8 @@ class UpstreamVerifyTests(unittest.TestCase):
     def test_support_only_deletions_after_import_fail(self):
         self.accept_import()
         for path in SUPPORT:
+            if path.startswith("patches/"):
+                continue
             with self.subTest(path=path):
                 Path(path).unlink()
                 self.commit("delete support file")
@@ -367,6 +451,29 @@ class UpstreamVerifyTests(unittest.TestCase):
         self.write("oxlint.config.ts", UV.LOCAL_LINT_HEADER + body)
         self.commit("local lint header")
         self.assertIn("byte-identical", self.verify())
+
+    def test_lint_header_exception_accepts_only_exact_local_i18n_override(self):
+        _, _, body = SUPPORT["oxlint.config.ts"].partition(b"*/\n\n")
+        body = body.replace(b"export default", b"overrides: [\n]\nexport default", 1)
+        prefix = SUPPORT["oxlint.config.ts"].partition(b"*/\n\n")[0] + b"*/\n\n"
+        upstream = prefix + body
+        expected = {"oxlint.config.ts": ("100644", upstream)}
+        block = b"        {\n            files: [\"packages/shared-components/src/core/i18n/I18nApi.ts\"],\n            rules: {\n                // The implementation accepts a union; the overload narrows it at call sites.\n                \"typescript/no-unnecessary-type-assertion\": \"off\",\n            },\n        },\n"
+        local_body = body.replace(b"overrides: [\n", b"overrides: [\n" + block)
+        actual = UV.LOCAL_LINT_HEADER + local_body
+        self.assertEqual([], UV.compare(expected, {"oxlint.config.ts": ("100644", actual)}))
+        variants = (
+            block.replace(b"typescript/no-unnecessary", b"}typescript/no-unnecessary"),
+            block.replace(b"files: [", b"/* injected */ files: [", 1),
+            block.replace(b'\"off\"', b'\"warn\"'),
+            block.replace(b'I18nApi.ts\"]', b'I18nApi.ts\", \"*.ts\"]'),
+            block.replace(b"            rules: {\n", b"            execute();\n            rules: {\n"),
+            block + b"        // extra\n",
+        )
+        for variant in variants:
+            with self.subTest(variant=variant):
+                changed = UV.LOCAL_LINT_HEADER + local_body.replace(block, variant)
+                self.assertIn("content differs", UV.compare(expected, {"oxlint.config.ts": ("100644", changed)})[0])
 
     def test_lint_header_exception_rejects_injected_code_and_rule_changes(self):
         self.accept_import()

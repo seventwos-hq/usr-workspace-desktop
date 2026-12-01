@@ -1,6 +1,6 @@
 # Signing and dependency inventory
 
-Static inventory of the desktop code-signing, web-bundle, and
+Static inventory and review of `main`. Scope: desktop code signing, the web bundle source, and other
 upstream-controlled sources. Nothing here changes behaviour.
 
 ## 1. Code signing

@@ -1,0 +1,27 @@
+{
+    "$schema": "../../node_modules/nx/schemas/project-schema.json",
+    "projectType": "library",
+    "targets": {
+        "build": {
+            "cache": true,
+            "command": "vite build",
+            "inputs": ["src"],
+            "outputs": ["{projectRoot}/lib"],
+            "options": { "cwd": "modules/workspace-calendar" },
+            "dependsOn": ["^build"]
+        },
+        "lint:types": {
+            "command": "tsc --noEmit",
+            "options": { "cwd": "modules/workspace-calendar" },
+            "dependsOn": ["^build"]
+        },
+        "test:unit": {
+            "command": "vitest run",
+            "options": { "cwd": "modules/workspace-calendar" }
+        },
+        "lint": {
+            "command": "oxlint src e2e",
+            "options": { "cwd": "modules/workspace-calendar" }
+        }
+    }
+}

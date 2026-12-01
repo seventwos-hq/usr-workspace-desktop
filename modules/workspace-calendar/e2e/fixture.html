@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+    <head>
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <style>
+            :root {
+                --cpd-color-bg-canvas-default: #f7f7f5;
+                --cpd-color-bg-subtle-primary: #ecece8;
+                --cpd-color-bg-subtle-secondary: #fff;
+                --cpd-color-bg-action-primary-rest: #7557d3;
+                --cpd-color-text-primary: #171719;
+                --cpd-color-text-secondary: #67676b;
+                --cpd-color-border-disabled: #d7d7d2;
+            }
+            body {
+                margin: 0;
+            }
+            body.dark {
+                --cpd-color-bg-canvas-default: #18181b;
+                --cpd-color-bg-subtle-primary: #2a2a30;
+                --cpd-color-bg-subtle-secondary: #202024;
+                --cpd-color-bg-action-primary-rest: #8b70df;
+                --cpd-color-text-primary: #f4f4f6;
+                --cpd-color-text-secondary: #aaaab3;
+                --cpd-color-border-disabled: #414149;
+            }
+        </style>
+    </head>
+    <body>
+        <div id="root"></div>
+        <script type="module">
+            await import("./fixture.tsx");
+        </script>
+    </body>
+</html>

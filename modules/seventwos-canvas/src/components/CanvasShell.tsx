@@ -1,0 +1,54 @@
+/*
+Copyright 2025 New Vector Ltd.
+
+SPDX-License-Identifier: AGPL-3.0-only
+Please see LICENSE files in the repository root for full details.
+*/
+
+import { useState, type ReactNode } from "react";
+import type { Api } from "@element-hq/element-web-module-api";
+import { CanvasTabRegistry, type CanvasTier } from "../registry/CanvasTabRegistry";
+import type { Task } from "../store/TaskSchema";
+const EMPTY_TASKS: Task[] = [];
+const DEFAULT_REGISTRY = new CanvasTabRegistry();
+interface Props {
+    tasks?: Task[];
+    api?: Api;
+    tier?: CanvasTier;
+    registry?: CanvasTabRegistry;
+}
+export function CanvasShell({
+    tasks = EMPTY_TASKS,
+    api,
+    tier = "small",
+    registry = DEFAULT_REGISTRY,
+}: Props): ReactNode {
+    const tabs = registry.list(tier);
+    const [active, setActive] = useState(tabs[0]?.id);
+    const tab = tabs.find((item) => item.id === active) ?? tabs[0];
+    if (!tab) return <div className="seventwos-canvas__empty">No workspace views are available.</div>;
+    const View = tab.component;
+    return (
+        <aside className="seventwos-canvas" aria-label="Workspace Canvas">
+            <nav className="seventwos-canvas__tabs" aria-label="Canvas views">
+                {tabs.map((item) => (
+                    <button
+                        type="button"
+                        aria-current={active === item.id ? "page" : undefined}
+                        key={item.id}
+                        onClick={() => setActive(item.id)}
+                    >
+                        <span aria-hidden="true">
+                            {item.icon === "overview" ? "◫" : item.icon === "board" ? "▥" : "▤"}
+                        </span>
+                        {item.label}
+                    </button>
+                ))}
+            </nav>
+            <main className="seventwos-canvas__view">
+                <View tasks={tasks} api={api} />
+            </main>
+        </aside>
+    );
+}
+export default CanvasShell;

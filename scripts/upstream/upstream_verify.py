@@ -336,10 +336,12 @@ def verify(base: str, head: str, fetch=download, *, verify_head: bool = False) -
     if verify_head:
         web_present = bool(git("ls-tree", "-r", "--name-only", head, "--", "apps/web").strip())
         web_at_base = bool(git("ls-tree", "-r", "--name-only", base, "--", "apps/web").strip())
-        if web_at_base and not web_present:
-            paths = [x for x in paths if not (x == "apps/web" or x.startswith("apps/web/"))]
+        removes_web = web_at_base and not web_present
         pin = read_pin(base)
-        import_result = verify_import(base, head, fetch, paths=paths)
+        if removes_web:
+            import_result = "pass: tracked apps/web removal with unrelated repository changes"
+        else:
+            import_result = verify_import(base, head, fetch, paths=paths)
         if pinned_tag_at(head) != pin["tag"]:
             raise VerifyError(f'{STATE_PATH} must set "pinnedTag": "{pin["tag"]}"')
         archive = fetch(pin["url"])

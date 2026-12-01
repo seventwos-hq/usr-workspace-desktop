@@ -229,6 +229,17 @@ class UpstreamVerifyTests(unittest.TestCase):
         self.git("branch", "-f", "main", "HEAD")
         self.git("rm", "-r", "apps/web")
         self.write("apps/desktop/main.ts", b"repository owned\n")
+        self.write(
+            "oxlint.config.ts",
+            SUPPORT["oxlint.config.ts"].replace(b"Copyright 2025", b"Copyright 2026", 1)
+            + b"        {\n"
+            b'            files: ["packages/shared-components/src/core/i18n/I18nApi.ts"],\n'
+            b"            rules: {\n"
+            b"                // The implementation accepts a union; the overload narrows it at call sites.\n"
+            b'                "typescript/no-unnecessary-type-assertion": "off",\n'
+            b"            },\n"
+            b"        },\n",
+        )
         self.commit("remove tracked web application")
         result = UV.verify("main", "HEAD", fetch=self.fetch, verify_head=True)
         self.assertIn("apps/web is absent", result)

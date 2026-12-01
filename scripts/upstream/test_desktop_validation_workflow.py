@@ -136,11 +136,20 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
         self.assertIn("signing-environment: desktop-release", release_windows)
         self.assertIn("contents: read", release_windows)
         self.assertIn("id-token: write", release_windows)
-        self.assertNotIn("secrets:", release_windows)
         workflow_call = workflow[:workflow.index("jobs:")]
-        for secret in ("AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SUBSCRIPTION_ID"):
-            self.assertNotIn(secret, release_windows)
-            self.assertNotIn(f"            {secret}:", workflow_call)
+        release_secrets = release_windows.split("        secrets:\n", 1)[1].split("        with:", 1)[0]
+        release_secret_names = {
+            line.strip().split(":", 1)[0] for line in release_secrets.splitlines() if line.strip()
+        }
+        azure_secrets = {"AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SUBSCRIPTION_ID"}
+        self.assertEqual(release_secret_names, azure_secrets)
+        for secret in azure_secrets:
+            self.assertIn(f"            {secret}: ${{{{ secrets.{secret} }}}}", release_windows)
+            self.assertIn(
+                f"            {secret}:\n                required: false",
+                workflow_call,
+            )
+        self.assertNotIn("secrets: inherit", release_windows)
 
         credentials = workflow[
             workflow.index("            - name: Require release signing credentials"):workflow.index(
@@ -166,9 +175,9 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
             "AZURE_SUBSCRIPTION_ID",
         ):
             self.assertIn(required_input, credentials)
-        for variable in ("AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SUBSCRIPTION_ID"):
-            self.assertIn(f"{variable}: ${{{{ vars.{variable} }}}}", credentials)
-            self.assertNotIn(f"{variable}: ${{{{ secrets.{variable} }}}}", credentials)
+        for secret in ("AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SUBSCRIPTION_ID"):
+            self.assertIn(f"{secret}: ${{{{ secrets.{secret} }}}}", credentials)
+            self.assertNotIn(f"{secret}: ${{{{ vars.{secret} }}}}", credentials)
 
         login = workflow.index("            - name: Sign in to Azure for Artifact Signing")
         build_app = workflow.index("            - name: Build App")
@@ -177,13 +186,13 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
         self.assertLess(login, build_app)
         self.assertIn("azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0", azure_login)
         self.assertIn("steps.signing.outputs.mode == 'azure'", azure_login)
-        for input_name, variable in (
+        for input_name, secret in (
             ("client-id", "AZURE_CLIENT_ID"),
             ("tenant-id", "AZURE_TENANT_ID"),
             ("subscription-id", "AZURE_SUBSCRIPTION_ID"),
         ):
-            self.assertIn(f"{input_name}: ${{{{ vars.{variable} }}}}", azure_login)
-            self.assertNotIn(f"{input_name}: ${{{{ secrets.{variable} }}}}", azure_login)
+            self.assertIn(f"{input_name}: ${{{{ secrets.{secret} }}}}", azure_login)
+            self.assertNotIn(f"{input_name}: ${{{{ vars.{secret} }}}}", azure_login)
 
         build = workflow[
             workflow.index("            - name: Build App"):workflow.index(

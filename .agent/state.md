@@ -53,3 +53,10 @@ including the pinned web patch builder, signed themes, icon registry, theme auth
 The upstream verifier now treats removal of a formerly tracked `apps/web` tree as the established no-web
 transition under `--verify-head` while still verifying the remaining imported tree, patches, and any true
 import allowlist changes.
+
+Release OIDC wiring (1 Dec 2026 UTC): run `46471708615` at main `7889f8f3` failed x64 and arm64
+signing preflight because the protected `desktop-release` Azure identity secrets were referenced
+inside the reusable Windows workflow but not passed by its caller. The release caller now passes
+only `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID`; the called workflow declares
+those optional inputs so the manual unsigned caller retains zero signing-secret access. The
+workflow regression test failed before the wiring and passes after it.

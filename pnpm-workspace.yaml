@@ -211,6 +211,15 @@ overrides:
     follow-redirects@1 <1.16.2: ^1.16.2
     compression@1 <1.8.2: ^1.8.2
 
+    # https://github.com/advisories/GHSA-cf2h-pxjq-68xw
+    minimatch@3 <3.1.4: ^3.1.4
+    minimatch@5 <5.1.8: ^5.1.8
+    minimatch@9 <9.0.7: ^9.0.7
+    minimatch@10 <10.2.3: ^10.2.3
+    minimatch@11 <11.0.7: ^11.0.7
+    # https://github.com/advisories/GHSA-hvp5-3mrg-q5hg
+    http-proxy-middleware@<4.2.2: ^4.2.2
+
     # Convince api-extractor to use a newer Typescript version
     "unplugin-dts>typescript": "catalog:ts6"
     "@microsoft/api-extractor>typescript": "catalog:ts6"

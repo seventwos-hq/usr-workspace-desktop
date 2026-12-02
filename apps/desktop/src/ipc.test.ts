@@ -167,6 +167,47 @@ describe("ipc pickle key handling", () => {
     });
 });
 
+describe("submitFeedback IPC trust", () => {
+    const input = { category: "bug", title: "A bug", body: "Details" };
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it("rejects a trusted webContents sender when the invoking frame is outside the app origin", async () => {
+        const trusted = { send };
+        (global as unknown as { mainWindow: unknown }).mainWindow = { webContents: trusted };
+
+        await expect(
+            ipcHandlers["submitFeedback"](
+                { sender: trusted, senderFrame: { url: "https://attacker.example/" } },
+                input,
+            ),
+        ).resolves.toMatchObject({ ok: false, error: "invalid" });
+    });
+
+    it("preserves feedback from the trusted app frame", async () => {
+        const trusted = { send };
+        (global as unknown as { mainWindow: unknown }).mainWindow = { webContents: trusted };
+
+        await expect(
+            ipcHandlers["submitFeedback"](
+                { sender: trusted, senderFrame: { url: "vector://vector/webapp/#/feedback" } },
+                input,
+            ),
+        ).resolves.toMatchObject({ ok: false, error: "unavailable" });
+    });
+
+    it("rejects an untrusted sender even when it invokes from the app origin", async () => {
+        const trusted = { send };
+        (global as unknown as { mainWindow: unknown }).mainWindow = { webContents: trusted };
+
+        await expect(
+            ipcHandlers["submitFeedback"]({ sender: {}, senderFrame: { url: "vector://vector/webapp/" } }, input),
+        ).resolves.toMatchObject({ ok: false, error: "invalid" });
+    });
+});
+
 describe("getConfig", () => {
     it("should call config.getConfig and return the value", async () => {
         const config = { brand: "BRAND", help_url: "HELP_URL", web_base_url: "WEB_BASE_URL" };

@@ -16,6 +16,7 @@ import { SeventwosThemeService } from "./theme-service.js";
 import { STOCK_THEME } from "./theme-schema.js";
 import { getBuildConfig } from "./build-config.js";
 import { getAccessToken } from "./media-auth.js";
+import { FeedbackBroker } from "./feedback.js";
 
 let themeService: SeventwosThemeService | undefined;
 function getThemeService(): SeventwosThemeService {
@@ -25,7 +26,6 @@ function getThemeService(): SeventwosThemeService {
     });
     return themeService;
 }
-
 let focusHandlerAttached = false;
 ipcMain.on("loudNotification", function (): void {
     if (process.platform === "win32" || process.platform === "linux") {
@@ -262,6 +262,23 @@ ipcMain.on("ipcCall", async function (_ev: IpcMainEvent, payload) {
 
 ipcMain.handle("getConfig", getConfig);
 
+const feedbackBroker = new FeedbackBroker();
+function isAppFrameUrl(url: string): boolean {
+    try {
+        const parsed = new URL(url);
+        return parsed.protocol === "vector:" && parsed.host === "vector" && parsed.pathname === "/webapp/";
+    } catch {
+        return false;
+    }
+}
+
+ipcMain.handle("submitFeedback", async (ev, input: unknown) => {
+    if (!isThemeIpcSender(ev.sender) || !isAppFrameUrl(ev.senderFrame?.url ?? "")) {
+        return { ok: false, error: "invalid", message: "Untrusted sender." };
+    }
+    return feedbackBroker.submit(input, { appVersion: app.getVersion(), platform: process.platform });
+});
+
 const initialisePromiseWithResolvers = Promise.withResolvers<void>();
 export const initialisePromise = initialisePromiseWithResolvers.promise;
 
@@ -291,10 +308,14 @@ ipcMain.handle("getVerifiedTheme", async (event) => {
 });
 
 export function isSessionKey(value: unknown): value is string {
-    return typeof value === "string" && value.length > 0 && value.length <= 8192 && value.trim().length === value.length;
+    return (
+        typeof value === "string" && value.length > 0 && value.length <= 8192 && value.trim().length === value.length
+    );
 }
 
 export async function notifyThemeLogin(sessionKey: unknown): Promise<void> {
     if (!isSessionKey(sessionKey)) return;
-    await getThemeService().login(sessionKey).catch((error) => console.error("Failed to log in theme service", error));
+    await getThemeService()
+        .login(sessionKey)
+        .catch((error) => console.error("Failed to log in theme service", error));
 }

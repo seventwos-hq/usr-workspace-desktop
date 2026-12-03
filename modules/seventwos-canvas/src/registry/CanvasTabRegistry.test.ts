@@ -13,7 +13,7 @@ const component = () => null;
 describe("CanvasTabRegistry", () => {
     it("registers the Small tabs and supports gated extensions", () => {
         const registry = new CanvasTabRegistry();
-        expect(registry.list("small").map(({ id }) => id)).toEqual(["overview", "kanban", "gantt"]);
+        expect(registry.list("small").map(({ id }) => id)).toEqual(["overview", "kanban", "gantt", "files"]);
         registry.register({ id: "calendar", label: "Calendar", tierGate: "medium", icon: "calendar", component });
         expect(registry.list("medium").map(({ id }) => id)).toContain("calendar");
         expect(registry.list("small").map(({ id }) => id)).not.toContain("calendar");

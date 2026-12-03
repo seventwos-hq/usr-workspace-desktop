@@ -39,14 +39,20 @@ export function CanvasShell({
                         onClick={() => setActive(item.id)}
                     >
                         <span aria-hidden="true">
-                            {item.icon === "overview" ? "◫" : item.icon === "board" ? "▥" : "▤"}
+                            {item.icon === "overview"
+                                ? "◫"
+                                : item.icon === "board"
+                                  ? "▥"
+                                  : item.icon === "files"
+                                    ? "▤"
+                                    : "▣"}
                         </span>
                         {item.label}
                     </button>
                 ))}
             </nav>
             <main className="seventwos-canvas__view">
-                <View tasks={tasks} api={api} />
+                <View tasks={tasks} api={api} tier={tier} />
             </main>
         </aside>
     );

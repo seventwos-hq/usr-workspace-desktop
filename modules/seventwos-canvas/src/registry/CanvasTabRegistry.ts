@@ -9,6 +9,7 @@ import type { ComponentType } from "react";
 import { OverviewView } from "../components/OverviewView";
 import { KanbanView } from "../components/KanbanView";
 import { GanttView } from "../components/GanttView";
+import { FilesMemoryView } from "../components/FilesMemoryView";
 export type CanvasTier = "small" | "medium" | "large";
 export interface CanvasTab {
     id: string;
@@ -31,6 +32,13 @@ export class CanvasTabRegistry {
             },
             { id: "kanban", label: "Kanban", tierGate: "small" as const, icon: "board", component: KanbanView },
             { id: "gantt", label: "Gantt", tierGate: "small" as const, icon: "timeline", component: GanttView },
+            {
+                id: "files",
+                label: "Files & Memory",
+                tierGate: "small" as const,
+                icon: "files",
+                component: FilesMemoryView,
+            },
         ].forEach((t) => this.register(t));
     }
     public register(tab: CanvasTab): this {

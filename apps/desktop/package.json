@@ -95,7 +95,7 @@
         "pacote": "^22.0.0",
         "rimraf": "^6.0.0",
         "shared-types": "workspace:*",
-        "tar": "^7.5.8",
+        "tar": "^8.1.0",
         "typescript": "catalog:ts6",
         "vitest": "catalog:"
     },

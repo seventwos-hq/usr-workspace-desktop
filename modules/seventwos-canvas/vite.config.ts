@@ -13,9 +13,12 @@ import baseConfig from "@element-hq/element-web-module-api/vite.base.ts";
 export default mergeConfig(baseConfig, {
     build: {
         lib: {
-            entry: fileURLToPath(import.meta.resolve("./src/index.tsx")),
+            entry: {
+                index: fileURLToPath(import.meta.resolve("./src/index.tsx")),
+                registry: fileURLToPath(import.meta.resolve("./src/registry/CanvasTabRegistry.ts")),
+            },
             name: "seventwos-canvas",
-            fileName: "index",
+            fileName: (_format, entryName) => `${entryName}.js`,
             formats: ["es"],
         },
     },

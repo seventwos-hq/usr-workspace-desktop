@@ -6,43 +6,116 @@ Please see LICENSE files in the repository root for full details.
 */
 
 import type { ComponentType } from "react";
+import type { Api } from "@element-hq/element-web-module-api";
+import type { Task } from "../store/TaskSchema";
 import { OverviewView } from "../components/OverviewView";
 import { KanbanView } from "../components/KanbanView";
 import { GanttView } from "../components/GanttView";
 import { FilesMemoryView } from "../components/FilesMemoryView";
 export type CanvasTier = "small" | "medium" | "large";
+export interface CanvasViewProps {
+    tasks?: Task[];
+    api?: Api;
+    tier?: CanvasTier;
+}
 export interface CanvasTab {
     id: string;
     label: string;
     tierGate: CanvasTier;
     icon: string;
-    component: ComponentType<any>;
+    source: string;
+    component: ComponentType<CanvasViewProps>;
 }
 const rank: Record<CanvasTier, number> = { small: 0, medium: 1, large: 2 };
+let localRegistry: CanvasTabRegistry | undefined;
+const localPending = new Map<string, CanvasTab>();
+
+function normalizeCanvasTab(tab: unknown): CanvasTab {
+    if (!tab || typeof tab !== "object") throw new Error("Canvas tab is required");
+    const candidate = tab as Partial<CanvasTab>;
+    if (typeof candidate.id !== "string" || !candidate.id.trim()) throw new Error("Canvas tab id is required");
+    if (typeof candidate.label !== "string" || !candidate.label.trim()) throw new Error("Canvas tab label is required");
+    if (typeof candidate.source !== "string" || !candidate.source.trim())
+        throw new Error("Canvas tab source is required");
+    if (candidate.tierGate !== "small" && candidate.tierGate !== "medium" && candidate.tierGate !== "large")
+        throw new Error("Invalid canvas tier");
+    if (typeof candidate.icon !== "string" || !candidate.icon.trim()) throw new Error("Canvas tab icon is required");
+    if (typeof candidate.component !== "function") throw new Error("Canvas tab component is required");
+    return {
+        id: candidate.id.trim(),
+        label: candidate.label.trim(),
+        source: candidate.source.trim(),
+        tierGate: candidate.tierGate,
+        icon: candidate.icon.trim(),
+        component: candidate.component,
+    };
+}
+
+export function registerCanvasTab(tab: CanvasTab): void {
+    const normalized = normalizeCanvasTab(tab);
+    if (localRegistry) {
+        localRegistry.register(normalized);
+        return;
+    }
+    if (!localPending.has(normalized.id)) localPending.set(normalized.id, normalized);
+}
+
+export function getCanvasTabRegistry(): CanvasTabRegistry {
+    if (localRegistry) return localRegistry;
+    localRegistry = new CanvasTabRegistry();
+    for (const tab of localPending.values()) localRegistry.register(tab, false);
+    localPending.clear();
+    return localRegistry;
+}
+
 export class CanvasTabRegistry {
     private readonly tabs = new Map<string, CanvasTab>();
-    public constructor() {
-        [
+    public constructor(
+        defaults: CanvasTab[] = [
             {
                 id: "overview",
+                source: "builtin",
                 label: "Overview",
-                tierGate: "small" as const,
+                tierGate: "small",
                 icon: "overview",
                 component: OverviewView,
             },
-            { id: "kanban", label: "Kanban", tierGate: "small" as const, icon: "board", component: KanbanView },
-            { id: "gantt", label: "Gantt", tierGate: "small" as const, icon: "timeline", component: GanttView },
+            {
+                id: "kanban",
+                source: "builtin",
+                label: "Kanban",
+                tierGate: "small",
+                icon: "board",
+                component: KanbanView,
+            },
+            {
+                id: "gantt",
+                source: "builtin",
+                label: "Gantt",
+                tierGate: "small",
+                icon: "timeline",
+                component: GanttView,
+            },
             {
                 id: "files",
+                source: "builtin",
                 label: "Files & Memory",
-                tierGate: "small" as const,
+                tierGate: "small",
                 icon: "files",
                 component: FilesMemoryView,
             },
-        ].forEach((t) => this.register(t));
+        ],
+    ) {
+        defaults.forEach((tab) => this.register(tab, false));
     }
-    public register(tab: CanvasTab): this {
-        this.tabs.set(tab.id, tab);
+    public has(id: string): boolean {
+        return this.tabs.has(id);
+    }
+    public register(tab: CanvasTab, notify = true): this {
+        const normalized = normalizeCanvasTab(tab);
+        if (this.tabs.has(normalized.id)) return this;
+        this.tabs.set(normalized.id, normalized);
+        if (notify) window.dispatchEvent(new CustomEvent("seventwos:canvas-tab-registered"));
         return this;
     }
     public list(tier: CanvasTier): CanvasTab[] {

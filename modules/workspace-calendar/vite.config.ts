@@ -14,10 +14,18 @@ export default mergeConfig(baseConfig, {
     resolve: { dedupe: ["react", "react-dom"] },
     build: {
         lib: {
-            entry: fileURLToPath(import.meta.resolve("./src/index.tsx")),
+            entry: fileURLToPath(import.meta.resolve("./src/index.ts")),
             name: "seventwos-workspace-calendar",
             fileName: "index",
             formats: ["es"],
+        },
+        rolldownOptions: {
+            external: ["@seventwos/seventwos-canvas/registry"],
+            output: {
+                paths: {
+                    "@seventwos/seventwos-canvas/registry": "../seventwos-canvas/lib/registry.js",
+                },
+            },
         },
     },
     plugins: [importCSSSheet(), react()],

@@ -10,6 +10,9 @@
         "lint:types": "nx lint:types",
         "test:unit": "vitest run"
     },
+    "dependencies": {
+        "@seventwos/seventwos-canvas": "workspace:*"
+    },
     "devDependencies": {
         "@arcmantle/vite-plugin-import-css-sheet": "^1.0.12",
         "@element-hq/element-web-module-api": "workspace:*",

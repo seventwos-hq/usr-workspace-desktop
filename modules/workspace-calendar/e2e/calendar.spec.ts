@@ -59,7 +59,9 @@ test("interactive calendar and booking flow", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await mockApi(page);
     await page.goto("/fixture.html");
-    await expect(page.getByText("Product sync")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Calendar" })).toBeVisible();
+    await expect(page.locator("#portal-toast")).toHaveCSS("grid-column-start", "auto");
+    await page.getByRole("button", { name: "Calendar" }).click();
     await page.getByRole("button", { name: "Agenda" }).click();
     await expect(page.getByRole("button", { name: /product sync/i })).toBeVisible();
     await page.getByRole("button", { name: "Month", exact: true }).click();
@@ -76,6 +78,7 @@ test("interactive calendar and booking flow", async ({ page }) => {
 test("external sync 403 drives WebAccess banner", async ({ page }) => {
     await mockApi(page, 403);
     await page.goto("/fixture.html");
+    await page.getByRole("button", { name: "Calendar" }).click();
     await page.getByRole("button", { name: "External sync" }).click();
     await page.getByRole("button", { name: "Sync now" }).click();
     await expect(
@@ -85,14 +88,26 @@ test("external sync 403 drives WebAccess banner", async ({ page }) => {
 
 for (const theme of ["light", "dark"] as const)
     for (const [name, width] of [
-        ["desktop", 1280],
+        ["desktop", 1440],
         ["mobile", 390],
     ] as const)
         test(`${theme} ${name} screenshot`, async ({ page }) => {
-            await page.setViewportSize({ width, height: 800 });
+            await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
             await mockApi(page);
             await page.goto(`/fixture.html${theme === "dark" ? "?dark" : ""}`);
+            await expect(page.getByRole("button", { name: "Calendar" })).toBeVisible();
+            await page.getByRole("button", { name: "Kanban" }).click();
+            await expect(page.getByText("Launch workspace")).toBeVisible();
+            await page.getByRole("button", { name: "Gantt" }).click();
+            await expect(page.getByText("Launch workspace")).toBeVisible();
+            await page.getByRole("button", { name: "Calendar" }).click();
             await expect(page.getByText("Product sync")).toBeVisible();
+            if (width === 390) {
+                await page.getByRole("button", { name: "Close workspace canvas" }).click();
+                await expect(page.getByRole("button", { name: "Open workspace canvas" })).toBeVisible();
+                await page.getByRole("button", { name: "Open workspace canvas" }).click();
+                await expect(page.getByRole("button", { name: "Calendar" })).toBeVisible();
+            }
             await page.screenshot({
                 path: `modules/workspace-calendar/e2e/screenshots/${theme}-${name}.png`,
                 fullPage: true,

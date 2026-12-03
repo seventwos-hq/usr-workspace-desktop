@@ -10,10 +10,11 @@ import {
     type ExternalLink,
     type Slot,
 } from "./client";
+import type { CanvasViewProps } from "@seventwos/seventwos-canvas/registry";
 export * from "./client";
 
 type View = "Agenda" | "Week" | "Month";
-interface Props {
+interface Props extends CanvasViewProps {
     client?: SchedulingClient;
     today?: Date;
     initialView?: View;
@@ -379,7 +380,7 @@ export function Calendar({ client = DEFAULT_CLIENT, today = DEFAULT_DATE, initia
                             setError("");
                         }}
                     >
-                        ＋ New event
+                        + New event
                     </button>
                     <button
                         type="button"

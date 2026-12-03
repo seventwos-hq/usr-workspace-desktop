@@ -8,12 +8,31 @@
                 --cpd-color-bg-subtle-primary: #ecece8;
                 --cpd-color-bg-subtle-secondary: #fff;
                 --cpd-color-bg-action-primary-rest: #7557d3;
+                --cpd-color-bg-action-primary-hovered: #6749c4;
+                --cpd-color-bg-action-primary-pressed: #593bac;
                 --cpd-color-text-primary: #171719;
                 --cpd-color-text-secondary: #67676b;
+                --cpd-color-text-action-primary: #5c3eb5;
+                --cpd-color-text-on-solid-primary: #fff;
+                --cpd-color-text-disabled: #8b8b90;
                 --cpd-color-border-disabled: #d7d7d2;
+                --cpd-color-border-interactive-secondary: #aaaab0;
+                --cpd-space-1x: 4px;
+                --cpd-space-2x: 8px;
+                --cpd-space-3x: 12px;
+                --cpd-space-4x: 16px;
+                --cpd-space-6x: 24px;
+                --cpd-space-12x: 48px;
+                --cpd-radius-pill-effect: 12px;
+            }
+            * {
+                box-sizing: border-box;
             }
             body {
                 margin: 0;
+                font-family: Inter, sans-serif;
+                color: var(--cpd-color-text-primary);
+                background: var(--cpd-color-bg-canvas-default);
             }
             body.dark {
                 --cpd-color-bg-canvas-default: #18181b;
@@ -23,6 +42,34 @@
                 --cpd-color-text-primary: #f4f4f6;
                 --cpd-color-text-secondary: #aaaab3;
                 --cpd-color-border-disabled: #414149;
+            }
+            .fixture-shell {
+                display: grid;
+                grid-template-columns: 180px 1fr;
+                height: 100vh;
+                background: var(--cpd-color-bg-subtle-primary);
+            }
+            .fixture-contacts,
+            .fixture-chat {
+                padding: 24px;
+                display: flex;
+                flex-direction: column;
+                gap: 16px;
+                border-right: 1px solid var(--cpd-color-border-disabled);
+            }
+            .fixture-contacts span,
+            .fixture-chat article {
+                padding: 12px;
+                background: var(--cpd-color-bg-subtle-secondary);
+                border-radius: 12px;
+            }
+            .fixture-chat article small {
+                color: var(--cpd-color-text-secondary);
+            }
+            @media (max-width: 390px) {
+                .fixture-shell {
+                    display: none;
+                }
             }
         </style>
     </head>

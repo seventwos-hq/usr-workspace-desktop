@@ -83,5 +83,6 @@
         ]
     },
     "source_code_notice": "GNU Affero General Public License v3. The corresponding source code is available for this release.",
-    "source_code_url": "https://workspace.seventwos.com/desktop/source/"
+    "source_code_url": "https://workspace.seventwos.com/desktop/source/",
+    "modules": ["/modules/seventwos-canvas/lib/index.js", "/modules/workspace-calendar/lib/index.js"]
 }

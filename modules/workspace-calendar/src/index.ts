@@ -8,22 +8,24 @@ Please see LICENSE files in the repository root for full details.
 import type { Api, Module, ModuleFactory } from "@element-hq/element-web-module-api";
 import { Calendar } from "./Calendar";
 import style from "./style.css" with { type: "css" };
-class WorkspaceCalendarModule implements Module {
-    public static readonly moduleApiVersion = "^1.0.0 || ^2.0.0";
-    public constructor(private readonly api: Api) {}
-    public async load(): Promise<void> {
-        const mount = document.querySelector<HTMLElement>("#workspace-calendar-mount, #seventwos-canvas-mount");
-        if (!mount) return;
-        if (!document.adoptedStyleSheets.includes(style)) document.adoptedStyleSheets.push(style);
-        this.api.createRoot(mount).render(<Calendar />);
-    }
-}
-export { Calendar } from "./Calendar";
-export const calendarCanvasTab = {
+import { registerCanvasTab, type CanvasTab } from "@seventwos/seventwos-canvas/registry";
+export const calendarCanvasTab: CanvasTab = {
     id: "calendar",
+    source: "workspace-calendar",
     label: "Calendar",
     tierGate: "small",
     icon: "calendar",
     component: Calendar,
 };
+class WorkspaceCalendarModule implements Module {
+    public static readonly moduleApiVersion = "^1.0.0 || ^2.0.0";
+    public constructor(private readonly api: Api) {}
+    public async load(): Promise<void> {
+        if (typeof CSSStyleSheet !== "undefined" && style instanceof CSSStyleSheet) {
+            if (!document.adoptedStyleSheets.includes(style)) document.adoptedStyleSheets.push(style);
+        }
+        registerCanvasTab(calendarCanvasTab);
+    }
+}
+export { Calendar } from "./Calendar";
 export default WorkspaceCalendarModule satisfies ModuleFactory;

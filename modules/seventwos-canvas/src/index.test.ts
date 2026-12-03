@@ -8,6 +8,7 @@ Please see LICENSE files in the repository root for full details.
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import SeventwosCanvasModule from "./index";
+import { getCanvasTabRegistry, registerCanvasTab } from "./registry/CanvasTabRegistry";
 
 vi.mock("./style.css", () => ({ default: {} }));
 vi.mock("./components/CanvasShell", () => ({ CanvasShell: (): ReactNode => null }));
@@ -15,6 +16,41 @@ vi.mock("./components/CanvasShell", () => ({ CanvasShell: (): ReactNode => null 
 describe("SeventwosCanvasModule", () => {
     beforeEach(() => {
         document.body.replaceChildren();
+        delete (window as any)[Symbol.for("seventwos.canvasTabRegistry")];
+        delete (window as any)[Symbol.for("seventwos.pendingCanvasTabs")];
+        document.documentElement.className = "";
+    });
+
+    it("publishes the Panel 3 registry before scheduling its first render", async () => {
+        const host = document.createElement("div");
+        document.body.append(host);
+        const render = vi.fn();
+        const api = { rootNode: host, createRoot: vi.fn(() => ({ render })) };
+        await new SeventwosCanvasModule(api as never).load();
+        await new Promise((resolve) => setTimeout(resolve));
+        expect(render).toHaveBeenCalledOnce();
+        expect(getCanvasTabRegistry()).toBeDefined();
+    });
+
+    it("adopts tabs registered before Canvas loads", async () => {
+        const component = (): ReactNode => null;
+        registerCanvasTab({
+            id: "calendar",
+            source: "test",
+            label: "Calendar",
+            tierGate: "small",
+            icon: "calendar",
+            component,
+        });
+        const host = document.createElement("div");
+        document.body.append(host);
+        const api = { rootNode: host, createRoot: vi.fn(() => ({ render: vi.fn() })) };
+
+        await new SeventwosCanvasModule(api as never).load();
+
+        expect(getCanvasTabRegistry().list("small")).toContainEqual(
+            expect.objectContaining({ id: "calendar", component }),
+        );
     });
 
     it("creates and renders into a mount beside the module root", async () => {
@@ -30,10 +66,59 @@ describe("SeventwosCanvasModule", () => {
 
         const mount = document.querySelector("#seventwos-canvas-mount");
         expect(mount).not.toBeNull();
+        expect(mount?.classList.contains("seventwos-panel-3")).toBe(true);
+        expect(host.parentElement).toBe(mount?.parentElement);
         expect(mount?.previousElementSibling).toBe(null);
         expect(mount?.nextElementSibling).toBe(host);
         expect(api.createRoot).toHaveBeenCalledWith(mount);
+        await new Promise((resolve) => setTimeout(resolve));
         expect(render).toHaveBeenCalledOnce();
+        window.dispatchEvent(new CustomEvent("seventwos:canvas-tab-registered"));
+        await new Promise((resolve) => setTimeout(resolve));
+        expect(render).toHaveBeenCalledTimes(2);
+    });
+
+    it("disposes the previous root and listener when load is repeated", async () => {
+        const host = document.createElement("div");
+        document.body.append(host);
+        const firstRender = vi.fn();
+        const secondRender = vi.fn();
+        const firstUnmount = vi.fn();
+        const secondUnmount = vi.fn();
+        const api = {
+            rootNode: host,
+            createRoot: vi
+                .fn()
+                .mockReturnValueOnce({ render: firstRender, unmount: firstUnmount })
+                .mockReturnValueOnce({ render: secondRender, unmount: secondUnmount }),
+        };
+
+        await new SeventwosCanvasModule(api as never).load();
+        await new SeventwosCanvasModule(api as never).load();
+        await new Promise((resolve) => setTimeout(resolve));
+
+        expect(firstUnmount).toHaveBeenCalledOnce();
+        expect(secondUnmount).not.toHaveBeenCalled();
+        window.dispatchEvent(new CustomEvent("seventwos:canvas-tab-registered"));
+        await new Promise((resolve) => setTimeout(resolve));
+        expect(firstRender).toHaveBeenCalledOnce();
+        expect(secondRender).toHaveBeenCalledTimes(2);
+    });
+
+    it("ignores a malformed prior owner and tears down idempotently", async () => {
+        const host = document.createElement("div");
+        const mount = document.createElement("div");
+        mount.id = "seventwos-canvas-mount";
+        document.body.append(mount, host);
+        (mount as any)[Symbol.for("seventwos.canvasOwner")] = { dispose: vi.fn(), root: 42 };
+        const unmount = vi.fn(() => {
+            throw new Error("already unmounted");
+        });
+        const api = { rootNode: host, createRoot: vi.fn(() => ({ render: vi.fn(), unmount })) };
+
+        await expect(new SeventwosCanvasModule(api as never).load()).resolves.toBeUndefined();
+        await new SeventwosCanvasModule(api as never).load();
+        expect(unmount).toHaveBeenCalledTimes(1);
     });
 
     it("reuses an existing mount", async () => {

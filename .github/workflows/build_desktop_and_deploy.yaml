@@ -49,9 +49,22 @@ jobs:
             config: seventwos.com/${{ inputs.variant }}
 
     windows:
-        if: inputs.windows
+        if: inputs.windows && !inputs.sign-windows
         needs: prepare
         name: Windows ${{ matrix.arch }}
+        strategy:
+            matrix:
+                arch: [x64, arm64]
+        uses: ./.github/workflows/build_desktop_windows.yaml
+        with:
+            arch: ${{ matrix.arch }}
+            test: false
+            artifact-prefix: ${{ format('{0}-', inputs.variant) }}
+
+    windows-signed:
+        if: inputs.windows && inputs.sign-windows
+        needs: prepare
+        name: Signed Windows ${{ matrix.arch }}
         permissions:
             contents: read
             id-token: write
@@ -67,9 +80,9 @@ jobs:
             arch: ${{ matrix.arch }}
             test: false
             artifact-prefix: ${{ format('{0}-', inputs.variant) }}
-            require-signing: ${{ inputs.sign-windows }}
+            require-signing: true
             signing-mode: azure
-            signing-environment: ${{ inputs.sign-windows && 'desktop-release' || '' }}
+            signing-environment: desktop-release
 
     macos:
         if: inputs.macos

@@ -234,17 +234,47 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
         )
 
         manual = MANUAL_WORKFLOW.read_text(encoding="utf-8")
-        manual_windows = manual[manual.index("    windows:"):manual.index("    macos:")]
-        manual_macos = manual[manual.index("    macos:"):manual.index("    linux:")]
+        manual_windows = manual[
+            manual.index("\n    windows:\n"):manual.index("\n    windows-signed:\n")
+        ]
+        manual_signed_windows = manual[
+            manual.index("\n    windows-signed:\n"):manual.index("\n    macos:\n")
+        ]
+        manual_macos = manual[manual.index("\n    macos:\n"):manual.index("\n    linux:\n")]
+        signing_input = manual[
+            manual.index("\n            sign-windows:\n"):manual.index("\n            linux:\n")
+        ]
+        self.assertIn("default: false", signing_input)
         self.assertNotIn("secrets:", manual_windows)
         self.assertNotIn("secrets: inherit", manual_windows)
+        self.assertNotIn("id-token:", manual_windows)
+        self.assertIn("if: inputs.windows && !inputs.sign-windows", manual_windows)
+        self.assertIn("if: inputs.windows && inputs.sign-windows", manual_signed_windows)
+        self.assertIn("id-token: write", manual_signed_windows)
+        self.assertIn("require-signing: true", manual_signed_windows)
+        self.assertIn("signing-mode: azure", manual_signed_windows)
+        self.assertIn("signing-environment: desktop-release", manual_signed_windows)
+        secret_block = manual_signed_windows.split("        secrets:\n", 1)[1].split(
+            "        with:\n", 1
+        )[0]
+        secret_mappings = {}
+        for line in secret_block.splitlines():
+            if not line.strip():
+                continue
+            name, value = line.strip().split(": ", 1)
+            secret_mappings[name] = value
+        self.assertEqual(
+            secret_mappings,
+            {
+                "AZURE_CLIENT_ID": "${{ secrets.AZURE_CLIENT_ID }}",
+                "AZURE_TENANT_ID": "${{ secrets.AZURE_TENANT_ID }}",
+                "AZURE_SUBSCRIPTION_ID": "${{ secrets.AZURE_SUBSCRIPTION_ID }}",
+            },
+        )
         self.assertNotIn("secrets:", manual_macos)
         self.assertNotIn("secrets: inherit", manual_macos)
         for secret in (
             "SEVENTWOS_WORKSPACE_SIGNTOOL_",
-            "AZURE_CLIENT_ID",
-            "AZURE_TENANT_ID",
-            "AZURE_SUBSCRIPTION_ID",
             "AZURE_SIGNING_",
             "SEVENTWOS_WORKSPACE_APPLE_TEAM_ID",
             "APPLE_ID",
@@ -256,7 +286,7 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
             "APPLE_KEYCHAIN_PROFILE",
         ):
             self.assertNotIn(secret, manual)
-        self.assertNotIn("id-token:", manual)
+        self.assertNotIn("id-token:", manual.replace(manual_signed_windows, ""))
         self.assertNotIn("azure/login@", manual)
 
     def test_release_upload_is_tag_gated_and_oidc_only(self) -> None:

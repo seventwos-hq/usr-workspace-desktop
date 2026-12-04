@@ -7,9 +7,9 @@ upstream-controlled sources. Nothing here changes behaviour.
 
 | Platform | Mechanism in repo | Env vars / secrets read | Status |
 |---|---|---|---|
-| Windows | Release builds select `signing-mode: azure` and set `win.azureSignOptions`; explicit private builds can select `legacy` and set `win.signtoolOptions` (sha256). | Azure: `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT`, `AZURE_SIGNING_PROFILE`, `AZURE_SIGNING_PUBLISHER_NAME` plus GitHub OIDC identifiers in the protected `desktop-release` environment. Legacy: subject + thumbprint, with `ED_*` fallback names. | `s2-artifact-signing` / `s2-desktop-public-v1` signs public-trust Windows artifacts as `Seventwos Pte Ltd`. `electron-builder` uses `TrustedSigning` and RFC3161 timestamping. |
+| Windows | Release builds select `signing-mode: azure` and set `win.azureSignOptions`; explicit private builds can select `legacy` and set `win.signtoolOptions` (sha256). | Azure: `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT`, `AZURE_SIGNING_PROFILE`, `AZURE_SIGNING_PUBLISHER_NAME` plus GitHub OIDC identifiers in the protected `desktop-release` environment. Legacy: subject + thumbprint, with `ED_*` fallback names. | The configured cloud signing account and profile sign public-trust Windows artifacts as `Seventwos Pte Ltd`. `electron-builder` uses `TrustedSigning` and RFC3161 timestamping. |
 | macOS | `mac.hardenedRuntime`, entitlements plist, `strictVerify`, `gatekeeperAssess` | `APPLE_TEAM_ID` is read only to decide `resetAdHocDarwinSignature`. No notarize script/afterSign hook exists. | Not signable or notarizable as configured. Identity and notarization credentials are not wired up. |
-| Linux | `deb`/`tar.gz` targets, no signing | `SEVENTWOS_WORKSPACE_DEBIAN_CHANGELOG` (legacy `ED_DEBIAN_CHANGELOG`) | No package or repo signing. gpg appears only for verifying the upstream bundle (section 2). |
+| Linux | Debian package/`tar.gz` targets, no signing | `SEVENTWOS_WORKSPACE_DEBIAN_CHANGELOG` (legacy `ED_DEBIAN_CHANGELOG`) | No package or repo signing. gpg appears only for verifying the upstream bundle (section 2). |
 | CI | `.github/workflows/build_desktop_windows.yaml` | Manual workflow: no signing values or OIDC permission. Tag-gated release: explicitly passed protected environment secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID`, plus signing variables. | Manual artifacts remain unsigned. Release jobs get `contents: read` + `id-token: write`, run pinned `azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906`, and fail closed before build/upload on missing signing inputs without inheriting unrelated release secrets. |
 
 Hardcoded Element signing identities: **none found**. The Seventwos publisher `Seventwos Pte Ltd` is intentionally
@@ -67,17 +67,17 @@ Two paths exist:
 No `packages.element.io` references were found in build or runtime code. The only Element-hosted URL used by the
 build is the key URL noted above.
 
-## 4. What Alvin must provide
+## 4. Release prerequisites
 
-Windows Artifact Signing is already configured in the protected `desktop-release` environment. No values are recorded
-in this repository.
+Windows Artifact Signing is already configured in the protected release environment. No credential values are
+recorded in this repository.
 
-- **Windows**: the `s2-artifact-signing` account and `s2-desktop-public-v1` profile remain Active, and OIDC
-  `s2-desktop-release-oidc` remains allowlisted for tagged releases with signer-only scope. Legacy private environments,
-  if used, must provide both the subject and thumbprint of a certificate installed on that machine.
+- **Windows**: the cloud signing account and profile must remain active, and the release OIDC identity must remain
+  allowlisted for tagged releases with signer-only scope. Legacy private environments, if used, must provide both the
+  subject and thumbprint of a certificate installed on that machine.
 - **macOS**: an Apple Developer Program account, a Developer ID Application certificate, the team ID, and notarization
   credentials (App Store Connect API key or Apple ID with app-specific password).
-- **Linux**: optionally, a GPG key if `.deb`/tarball or apt-repo signing is wanted.
+- **Linux**: optionally, a GPG key if Debian package, tarball, or apt-repository signing is wanted.
 - **Update service**: hosting for `https://workspace.seventwos.com/desktop/update/` and the signing keys for it.
 - **Bundle pinning**: the chosen upstream release tag plus the SHA-256 of the tarball to build.
 - **Secret storage**: protected CI environments hold only the values needed by each release integration. Windows passes

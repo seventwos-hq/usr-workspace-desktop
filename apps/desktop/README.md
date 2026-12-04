@@ -28,6 +28,7 @@ For the retained cloud QA server, select the separate QA profile explicitly:
 
 ```
 pnpm run fetch --cfgdir seventwos.com/qa v1.12.35
+VARIANT_PATH=seventwos.com/qa/build.json pnpm run build
 ```
 
 Importing the upstream release key is a separate, explicit operation:

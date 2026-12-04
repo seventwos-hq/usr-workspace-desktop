@@ -12,6 +12,12 @@ import { app } from "electron";
 import { type Args, getArgs, getArgsForProtocolRegistration } from "./args.js";
 import type ProtocolHandler from "./protocol.js";
 
+const mockDefaultAppPaths = (dirName: string): string => {
+    if (dirName === "userData") return "/Users/name/Library/Application Support/Element";
+    if (dirName === "appData") return "/Users/name/Library/Application Support";
+    throw new Error("Not implemented");
+};
+
 vi.mock("node:fs", () => ({ default: memfs }));
 vi.mock("electron", () => ({
     app: {
@@ -30,6 +36,7 @@ beforeEach(() => {
     vol.reset();
     vi.restoreAllMocks();
     vi.clearAllMocks();
+    vi.mocked(app.getPath).mockImplementation(mockDefaultAppPaths);
 });
 
 describe("getArgsForProtocolRegistration", () => {
@@ -95,7 +102,7 @@ describe("getArgs", () => {
         const mockProtocolHandler = {
             getProfileFromDeeplink: vi.fn(),
         } as unknown as ProtocolHandler;
-        return getArgs(mockProtocolHandler);
+        return getArgs(mockProtocolHandler, true);
     }
 
     it("should handle '--help'", () => {
@@ -179,7 +186,7 @@ describe("getArgs", () => {
             const mockProtocolHandler = {
                 getProfileFromDeeplink: vi.fn().mockReturnValue("/path/to/deeplinked-profile"),
             } as unknown as ProtocolHandler;
-            const args = getArgs(mockProtocolHandler);
+            const args = getArgs(mockProtocolHandler, true);
 
             expect(mockProtocolHandler.getProfileFromDeeplink).toHaveBeenCalledWith(process.argv);
             expect(args).toEqual({
@@ -264,7 +271,7 @@ describe("getArgs", () => {
             const mockProtocolHandler = {
                 getProfileFromDeeplink: vi.fn().mockReturnValue("/path/to/deeplinked-profile"),
             } as unknown as ProtocolHandler;
-            const args = getArgs(mockProtocolHandler);
+            const args = getArgs(mockProtocolHandler, true);
 
             expect(mockProtocolHandler.getProfileFromDeeplink).toHaveBeenCalledWith(process.argv);
             expect(args).toEqual({
@@ -320,6 +327,27 @@ describe("getArgs", () => {
                 hidden: false,
                 positional: ["/path/to/app"],
             });
+        });
+
+        it("should not reuse legacy data for non-release variants", () => {
+            vol.fromJSON({
+                "/Users/name/Library/Application Support/Element/IndexedDB": "Production data.",
+            });
+            vi.mocked(app.getPath).mockImplementation((dirName) => {
+                if (dirName === "userData") {
+                    return "/Users/name/Library/Application Support/Seventwos Workspace QA";
+                }
+                if (dirName === "appData") return "/Users/name/Library/Application Support";
+                throw new Error("Not implemented");
+            });
+
+            vi.spyOn(process, "argv", "get").mockReturnValue(["/path/to/app"]);
+            const mockProtocolHandler = {
+                getProfileFromDeeplink: vi.fn(),
+            } as unknown as ProtocolHandler;
+            const args = getArgs(mockProtocolHandler, false);
+
+            expect(args.userDataPath).toBe("/Users/name/Library/Application Support/Seventwos Workspace QA");
         });
 
         it("should handle old Element data dirs", () => {

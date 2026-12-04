@@ -7,11 +7,11 @@ Follow [Autonomous review and separation of duties](instructions/autonomous-revi
 ## Pull requests and merge authority
 
 - Use a branch and PR for changes targeting the default branch, `main`, or `develop`. The organization-wide Copilot review and owner-led merge ruleset requests Copilot review on PR creation and subsequent pushes; draft PRs are reviewed when ready.
-- `tcp-a` and `a-tcp` may each merge their own PR after required CI/security checks pass and review threads are resolved. Do not request the other account's approval merely because the author cannot approve their own PR. Human approval count is zero; code-owner, last-push, and extra unattributed-change approvals are not required.
+- Maintainers and the project owner control merge authority. Contributors and automation must use PRs and must not bypass live branch rules, required CI/security checks, independent review, or unresolved review threads.
 - Agents must check the latest-head Copilot review and address valid findings before recommending merge. Automatic review requests are not a GitHub-enforced review-completion gate and depend on Copilot access/credits; report unavailable or pending review as a blocker, not a completed review.
 - Preserve existing security/review agents, required checks, and unrelated protections. Do not impersonate a human approver, switch accounts to manufacture approval, bypass failed gates, or reintroduce cross-user approval requirements.
-- This policy removes only cross-user PR approval requirements. It does not authorize an agent to merge, deploy, publish, spend money, or perform destructive actions without the authorization otherwise required for that task.
-- UI changes directed by Alvin through `a-tcp` (Deb) or `tcp-a` are authorized to merge immediately after required CI/security checks pass and review threads are resolved, without waiting in Planka `Review`; only UI changes authored by Al (`@hermes`) require Planka `Review` before merge.
+- Passing checks and resolved reviews do not authorize an agent to merge, deploy, publish, spend money, tag a release, or perform destructive actions. Obtain authorization from the project owner or designated maintainers for actions outside the assigned change.
+- UI changes follow the same PR, screenshot, review, CI, and security requirements as other changes. No private workflow or personal exception overrides repository policy.
 - Read live GitHub rules for the target branch when resuming PR work. Repository instructions record intent, not authority for external GitHub settings.
 
 ## Efficient execution and delegation

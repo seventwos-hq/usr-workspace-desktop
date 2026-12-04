@@ -52,6 +52,20 @@ describe("getArgsForProtocolRegistration", () => {
         ).toStrictEqual([]);
     });
 
+    it("should preserve the selected profile after userData changes", () => {
+        vi.mocked(app.getPath).mockReturnValue("/Users/name/Library/Application Support/Seventwos Workspace QA");
+
+        expect(
+            getArgsForProtocolRegistration({
+                userDataPath: "/Users/name/Library/Application Support/Seventwos Workspace QA",
+                devtools: false,
+                update: true,
+                hidden: false,
+                positional: [],
+            }),
+        ).toStrictEqual(["--profile-dir", "/Users/name/Library/Application Support/Seventwos Workspace QA"]);
+    });
+
     it("should handle standard args", () => {
         expect(
             getArgsForProtocolRegistration({
@@ -333,19 +347,16 @@ describe("getArgs", () => {
             vol.fromJSON({
                 "/Users/name/Library/Application Support/Element/IndexedDB": "Production data.",
             });
-            vi.mocked(app.getPath).mockImplementation((dirName) => {
-                if (dirName === "userData") {
-                    return "/Users/name/Library/Application Support/Seventwos Workspace QA";
-                }
-                if (dirName === "appData") return "/Users/name/Library/Application Support";
-                throw new Error("Not implemented");
-            });
 
             vi.spyOn(process, "argv", "get").mockReturnValue(["/path/to/app"]);
             const mockProtocolHandler = {
                 getProfileFromDeeplink: vi.fn(),
             } as unknown as ProtocolHandler;
-            const args = getArgs(mockProtocolHandler, false);
+            const args = getArgs(
+                mockProtocolHandler,
+                false,
+                "/Users/name/Library/Application Support/Seventwos Workspace QA",
+            );
 
             expect(args.userDataPath).toBe("/Users/name/Library/Application Support/Seventwos Workspace QA");
         });

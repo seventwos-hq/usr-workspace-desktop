@@ -13,7 +13,7 @@ import path from "node:path";
 import { Mode } from "./store.js";
 import type ProtocolHandler from "./protocol.js";
 
-const getDefaultUserDataDir = (): string => app.getPath("userData");
+const defaultUserDataDir = app.getPath("userData");
 
 /**
  * Calculates the command line arguments to include in the protocol registration,
@@ -33,7 +33,7 @@ export function getArgsForProtocolRegistration(parsedArgs: Args): string[] {
         args.push("--config", parsedArgs.localConfigPath);
     }
 
-    if (parsedArgs.userDataPath != getDefaultUserDataDir()) {
+    if (parsedArgs.userDataPath != defaultUserDataDir) {
         args.push("--profile-dir", parsedArgs.userDataPath);
     }
 
@@ -113,6 +113,7 @@ function getUserDataPath(
     argv: ParsedArgs,
     protocolHandler: ProtocolHandler,
     allowLegacyUserDataMigration: boolean,
+    initialUserDataDir: string,
 ): string {
     // check if we are passed a profile in the SSO callback url
     const userDataPathInProtocol = protocolHandler.getProfileFromDeeplink(argv["_"]);
@@ -125,7 +126,7 @@ function getUserDataPath(
     }
 
     let newUserDataPath =
-        process.env.SEVENTWOS_WORKSPACE_PROFILE_DIR ?? process.env.ELEMENT_PROFILE_DIR ?? getDefaultUserDataDir();
+        process.env.SEVENTWOS_WORKSPACE_PROFILE_DIR ?? process.env.ELEMENT_PROFILE_DIR ?? initialUserDataDir;
     if (argv["profile"]) {
         newUserDataPath += "-" + argv["profile"];
     }
@@ -148,7 +149,11 @@ function getUserDataPath(
  * If `--help` is present, it prints usage information and exits the application.
  * Must be called before Electron's userData is set.
  */
-export function getArgs(protocolHandler: ProtocolHandler, allowLegacyUserDataMigration: boolean): Args {
+export function getArgs(
+    protocolHandler: ProtocolHandler,
+    allowLegacyUserDataMigration: boolean,
+    initialUserDataDir = defaultUserDataDir,
+): Args {
     const argv = minimist(process.argv, {
         alias: { help: "h" },
     });
@@ -165,7 +170,7 @@ export function getArgs(protocolHandler: ProtocolHandler, allowLegacyUserDataMig
         console.log("  --devtools:           Install and use react-devtools and react-perf.");
         console.log(
             `  --config:             Path to the config.json file. May also be specified via the SEVENTWOS_WORKSPACE_DESKTOP_CONFIG_JSON environment variable (or its legacy alias ELEMENT_DESKTOP_CONFIG_JSON).\n` +
-                `                         Otherwise use the default user location '${getDefaultUserDataDir()}'`,
+                `                         Otherwise use the default user location '${initialUserDataDir}'`,
         );
         console.log("  --no-update:          Disable automatic updating.");
         console.log("  --hidden:             Start the application hidden in the system tray.");
@@ -180,7 +185,7 @@ export function getArgs(protocolHandler: ProtocolHandler, allowLegacyUserDataMig
     }
 
     return {
-        userDataPath: getUserDataPath(argv, protocolHandler, allowLegacyUserDataMigration),
+        userDataPath: getUserDataPath(argv, protocolHandler, allowLegacyUserDataMigration, initialUserDataDir),
         localConfigPath:
             argv["config"] ??
             process.env.SEVENTWOS_WORKSPACE_DESKTOP_CONFIG_JSON ??

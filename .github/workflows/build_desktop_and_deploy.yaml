@@ -11,6 +11,7 @@ on:
                 options:
                     - release
                     - preview
+                    - qa
             macos:
                 description: "Build macOS artifacts"
                 required: true
@@ -21,6 +22,11 @@ on:
                 required: true
                 type: boolean
                 default: true
+            sign-windows:
+                description: "Sign Windows artifacts with the protected release environment"
+                required: true
+                type: boolean
+                default: false
             linux:
                 description: "Build Linux artifacts"
                 required: true
@@ -46,13 +52,24 @@ jobs:
         if: inputs.windows
         needs: prepare
         name: Windows ${{ matrix.arch }}
+        permissions:
+            contents: read
+            id-token: write
         strategy:
             matrix:
                 arch: [x64, arm64]
         uses: ./.github/workflows/build_desktop_windows.yaml
+        secrets:
+            AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+            AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+            AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
         with:
             arch: ${{ matrix.arch }}
             test: false
+            artifact-prefix: ${{ format('{0}-', inputs.variant) }}
+            require-signing: ${{ inputs.sign-windows }}
+            signing-mode: azure
+            signing-environment: ${{ inputs.sign-windows && 'desktop-release' || '' }}
 
     macos:
         if: inputs.macos

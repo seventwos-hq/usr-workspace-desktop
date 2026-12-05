@@ -24,12 +24,24 @@ every build must opt in to an exact upstream release or provide a separately ver
 pnpm run fetch --cfgdir seventwos.com/release v1.12.35
 ```
 
-For the retained cloud QA server, select the separate QA profile explicitly:
+For QA, use the already-signed production `0.1.0` MSI so testing covers the exact customer artifact. Keep the QA
+homeserver in a local config file that is not committed, then supply it at launch with `--config` or
+`SEVENTWOS_WORKSPACE_DESKTOP_CONFIG_JSON`. Also select a dedicated `--profile-dir` so QA cannot read or modify an
+existing production account or crypto store:
 
+```powershell
+$env:SEVENTWOS_WORKSPACE_DESKTOP_CONFIG_JSON = "C:\qa\config.json"
+& "Seventwos Workspace.exe" --profile-dir "C:\qa\profile"
 ```
-pnpm run fetch --cfgdir seventwos.com/qa v1.12.35
-VARIANT_PATH=seventwos.com/qa/build.json pnpm run build
+
+The equivalent explicit argument form is:
+
+```powershell
+& "Seventwos Workspace.exe" --config "C:\qa\config.json" --profile-dir "C:\qa\profile"
 ```
+
+Do not create QA-specific signed packages or commit QA deployment hostnames. When a new signed artifact is genuinely
+required, use the tag-gated `desktop-v*` release workflow instead.
 
 Importing the upstream release key is a separate, explicit operation:
 
@@ -101,8 +113,7 @@ pnpm run fetch --cfgdir myconfig
 ```
 
 The checked-in production `release` and `preview` variants intentionally provide no homeserver, identity server,
-telemetry, rageshake, maps, call, or Scalar endpoints. The dedicated `qa` variant supplies only the retained r10 QA
-homeserver and must not be used for ordinary production packaging. Add only operated Seventwos services in an explicit
+telemetry, rageshake, maps, call, or Scalar endpoints. Add only operated Seventwos services in an explicit runtime
 config. The planned update endpoint is `https://workspace.seventwos.com/desktop/update/`, but automatic updates remain
 disabled unless `enable_auto_update` is deliberately set to `true` after that service is operational.
 

@@ -1,9 +1,0 @@
-{
-    "appId": "com.seventwos.workspace.desktop.qa",
-    "name": "seventwos-workspace-desktop-qa",
-    "productName": "Seventwos Workspace QA",
-    "description": "Seventwos Workspace desktop QA client",
-    "protocols": ["seventwos-workspace-qa"],
-    "linux.executableName": "seventwos-workspace-desktop-qa",
-    "linux.deb.name": "seventwos-workspace-desktop-qa"
-}

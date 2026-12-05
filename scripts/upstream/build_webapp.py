@@ -64,7 +64,7 @@ def extract_archive(tar, destination):
 def main():
     pin = read_pin()
     config = os.environ.get("CONFIG")
-    if config not in ("seventwos.com/release", "seventwos.com/preview", "seventwos.com/qa"):
+    if config not in ("seventwos.com/release", "seventwos.com/preview"):
         raise RuntimeError("CONFIG must select a supported desktop variant")
     source = ROOT / "apps/desktop" / config
     with tempfile.TemporaryDirectory(prefix="seventwos-web-") as tmp:

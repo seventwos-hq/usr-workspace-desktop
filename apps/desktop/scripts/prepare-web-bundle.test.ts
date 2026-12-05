@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { prepareWebBundle } from "./prepare-web-bundle.ts";
 
-const QA_HOMESERVER = "https://s2qa-616875c9ec7380a976836c22.southeastasia.cloudapp.azure.com";
+const TEST_HOMESERVER = "https://qa.example.invalid";
 const temporaryPaths: string[] = [];
 
 afterEach(async () => {
@@ -22,17 +22,21 @@ afterEach(async () => {
     );
 });
 
-async function packageConfig(variant: string): Promise<Record<string, unknown>> {
+async function packageConfig(variant: string, config?: Record<string, unknown>): Promise<Record<string, unknown>> {
     const temporaryPath = await fs.mkdtemp(path.join(os.tmpdir(), "seventwos-webapp-"));
     temporaryPaths.push(temporaryPath);
     const webappDir = path.join(temporaryPath, "webapp");
     const asarPath = path.join(temporaryPath, "webapp.asar");
     await fs.mkdir(webappDir);
     await fs.writeFile(path.join(webappDir, "index.html"), "<!doctype html>", "utf8");
+    const configPath = path.join(temporaryPath, "runtime-config.json");
+    if (config) {
+        await fs.writeFile(configPath, JSON.stringify(config), "utf8");
+    }
 
     await prepareWebBundle(
         webappDir,
-        path.join(import.meta.dirname, "..", "seventwos.com", variant, "config.json"),
+        config ? configPath : path.join(import.meta.dirname, "..", "seventwos.com", variant, "config.json"),
         asarPath,
     );
 
@@ -40,13 +44,19 @@ async function packageConfig(variant: string): Promise<Record<string, unknown>> 
 }
 
 describe("prepareWebBundle", () => {
-    it("packages the retained QA homeserver in the QA ASAR", async () => {
-        const config = await packageConfig("qa");
+    it("packages an injected runtime homeserver config without modifying source variants", async () => {
+        const config = await packageConfig("release", {
+            default_server_config: {
+                "m.homeserver": {
+                    base_url: TEST_HOMESERVER,
+                },
+            },
+        });
 
         expect(config).toMatchObject({
             default_server_config: {
                 "m.homeserver": {
-                    base_url: QA_HOMESERVER,
+                    base_url: TEST_HOMESERVER,
                 },
             },
         });
@@ -58,9 +68,9 @@ describe("prepareWebBundle", () => {
             const config = await packageConfig(variant);
 
             expect(config).not.toHaveProperty("default_server_config.m.homeserver.base_url");
-            expect(config).not.toHaveProperty("default_hs_url", QA_HOMESERVER);
-            expect(config).not.toHaveProperty("default_server_name", QA_HOMESERVER);
-            expect(JSON.stringify(config)).not.toContain(QA_HOMESERVER);
+            expect(config).not.toHaveProperty("default_hs_url", TEST_HOMESERVER);
+            expect(config).not.toHaveProperty("default_server_name", TEST_HOMESERVER);
+            expect(JSON.stringify(config)).not.toContain(TEST_HOMESERVER);
         },
     );
 });

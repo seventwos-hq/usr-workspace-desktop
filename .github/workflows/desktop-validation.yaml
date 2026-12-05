@@ -70,8 +70,6 @@ jobs:
                       "apps/desktop/seventwos.com/release/config.json",
                       "apps/desktop/seventwos.com/preview/build.json",
                       "apps/desktop/seventwos.com/preview/config.json",
-                      "apps/desktop/seventwos.com/qa/build.json",
-                      "apps/desktop/seventwos.com/qa/config.json",
                   ];
 
                   for (const file of files) {
@@ -85,7 +83,6 @@ jobs:
                   python3 -m unittest scripts/release/test_manifest.py -v
                   python3 scripts/release/check_notice.py apps/desktop/seventwos.com/release/config.json
                   python3 scripts/release/check_notice.py apps/desktop/seventwos.com/preview/config.json
-                  python3 scripts/release/check_notice.py apps/desktop/seventwos.com/qa/config.json
                   python3 scripts/release/source_archive.py --root . --output source-check.tar.gz --check
                   test -s source-check.tar.gz
 

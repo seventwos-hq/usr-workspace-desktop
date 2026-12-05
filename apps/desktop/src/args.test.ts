@@ -224,6 +224,16 @@ describe("getArgs", () => {
             });
         });
 
+        it("should isolate an explicit QA profile for the release app ID", () => {
+            vol.fromJSON({
+                "/Users/name/Library/Application Support/Element/IndexedDB": "Production data.",
+            });
+
+            const args = run("--profile-dir", "/qa/isolated-profile");
+
+            expect(args.userDataPath).toBe("/qa/isolated-profile");
+        });
+
         it("should handle '--profile'", () => {
             const args = run("--profile", "work");
             expect(args).toEqual({
@@ -398,6 +408,17 @@ describe("getArgs", () => {
     });
 
     describe("localConfigPath", () => {
+        it("should combine runtime QA config with an isolated profile", () => {
+            vol.fromJSON({
+                "/Users/name/Library/Application Support/Element/IndexedDB": "Production data.",
+            });
+
+            const args = run("--config", "/qa/runtime-config.json", "--profile-dir", "/qa/isolated-profile");
+
+            expect(args.localConfigPath).toBe("/qa/runtime-config.json");
+            expect(args.userDataPath).toBe("/qa/isolated-profile");
+        });
+
         it("should handle '--config'", () => {
             const args = run("--config", "/path/to/config.json");
             expect(args).toEqual({

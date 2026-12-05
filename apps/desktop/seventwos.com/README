@@ -1,7 +1,10 @@
 These are the Seventwos Workspace desktop build variants.
 
-Both variants record the planned workspace.seventwos.com update endpoint, but
+The production and preview variants record the planned workspace.seventwos.com update endpoint, but
 automatic updates remain disabled until Seventwos operates and validates that
 service. Homeserver, identity server, telemetry, rageshake, maps, call, and
-Scalar integration endpoints are intentionally absent. Operators must add
-Seventwos-owned endpoints explicitly before enabling those capabilities.
+Scalar integration endpoints are intentionally absent.
+
+QA must inject a local runtime config into the exact signed production artifact
+and use a dedicated profile directory. Do not commit QA deployment hostnames or
+create QA-specific signing workflows.

@@ -53,6 +53,7 @@ jobs:
         with:
             arch: ${{ matrix.arch }}
             test: false
+            artifact-prefix: ${{ format('{0}-', inputs.variant) }}
 
     macos:
         if: inputs.macos

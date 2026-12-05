@@ -1,3 +1,4 @@
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -9,6 +10,22 @@ MANUAL_WORKFLOW = ROOT / ".github/workflows/build_desktop_and_deploy.yaml"
 
 
 class DesktopValidationWorkflowTests(unittest.TestCase):
+    def test_tracked_files_do_not_publish_azure_qa_hostnames(self) -> None:
+        tracked = subprocess.check_output(
+            ["git", "ls-files", "-z"], cwd=ROOT, text=True
+        ).split("\0")
+        azure_host_suffix = ".cloudapp" + ".azure.com"
+        published_hostnames = []
+        for relative_path in filter(None, tracked):
+            path = ROOT / relative_path
+            try:
+                contents = path.read_text(encoding="utf-8")
+            except (UnicodeDecodeError, OSError):
+                continue
+            if azure_host_suffix in contents:
+                published_hostnames.append(relative_path)
+        self.assertEqual(published_hostnames, [])
+
     def test_resolved_electron_is_installed_before_parallel_unit_tests(self) -> None:
         workflow = WORKFLOW.read_text(encoding="utf-8")
         install = workflow.index(
@@ -234,10 +251,11 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
         )
 
         manual = MANUAL_WORKFLOW.read_text(encoding="utf-8")
-        manual_windows = manual[manual.index("    windows:"):manual.index("    macos:")]
-        manual_macos = manual[manual.index("    macos:"):manual.index("    linux:")]
+        manual_windows = manual[manual.index("\n    windows:\n"):manual.index("\n    macos:\n")]
+        manual_macos = manual[manual.index("\n    macos:\n"):manual.index("\n    linux:\n")]
         self.assertNotIn("secrets:", manual_windows)
         self.assertNotIn("secrets: inherit", manual_windows)
+        self.assertNotIn("id-token:", manual_windows)
         self.assertNotIn("secrets:", manual_macos)
         self.assertNotIn("secrets: inherit", manual_macos)
         for secret in (
@@ -256,6 +274,11 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
             "APPLE_KEYCHAIN_PROFILE",
         ):
             self.assertNotIn(secret, manual)
+        self.assertNotIn("windows-signed", manual)
+        self.assertNotIn("sign-windows", manual)
+        self.assertNotIn("require-signing", manual)
+        self.assertNotIn("signing-mode", manual)
+        self.assertNotIn("signing-environment", manual)
         self.assertNotIn("id-token:", manual)
         self.assertNotIn("azure/login@", manual)
 

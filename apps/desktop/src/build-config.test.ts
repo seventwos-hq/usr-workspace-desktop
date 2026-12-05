@@ -10,7 +10,7 @@ import { fs as memfs, vol } from "memfs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { getBuildConfig } from "./build-config.js";
+import { allowsLegacyUserDataMigration, getBuildConfig } from "./build-config.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -38,5 +38,13 @@ describe("getBuildConfig", () => {
         expect(config.appId).toBe("app.id");
         expect(config.protocol).toBe("proto");
         expect(config.windowsCertSubjectName).toBe("subject.name");
+    });
+
+    it.each([
+        ["com.seventwos.workspace.desktop", true],
+        ["com.seventwos.workspace.desktop.qa", false],
+        ["com.seventwos.workspace.desktop.preview", false],
+    ])("allows legacy profile migration for %s: %s", (appId, expected) => {
+        expect(allowsLegacyUserDataMigration(appId)).toBe(expected);
     });
 });

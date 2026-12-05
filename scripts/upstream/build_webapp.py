@@ -84,10 +84,18 @@ def main():
         run(["pnpm", "install", "--frozen-lockfile"], tree)
         env = {**os.environ, "VERSION": json.loads((ROOT / "apps/desktop/package.json").read_text())["version"]}
         run(["pnpm", "--dir", str(tree / "apps/web"), "build"], tree, env)
-        shutil.copy2(source / "config.json", tree / "apps/web/webapp/config.json")
         output = ROOT / "apps/desktop/webapp.asar"
         staged = output.with_suffix(".asar.tmp")
-        run(["pnpm", "--dir", str(ROOT / "apps/desktop"), "exec", "asar", "pack", str(tree / "apps/web/webapp"), str(staged)], ROOT)
+        run(
+            [
+                "node",
+                str(ROOT / "apps/desktop/scripts/prepare-web-bundle.ts"),
+                str(tree / "apps/web/webapp"),
+                str(source / "config.json"),
+                str(staged),
+            ],
+            ROOT,
+        )
         staged.replace(output)
         provenance = {"repository": pin["repository"], "tag": pin["tag"], "archiveSha256": digest, "patchSeriesSha256": patch_series_digest(), "artifact": output.name}
         (ROOT / "apps/desktop/webapp.provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")

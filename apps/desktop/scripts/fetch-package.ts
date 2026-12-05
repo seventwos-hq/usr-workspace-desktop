@@ -10,10 +10,10 @@ import path from "node:path";
 import { createWriteStream, promises as fs } from "node:fs";
 import * as childProcess from "node:child_process";
 import * as tar from "tar";
-import * as asar from "@electron/asar";
 import { promises as stream } from "node:stream";
 
 import desktopPackageJson from "../package.json" with { type: "json" };
+import { prepareWebBundle } from "./prepare-web-bundle.ts";
 import { setPackageVersion } from "./set-version.ts";
 
 const PUB_KEY_URL = "https://packages.riot.im/element-release-key.asc";
@@ -218,17 +218,15 @@ async function main(): Promise<number | undefined> {
         await fs.unlink(ASAR_PATH);
     } catch {}
 
-    if (cfgDir.length) {
-        const configJsonSource = path.join(cfgDir, "config.json");
-        const configJsonDest = path.join(expectedDeployDir, "config.json");
-        console.log(configJsonSource + " -> " + configJsonDest);
-        await fs.copyFile(configJsonSource, configJsonDest);
+    const configJsonPath = cfgDir.length ? path.join(cfgDir, "config.json") : undefined;
+    if (configJsonPath) {
+        console.log(configJsonPath + " -> " + path.join(expectedDeployDir, "config.json"));
     } else {
         console.log("Skipping config file");
     }
 
     console.log("Pack " + expectedDeployDir + " -> " + ASAR_PATH);
-    await asar.createPackage(expectedDeployDir, ASAR_PATH);
+    await prepareWebBundle(expectedDeployDir, configJsonPath, ASAR_PATH);
 
     if (setVersion) {
         const semVer = (await fs.readFile(path.join(expectedDeployDir, "version"), "utf-8")).trim();

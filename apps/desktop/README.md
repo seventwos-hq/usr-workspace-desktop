@@ -24,6 +24,13 @@ every build must opt in to an exact upstream release or provide a separately ver
 pnpm run fetch --cfgdir seventwos.com/release v1.12.35
 ```
 
+For the retained cloud QA server, select the separate QA profile explicitly:
+
+```
+pnpm run fetch --cfgdir seventwos.com/qa v1.12.35
+VARIANT_PATH=seventwos.com/qa/build.json pnpm run build
+```
+
 Importing the upstream release key is a separate, explicit operation:
 
 ```
@@ -93,10 +100,11 @@ cp /path/to/my/config.json myconfig/
 pnpm run fetch --cfgdir myconfig
 ```
 
-The checked-in Seventwos variants intentionally provide no homeserver, identity server, telemetry, rageshake, maps,
-call, or Scalar endpoints. Add only operated Seventwos services in an explicit config. The planned update endpoint is
-`https://workspace.seventwos.com/desktop/update/`, but automatic updates remain disabled unless
-`enable_auto_update` is deliberately set to `true` after that service is operational.
+The checked-in production `release` and `preview` variants intentionally provide no homeserver, identity server,
+telemetry, rageshake, maps, call, or Scalar endpoints. The dedicated `qa` variant supplies only the retained r10 QA
+homeserver and must not be used for ordinary production packaging. Add only operated Seventwos services in an explicit
+config. The planned update endpoint is `https://workspace.seventwos.com/desktop/update/`, but automatic updates remain
+disabled unless `enable_auto_update` is deliberately set to `true` after that service is operational.
 
 # Release readiness workflow
 

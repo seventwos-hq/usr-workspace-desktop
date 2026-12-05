@@ -11,6 +11,7 @@ on:
                 options:
                     - release
                     - preview
+                    - qa
             macos:
                 description: "Build macOS artifacts"
                 required: true
@@ -21,6 +22,11 @@ on:
                 required: true
                 type: boolean
                 default: true
+            sign-windows:
+                description: "Sign Windows artifacts with the protected release environment"
+                required: true
+                type: boolean
+                default: false
             linux:
                 description: "Build Linux artifacts"
                 required: true
@@ -43,7 +49,7 @@ jobs:
             config: seventwos.com/${{ inputs.variant }}
 
     windows:
-        if: inputs.windows
+        if: inputs.windows && !inputs.sign-windows
         needs: prepare
         name: Windows ${{ matrix.arch }}
         strategy:
@@ -53,6 +59,30 @@ jobs:
         with:
             arch: ${{ matrix.arch }}
             test: false
+            artifact-prefix: ${{ format('{0}-', inputs.variant) }}
+
+    windows-signed:
+        if: inputs.windows && inputs.sign-windows
+        needs: prepare
+        name: Signed Windows ${{ matrix.arch }}
+        permissions:
+            contents: read
+            id-token: write
+        strategy:
+            matrix:
+                arch: [x64, arm64]
+        uses: ./.github/workflows/build_desktop_windows.yaml
+        secrets:
+            AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+            AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+            AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+        with:
+            arch: ${{ matrix.arch }}
+            test: false
+            artifact-prefix: ${{ format('{0}-', inputs.variant) }}
+            require-signing: true
+            signing-mode: azure
+            signing-environment: desktop-release
 
     macos:
         if: inputs.macos

@@ -12,6 +12,13 @@ import { app } from "electron";
 import { type Args, getArgs, getArgsForProtocolRegistration } from "./args.js";
 import type ProtocolHandler from "./protocol.js";
 
+const RELEASE_APP_ID = "com.seventwos.workspace.desktop";
+const mockDefaultAppPaths = (dirName: string): string => {
+    if (dirName === "userData") return "/Users/name/Library/Application Support/Element";
+    if (dirName === "appData") return "/Users/name/Library/Application Support";
+    throw new Error("Not implemented");
+};
+
 vi.mock("node:fs", () => ({ default: memfs }));
 vi.mock("electron", () => ({
     app: {
@@ -30,6 +37,7 @@ beforeEach(() => {
     vol.reset();
     vi.restoreAllMocks();
     vi.clearAllMocks();
+    vi.mocked(app.getPath).mockImplementation(mockDefaultAppPaths);
 });
 
 describe("getArgsForProtocolRegistration", () => {
@@ -43,6 +51,20 @@ describe("getArgsForProtocolRegistration", () => {
                 positional: [],
             }),
         ).toStrictEqual([]);
+    });
+
+    it("should preserve the selected profile after userData changes", () => {
+        vi.mocked(app.getPath).mockReturnValue("/Users/name/Library/Application Support/Seventwos Workspace QA");
+
+        expect(
+            getArgsForProtocolRegistration({
+                userDataPath: "/Users/name/Library/Application Support/Seventwos Workspace QA",
+                devtools: false,
+                update: true,
+                hidden: false,
+                positional: [],
+            }),
+        ).toStrictEqual(["--profile-dir", "/Users/name/Library/Application Support/Seventwos Workspace QA"]);
     });
 
     it("should handle standard args", () => {
@@ -95,7 +117,7 @@ describe("getArgs", () => {
         const mockProtocolHandler = {
             getProfileFromDeeplink: vi.fn(),
         } as unknown as ProtocolHandler;
-        return getArgs(mockProtocolHandler);
+        return getArgs(mockProtocolHandler, RELEASE_APP_ID);
     }
 
     it("should handle '--help'", () => {
@@ -179,7 +201,7 @@ describe("getArgs", () => {
             const mockProtocolHandler = {
                 getProfileFromDeeplink: vi.fn().mockReturnValue("/path/to/deeplinked-profile"),
             } as unknown as ProtocolHandler;
-            const args = getArgs(mockProtocolHandler);
+            const args = getArgs(mockProtocolHandler, RELEASE_APP_ID);
 
             expect(mockProtocolHandler.getProfileFromDeeplink).toHaveBeenCalledWith(process.argv);
             expect(args).toEqual({
@@ -264,7 +286,7 @@ describe("getArgs", () => {
             const mockProtocolHandler = {
                 getProfileFromDeeplink: vi.fn().mockReturnValue("/path/to/deeplinked-profile"),
             } as unknown as ProtocolHandler;
-            const args = getArgs(mockProtocolHandler);
+            const args = getArgs(mockProtocolHandler, RELEASE_APP_ID);
 
             expect(mockProtocolHandler.getProfileFromDeeplink).toHaveBeenCalledWith(process.argv);
             expect(args).toEqual({
@@ -321,6 +343,27 @@ describe("getArgs", () => {
                 positional: ["/path/to/app"],
             });
         });
+
+        it.each(["com.seventwos.workspace.desktop.qa", "com.seventwos.workspace.desktop.preview"])(
+            "should not reuse legacy data for non-release app ID %s",
+            (appId) => {
+                vol.fromJSON({
+                    "/Users/name/Library/Application Support/Element/IndexedDB": "Production data.",
+                });
+
+                vi.spyOn(process, "argv", "get").mockReturnValue(["/path/to/app"]);
+                const mockProtocolHandler = {
+                    getProfileFromDeeplink: vi.fn(),
+                } as unknown as ProtocolHandler;
+                const args = getArgs(
+                    mockProtocolHandler,
+                    appId,
+                    "/Users/name/Library/Application Support/Seventwos Workspace QA",
+                );
+
+                expect(args.userDataPath).toBe("/Users/name/Library/Application Support/Seventwos Workspace QA");
+            },
+        );
 
         it("should handle old Element data dirs", () => {
             vol.fromJSON({

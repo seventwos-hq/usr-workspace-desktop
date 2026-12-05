@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { Mode } from "./store.js";
+import { allowsLegacyUserDataMigration } from "./build-config.js";
 import type ProtocolHandler from "./protocol.js";
 
 const defaultUserDataDir = app.getPath("userData");
@@ -151,7 +152,7 @@ function getUserDataPath(
  */
 export function getArgs(
     protocolHandler: ProtocolHandler,
-    allowLegacyUserDataMigration: boolean,
+    appId: string,
     initialUserDataDir = defaultUserDataDir,
 ): Args {
     const argv = minimist(process.argv, {
@@ -185,7 +186,7 @@ export function getArgs(
     }
 
     return {
-        userDataPath: getUserDataPath(argv, protocolHandler, allowLegacyUserDataMigration, initialUserDataDir),
+        userDataPath: getUserDataPath(argv, protocolHandler, allowsLegacyUserDataMigration(appId), initialUserDataDir),
         localConfigPath:
             argv["config"] ??
             process.env.SEVENTWOS_WORKSPACE_DESKTOP_CONFIG_JSON ??

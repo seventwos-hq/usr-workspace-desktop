@@ -54,7 +54,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const buildConfig = getBuildConfig();
 const protocolHandler = new ProtocolHandler(buildConfig.protocol);
-const args = getArgs(protocolHandler, buildConfig.appId === "com.seventwos.workspace.desktop");
+const args = getArgs(protocolHandler, buildConfig.appId);
 
 app.setPath("userData", args.userDataPath);
 

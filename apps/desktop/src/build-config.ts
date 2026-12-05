@@ -12,6 +12,7 @@ import { type JsonObject } from "shared-types";
 import { loadJsonFile } from "./utils.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const RELEASE_APP_ID = "com.seventwos.workspace.desktop";
 
 let buildConfig: BuildConfig;
 
@@ -30,7 +31,7 @@ export function getBuildConfig(): BuildConfig {
     if (!buildConfig) {
         const packageJson = loadJsonFile(path.join(__dirname, "..", "package.json")) as JsonObject;
         buildConfig = {
-            appId: (packageJson["electron_appId"] as string) || "com.seventwos.workspace.desktop",
+            appId: (packageJson["electron_appId"] as string) || RELEASE_APP_ID,
             protocol: (packageJson["electron_protocol"] as string) || "seventwos-workspace",
             windowsCertSubjectName: packageJson["electron_windows_cert_sn"] as string,
             themeServerUrl: packageJson["electron_theme_server_url"] as string | undefined,
@@ -38,4 +39,8 @@ export function getBuildConfig(): BuildConfig {
     }
 
     return buildConfig;
+}
+
+export function allowsLegacyUserDataMigration(appId: string): boolean {
+    return appId === RELEASE_APP_ID;
 }

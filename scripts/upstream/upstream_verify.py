@@ -263,6 +263,36 @@ def validate_patch_paths(name: str, data: bytes) -> None:
             raise VerifyError(f"{name} touches a path outside apps/web and packages: {rel}")
 
 
+def extract_archive(tar, destination):
+    extractor = tar
+    members = tar.getmembers()
+    roots = set()
+    for member in members:
+        path = PurePosixPath(member.name)
+        if not member.name or path.is_absolute() or not path.parts or path.parts[0] in (".", ".."):
+            raise VerifyError("upstream archive has an invalid root")
+        if ".." in path.parts:
+            raise VerifyError("upstream archive has an invalid member path")
+        roots.add(path.parts[0])
+    if len(roots) != 1:
+        raise VerifyError("upstream archive must contain exactly one root")
+    destination = Path(destination)
+    if "filter" in inspect.signature(extractor.extractall).parameters:
+        extractor.extractall(destination, filter="data")
+    else:
+        for member in members:
+            if member.issym() or member.islnk():
+                raise VerifyError("upstream archive must not contain links")
+            target = (destination / member.name).resolve()
+            if target != destination.resolve() and destination.resolve() not in target.parents:
+                raise VerifyError("upstream archive member escapes extraction root")
+        extractor.extractall(destination)
+    root = destination / roots.pop()
+    if not root.is_dir():
+        raise VerifyError("upstream archive root must be a directory")
+    return root
+
+
 def check_patches(head: str, fetch=download, pin: dict | None = None, archive: bytes | None = None) -> str:
     """Apply the head's patch series to a scratch copy of the verified pin archive."""
     try:
@@ -314,14 +344,7 @@ def check_patches(head: str, fetch=download, pin: dict | None = None, archive: b
     tarball_tree(archive, pin["sha256"])
     with tempfile.TemporaryDirectory() as tmp:
         with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
-            if "filter" in inspect.signature(tar.extractall).parameters:
-                tar.extractall(tmp, filter="data")
-            else:
-                tar.extractall(tmp)
-        roots = list(Path(tmp).iterdir())
-        if len(roots) != 1 or not roots[0].is_dir():
-            raise VerifyError("upstream archive must contain exactly one root")
-        tmp = str(roots[0])
+            tmp = str(extract_archive(tar, tmp))
         for name in entries:
             data = git("show", f"{head}:{PATCH_DIR}/{name}", binary=True)
             validate_patch_paths(name, data)

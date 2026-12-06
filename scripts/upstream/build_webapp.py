@@ -2,7 +2,7 @@
 """Build the pinned upstream web app in an isolated temporary tree."""
 from __future__ import annotations
 import hashlib, inspect, io, json, os, shutil, subprocess, sys, tarfile, tempfile, urllib.request
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 ROOT = Path(__file__).resolve().parents[2]
 PIN = ROOT / ".seventwos/upstream-pin.json"
 PATCHES = ROOT / ".seventwos/patches"
@@ -37,7 +37,7 @@ def extract_archive(tar, destination):
     members = tar.getmembers()
     roots = set()
     for member in members:
-        path = Path(member.name)
+        path = PurePosixPath(member.name)
         if not member.name or path.is_absolute() or not path.parts or path.parts[0] in (".", ".."):
             raise RuntimeError("upstream archive has an invalid root")
         if ".." in path.parts:

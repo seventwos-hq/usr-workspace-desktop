@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 Please see LICENSE files in the repository root for full details.
 */
 
-export type MemoryTier = "small" | "medium" | "large";
+export type MemoryTier = "Small" | "Medium" | "Large" | "Enterprise";
 export type DocumentKind = "note" | "pdf" | "image" | "spreadsheet";
 export interface MemoryDocument {
     id: string;
@@ -19,31 +19,37 @@ export interface MemoryDocument {
     updatedAt: string;
     version: number;
     supersededBy?: string;
+    outdated?: boolean;
     textNative: boolean;
+    sizeBytes: number;
+}
+export interface Citation {
+    id: string;
+    title: string;
+    excerpt: string;
 }
 export interface VaultAnswer {
     answer: string;
-    sourceIds: string[];
+    citations: Citation[];
 }
 export interface MemoryAdapter {
     listDocuments(): Promise<MemoryDocument[]>;
-    askDocuments(collection: string, question: string): Promise<VaultAnswer>;
+    uploadDocument(file: File, body?: string): Promise<MemoryDocument>;
+    askDocuments(question: string): Promise<VaultAnswer>;
+    markOutdated(id: string, outdated: boolean): Promise<MemoryDocument>;
+}
+export const SMALL_LIMIT_BYTES = 4 * 1024 * 1024 * 1024;
+export const MAX_UPLOAD_FILE_BYTES = 10 * 1024 * 1024;
+const TEXT_NATIVE_TYPES = new Set(["text/plain", "text/markdown", "text/csv", "application/pdf", "application/json"]);
+export function isTextNativeUpload(file: Pick<File, "name" | "type">): boolean {
+    return TEXT_NATIVE_TYPES.has(file.type) || /\.(txt|md|markdown|csv|json|pdf)$/i.test(file.name);
+}
+export function validateUpload(file: Pick<File, "name" | "type" | "size">, usedBytes: number): string | undefined {
+    if (!isTextNativeUpload(file)) return "Scanned documents need the Paid OCR add-on.";
+    if (file.size > MAX_UPLOAD_FILE_BYTES) return "Files must be 10 MB or smaller.";
+    if (usedBytes + file.size > SMALL_LIMIT_BYTES) return "This upload exceeds the 4 GB Small Files & Memory limit.";
 }
 const documents: MemoryDocument[] = [
-    {
-        id: "launch-v1",
-        title: "Launch brief v1",
-        collection: "Strategy",
-        tags: ["launch", "brief"],
-        kind: "pdf",
-        summary: "Initial positioning and launch checklist.",
-        body: "The first draft proposes a phased customer launch.",
-        owner: "Mara",
-        updatedAt: "2026-10-03",
-        version: 1,
-        supersededBy: "launch-v2",
-        textNative: true,
-    },
     {
         id: "launch-v2",
         title: "Launch brief v2",
@@ -56,6 +62,7 @@ const documents: MemoryDocument[] = [
         updatedAt: "2026-11-18",
         version: 2,
         textNative: true,
+        sizeBytes: 14336,
     },
     {
         id: "brand-notes",
@@ -69,53 +76,72 @@ const documents: MemoryDocument[] = [
         updatedAt: "2026-11-25",
         version: 1,
         textNative: true,
+        sizeBytes: 8192,
     },
     {
-        id: "receipt-scan",
-        title: "Receipt scan",
-        collection: "Operations",
-        tags: ["finance", "october"],
-        kind: "image",
-        summary: "A scanned supplier receipt awaiting text extraction.",
-        body: "",
-        owner: "Nina",
-        updatedAt: "2026-11-02",
-        version: 1,
-        textNative: false,
-    },
-    {
-        id: "forecast",
+        id: "capacity",
         title: "Q4 capacity forecast",
         collection: "Operations",
-        tags: ["forecast", "capacity"],
+        tags: ["forecast"],
         kind: "spreadsheet",
         summary: "Team capacity assumptions for Q4 planning.",
         body: "Delivery capacity is 82% through December.",
         owner: "Alex",
-        updatedAt: "2026-11-20",
+        updatedAt: "2026-10-20",
         version: 3,
+        outdated: true,
         textNative: true,
+        sizeBytes: 24576,
     },
 ];
 export class MockMemoryAdapter implements MemoryAdapter {
+    private readonly records = documents.map((item) => ({ ...item, tags: [...item.tags] }));
     public async listDocuments(): Promise<MemoryDocument[]> {
-        return documents.map((item) => ({ ...item, tags: [...item.tags] }));
+        return this.records.map((item) => ({ ...item, tags: [...item.tags] }));
     }
-    public async askDocuments(collection: string, question: string): Promise<VaultAnswer> {
-        const matches = documents.filter(
+    public async uploadDocument(file: File, body = ""): Promise<MemoryDocument> {
+        const error = validateUpload(
+            file,
+            this.records.reduce((sum, item) => sum + item.sizeBytes, 0),
+        );
+        if (error) throw new Error(error);
+        const text = body || (await file.text());
+        if (text.includes("\0")) throw new Error("Binary files cannot be uploaded as text-native documents.");
+        const item: MemoryDocument = {
+            id: crypto.randomUUID(),
+            title: file.name.replace(/\.[^.]+$/, ""),
+            collection: "Uploads",
+            tags: [],
+            kind: file.type.includes("pdf") ? "pdf" : "note",
+            summary: "Uploaded text-native document.",
+            body: text,
+            owner: "You",
+            updatedAt: new Date().toISOString().slice(0, 10),
+            version: 1,
+            textNative: true,
+            sizeBytes: file.size,
+        };
+        this.records.unshift(item);
+        return { ...item, tags: [] };
+    }
+    public async askDocuments(question: string): Promise<VaultAnswer> {
+        const keyword = question.match(/launch|capacity|voice|brand/i)?.[0].toLowerCase() ?? "__none__";
+        const matches = this.records.filter(
             (item) =>
-                (collection === "All" ||
-                    collection.toLowerCase() === "launch" ||
-                    item.collection.toLowerCase() === collection.toLowerCase()) &&
-                `${item.title} ${item.body} ${item.tags.join(" ")}`.toLowerCase().includes("launch") &&
-                !item.supersededBy,
+                !item.outdated &&
+                !item.supersededBy &&
+                `${item.title} ${item.body} ${item.tags.join(" ")}`.toLowerCase().includes(keyword),
         );
         return {
-            answer: matches[0]
-                ? `${matches[0].body} This answer is grounded in the current launch brief.`
-                : `No grounded documents matched “${question}”.`,
-            sourceIds: matches.slice(0, 1).map((item) => item.id),
+            answer: matches[0]?.body ?? "I couldn’t find a grounded answer in the current files.",
+            citations: matches.slice(0, 1).map((item) => ({ id: item.id, title: item.title, excerpt: item.body })),
         };
+    }
+    public async markOutdated(id: string, outdated: boolean): Promise<MemoryDocument> {
+        const item = this.records.find((record) => record.id === id);
+        if (!item) throw new Error("Document not found.");
+        item.outdated = outdated;
+        return { ...item, tags: [...item.tags] };
     }
 }
 export class MemoryStore {
@@ -124,12 +150,18 @@ export class MemoryStore {
     public async load(): Promise<void> {
         this.documents = await this.adapter.listDocuments();
     }
-    public ask(collection: string, question: string): Promise<VaultAnswer> {
-        return this.adapter.askDocuments(collection, question);
+    public get usedBytes(): number {
+        return this.documents.reduce((sum, item) => sum + item.sizeBytes, 0);
     }
-    public ocrGate(id: string): { available: true } | { available: false; addon: "Paid OCR" } {
-        return this.documents.find((item) => item.id === id)?.textNative
-            ? { available: true }
-            : { available: false, addon: "Paid OCR" };
+    public async upload(file: File, body?: string): Promise<void> {
+        await this.adapter.uploadDocument(file, body);
+        await this.load();
+    }
+    public ask(question: string): Promise<VaultAnswer> {
+        return this.adapter.askDocuments(question);
+    }
+    public async markOutdated(id: string, outdated: boolean): Promise<void> {
+        await this.adapter.markOutdated(id, outdated);
+        await this.load();
     }
 }

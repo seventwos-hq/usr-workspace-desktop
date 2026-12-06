@@ -5,256 +5,199 @@ SPDX-License-Identifier: AGPL-3.0-only
 Please see LICENSE files in the repository root for full details.
 */
 
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useMemo, useRef, useState, useEffect, type ChangeEvent, type ReactNode } from "react";
 import {
     MemoryStore,
     MockMemoryAdapter,
+    SMALL_LIMIT_BYTES,
+    validateUpload,
     type MemoryAdapter,
-    type MemoryDocument,
-    type MemoryTier,
     type VaultAnswer,
 } from "../files/MemoryAdapter";
+import type { CanvasTier } from "../registry/CanvasTabRegistry";
+
 interface Props {
-    tier?: MemoryTier;
+    tier?: CanvasTier;
     adapter?: MemoryAdapter;
 }
-const DEFAULT_ADAPTER = new MockMemoryAdapter();
-export function FilesMemoryView({ tier = "small", adapter = DEFAULT_ADAPTER }: Props): ReactNode {
-    const [store] = useState(() => new MemoryStore(adapter));
-    const [documents, setDocuments] = useState<MemoryDocument[]>([]);
-    const [selectedId, setSelectedId] = useState<string>();
-    const [collection, setCollection] = useState("All");
-    const [tag, setTag] = useState("All tags");
-    const [qaOpen, setQaOpen] = useState(false);
+const formatUsage = (bytes: number): string =>
+    `${(bytes / 1024 / 1024).toFixed(1)} MB of ${(SMALL_LIMIT_BYTES / 1024 / 1024 / 1024).toFixed(0)} GB`;
+const defaultAdapter = new MockMemoryAdapter();
+
+export function FilesMemoryView({ tier = "small", adapter = defaultAdapter }: Props): ReactNode {
+    const store = useMemo(() => new MemoryStore(adapter), [adapter]);
+    const inputRef = useRef<HTMLInputElement>(null);
+    const [documents, setDocuments] = useState(store.documents);
+    const [usedBytes, setUsedBytes] = useState(store.usedBytes);
     const [question, setQuestion] = useState("");
     const [answer, setAnswer] = useState<VaultAnswer>();
+    const [notice, setNotice] = useState<string>();
+    const [busy, setBusy] = useState(false);
     useEffect(() => {
-        void store.load().then(() => {
-            setDocuments(store.documents);
-            setSelectedId(store.documents[0]?.id);
-        });
+        let cancelled = false;
+        void store
+            .load()
+            .then(() => {
+                if (!cancelled) {
+                    setDocuments([...store.documents]);
+                    setUsedBytes(store.usedBytes);
+                }
+            })
+            .catch((error: unknown) => {
+                if (!cancelled) setNotice(error instanceof Error ? error.message : "Files & Memory failed to load.");
+            });
+        return () => {
+            cancelled = true;
+        };
     }, [store]);
-    const selected = documents.find((item) => item.id === selectedId);
-    const collections = ["All", ...new Set(documents.map((item) => item.collection))];
-    const tags = ["All tags", ...new Set(documents.flatMap((item) => item.tags))];
-    const visible = useMemo(
-        () =>
-            documents.filter(
-                (item) =>
-                    (collection === "All" || item.collection === collection) &&
-                    (tag === "All tags" || item.tags.includes(tag)),
-            ),
-        [collection, documents, tag],
-    );
-    const ask = async (event: FormEvent): Promise<void> => {
-        event.preventDefault();
-        if (question.trim()) setAnswer(await store.ask(collection, question));
+    const upload = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
+        if (busy) return;
+        const file = event.target.files?.[0];
+        if (!file) return;
+        const error = validateUpload(file, store.usedBytes);
+        if (error) {
+            setNotice(error);
+            event.target.value = "";
+            return;
+        }
+        setBusy(true);
+        try {
+            await store.upload(file);
+            setDocuments([...store.documents]);
+            setUsedBytes(store.usedBytes);
+            setNotice(`${file.name} added to Files & Memory.`);
+        } catch (error) {
+            setNotice(error instanceof Error ? error.message : "Upload failed.");
+        } finally {
+            setBusy(false);
+            event.target.value = "";
+        }
     };
-    if (tier === "small")
-        return (
-            <section className="memory-small" aria-label="Files and Memory">
-                <header>
-                    <p>WORKSPACE</p>
-                    <h1>Files &amp; Memory</h1>
-                    <span>Text-native knowledge, ready to recall.</span>
-                </header>
-                <div className="memory-small__toolbar">
-                    <label>
-                        <span>Search memory</span>
-                        <input placeholder="Search files and notes" />
-                    </label>
-                    <button type="button">Add file</button>
-                </div>
-                <div className="memory-small__content">
-                    <nav aria-label="Recent files">
-                        {visible.map((item) => (
-                            <button
-                                type="button"
-                                key={item.id}
-                                aria-pressed={selectedId === item.id}
-                                onClick={() => setSelectedId(item.id)}
-                            >
-                                <span className="memory-file__icon" aria-hidden="true">
-                                    {item.kind === "image" ? "▧" : item.kind === "spreadsheet" ? "▦" : "▤"}
-                                </span>
-                                <span>
-                                    <strong>{item.title}</strong>
-                                    <small>
-                                        {item.collection} · {item.updatedAt}
-                                    </small>
-                                </span>
-                                <i>{item.textNative ? "Text ready" : "OCR needed"}</i>
-                            </button>
-                        ))}
-                    </nav>
-                    {selected && (
-                        <article className="memory-document">
-                            <span className="memory-document__type">
-                                {selected.kind.toUpperCase()} · VERSION {selected.version}
-                            </span>
-                            <h2>{selected.title}</h2>
-                            <p>{selected.summary}</p>
-                            {selected.textNative ? (
-                                <div className="memory-document__preview">{selected.body}</div>
-                            ) : (
-                                <div className="ocr-gate">
-                                    <b>Paid OCR</b>
-                                    <h3>Make scanned files searchable</h3>
-                                    <p>Unlock text extraction and answers for image-native documents.</p>
-                                    <button type="button">Unlock Paid OCR</button>
-                                </div>
-                            )}
-                        </article>
-                    )}
-                </div>
-            </section>
-        );
+    const ask = async (): Promise<void> => {
+        if (busy || !question.trim()) return;
+        setBusy(true);
+        try {
+            setAnswer(await store.ask(question));
+        } catch (error) {
+            setNotice(error instanceof Error ? error.message : "Ask failed.");
+        } finally {
+            setBusy(false);
+        }
+    };
+    const mark = async (id: string, outdated: boolean): Promise<void> => {
+        if (busy) return;
+        setBusy(true);
+        try {
+            await store.markOutdated(id, outdated);
+            setDocuments([...store.documents]);
+            setUsedBytes(store.usedBytes);
+            setNotice(outdated ? "Marked as outdated. It will not ground future answers." : "Restored to current memory.");
+        } catch (error) {
+            setNotice(error instanceof Error ? error.message : "Document update failed.");
+        } finally {
+            setBusy(false);
+        }
+    };
     return (
-        <section className="vault" aria-label="Vault">
-            <aside className="vault__collections">
-                <span className="vault__eyebrow">COLLECTIONS</span>
-                <h2>Vault</h2>
-                {collections.map((item) => (
+        <section className="seventwos-memory" aria-labelledby="memory-title">
+            <header className="seventwos-memory__header">
+                <div>
+                    <span className="seventwos-memory__eyebrow">SMALL · FILES & MEMORY</span>
+                    <h2 id="memory-title">Files & Memory</h2>
+                    <p>Private working memory for text-native files.</p>
+                </div>
+                <button
+                    type="button"
+                    className="btn btn--primary"
+                    onClick={() => inputRef.current?.click()}
+                    disabled={busy}
+                >
+                    <span className="btn__label">Upload file</span>
+                </button>
+                <input
+                    ref={inputRef}
+                    className="seventwos-memory__input"
+                    type="file"
+                    aria-label="Upload text-native file"
+                    accept=".txt,.md,.markdown,.csv,.json,.pdf"
+                    onChange={upload}
+                />
+            </header>
+            <div className="seventwos-memory__usage" aria-label={formatUsage(usedBytes)}>
+                <div style={{ width: `${Math.min((usedBytes / SMALL_LIMIT_BYTES) * 100, 100)}%` }} />
+            </div>
+            <p className="seventwos-memory__usage-label">
+                {formatUsage(usedBytes)} used · Scanned PDFs require the Paid OCR add-on.
+            </p>
+            {notice && (
+                <p className="seventwos-memory__notice" role="status">
+                    {notice}
+                </p>
+            )}
+            <div className="seventwos-memory__grid">
+                <div>
+                    <h3>Current files</h3>
+                    <ul className="seventwos-memory__documents">
+                        {documents.map((item) => (
+                            <li key={item.id} className={item.outdated ? "is-outdated" : ""}>
+                                <div>
+                                    <span className="seventwos-memory__kind">{item.kind}</span>
+                                    <strong>{item.title}</strong>
+                                    <p>{item.summary}</p>
+                                    <small>
+                                        {item.owner} · Updated {item.updatedAt}
+                                    </small>
+                                    {item.outdated && <span className="seventwos-memory__badge">Outdated</span>}
+                                </div>
+                                <button
+                                    type="button"
+                                    className="btn btn--ghost"
+                                    onClick={() => void mark(item.id, !item.outdated)}
+                                    disabled={busy}
+                                >
+                                    <span className="btn__label">{item.outdated ? "Restore" : "Mark outdated"}</span>
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+                <aside className="seventwos-memory__qa" aria-label="Ask your files">
+                    <span className="seventwos-memory__eyebrow">GROUNDED ANSWERS</span>
+                    <h3>Ask your files</h3>
+                    <p>Answers cite only current, text-native sources.</p>
+                    <label htmlFor="memory-question">Your question</label>
+                    <textarea
+                        id="memory-question"
+                        value={question}
+                        onChange={(e) => setQuestion(e.target.value)}
+                        placeholder="What is the current launch plan?"
+                    />
                     <button
                         type="button"
-                        key={item}
-                        aria-pressed={collection === item}
-                        onClick={() => setCollection(item)}
+                        className="btn btn--primary"
+                        disabled={busy || !question.trim()}
+                        onClick={() => void ask()}
                     >
-                        <span>{item}</span>
-                        <small>
-                            {item === "All"
-                                ? documents.length
-                                : documents.filter((doc) => doc.collection === item).length}
-                        </small>
+                        <span className="btn__label">Ask files</span>
                     </button>
-                ))}
-                <button className="vault__new" type="button">
-                    + New collection
-                </button>
-            </aside>
-            <div className="vault__main">
-                <header>
-                    <div>
-                        <span className="vault__eyebrow">MEDIUM · DOCUMENT MEMORY</span>
-                        <h1>{collection === "All" ? "All documents" : collection}</h1>
-                    </div>
-                    <button type="button" className="vault__ask" onClick={() => setQaOpen(true)}>
-                        ✦ Ask Vault
-                    </button>
-                </header>
-                <div className="vault__filters">
-                    <label>
-                        <span>Search</span>
-                        <input placeholder="Search this vault" />
-                    </label>
-                    <label>
-                        <span>Tag</span>
-                        <select value={tag} onChange={(event) => setTag(event.target.value)}>
-                            {tags.map((item) => (
-                                <option key={item}>{item}</option>
-                            ))}
-                        </select>
-                    </label>
-                    <span>{visible.length} documents</span>
-                </div>
-                <div className="vault__documents">
-                    {visible.map((item) => (
-                        <button
-                            type="button"
-                            className="vault__document"
-                            key={item.id}
-                            onClick={() => setSelectedId(item.id)}
-                        >
-                            <div className="vault__document-icon" aria-hidden="true">
-                                {item.kind === "spreadsheet" ? "▦" : "▤"}
-                            </div>
-                            <div>
-                                <strong>{item.title}</strong>
-                                <p>{item.summary}</p>
-                                <div className="vault__tags">
-                                    {item.tags.map((value) => (
-                                        <span key={value}>{value}</span>
-                                    ))}
-                                </div>
-                            </div>
-                            <div>
-                                <span className={item.supersededBy ? "badge badge--superseded" : "badge"}>
-                                    {item.supersededBy ? "Superseded" : `v${item.version}`}
-                                </span>
-                                <small>
-                                    {item.owner} · {item.updatedAt}
-                                </small>
-                            </div>
-                        </button>
-                    ))}
-                </div>
-                {selected && (
-                    <aside className="vault__preview">
-                        <div>
-                            <span className="vault__eyebrow">DOCUMENT PREVIEW</span>
-                            <button
-                                type="button"
-                                aria-label="Close document preview"
-                                onClick={() => setSelectedId(undefined)}
-                            >
-                                ×
-                            </button>
-                        </div>
-                        <h2>{selected.title}</h2>
-                        {selected.supersededBy && <span className="badge badge--superseded">Superseded</span>}
-                        <p>{selected.body || "This image-native file requires Paid OCR before it can be searched."}</p>
-                        <dl>
-                            <div>
-                                <dt>Version</dt>
-                                <dd>{selected.version}</dd>
-                            </div>
-                            <div>
-                                <dt>Collection</dt>
-                                <dd>{selected.collection}</dd>
-                            </div>
-                            <div>
-                                <dt>Owner</dt>
-                                <dd>{selected.owner}</dd>
-                            </div>
-                        </dl>
-                    </aside>
-                )}
-            </div>
-            {qaOpen && (
-                <aside className="vault-qa" aria-label="Ask Vault">
-                    <header>
-                        <div>
-                            <span className="vault__eyebrow">GROUNDED ANSWERS</span>
-                            <h2>Ask Vault</h2>
-                        </div>
-                        <button type="button" aria-label="Close Q and A" onClick={() => setQaOpen(false)}>
-                            ×
-                        </button>
-                    </header>
-                    <p>
-                        Ask across {collection === "All" ? "your workspace" : collection}. Answers cite the documents
-                        used.
-                    </p>
-                    <form onSubmit={ask}>
-                        <label htmlFor="vault-question">Ask a question</label>
-                        <textarea
-                            id="vault-question"
-                            value={question}
-                            onChange={(event) => setQuestion(event.target.value)}
-                            placeholder="What changed in the launch plan?"
-                        />
-                        <button type="submit">Ask</button>
-                    </form>
                     {answer && (
-                        <div className="vault-qa__answer">
-                            <b>Vault answer</b>
+                        <article className="seventwos-memory__answer">
                             <p>{answer.answer}</p>
-                            <small>Sources: {answer.sourceIds.join(", ")}</small>
-                        </div>
+                            {answer.citations.map((citation) => (
+                                <blockquote key={citation.id}>
+                                    <strong>{citation.title}</strong>
+                                    <span>{citation.excerpt}</span>
+                                </blockquote>
+                            ))}
+                            {answer.citations.length === 0 && <small>No current sources were cited.</small>}
+                        </article>
                     )}
-                    <small className="vault-qa__privacy">Only documents in your workspace are used.</small>
                 </aside>
+            </div>
+            {tier !== "small" && (
+                <p className="seventwos-memory__notice">
+                    Small is shown in Slice 2; other plan experiences are delivered separately.
+                </p>
             )}
         </section>
     );

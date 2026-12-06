@@ -47,10 +47,10 @@ jobs:
             - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
               with:
                   node-version-file: apps/desktop/.node-version
-                  cache: pnpm
+                  package-manager-cache: false
 
-            - name: Install desktop dependencies
-              run: pnpm install --frozen-lockfile --filter seventwos-workspace-desktop
+            - name: Install desktop and canvas dependencies
+              run: pnpm install --frozen-lockfile --filter seventwos-workspace-desktop --filter @seventwos/seventwos-canvas
 
             - name: Type-check desktop source
               run: |
@@ -92,3 +92,7 @@ jobs:
 
             - name: Run desktop unit tests
               run: pnpm --filter seventwos-workspace-desktop test:unit --run
+
+            - name: Run canvas unit tests
+              working-directory: modules/seventwos-canvas
+              run: pnpm test

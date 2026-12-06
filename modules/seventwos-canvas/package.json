@@ -15,6 +15,7 @@
     "scripts": {
         "build": "nx build",
         "lint:types": "nx lint:types",
+        "test": "vitest run",
         "test:unit": "vitest run"
     },
     "devDependencies": {

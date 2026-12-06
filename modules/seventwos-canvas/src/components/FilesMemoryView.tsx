@@ -20,8 +20,9 @@ interface Props {
     tier?: CanvasTier;
     adapter?: MemoryAdapter;
 }
-const formatUsage = (bytes: number): string =>
-    `${(bytes / 1024 / 1024).toFixed(1)} MB of ${(SMALL_LIMIT_BYTES / 1024 / 1024 / 1024).toFixed(0)} GB`;
+const LARGE_LIMIT_BYTES = 1024 ** 4;
+const formatUsage = (bytes: number, limitBytes: number): string =>
+    `${(bytes / 1024 / 1024).toFixed(1)} MB of ${limitBytes === SMALL_LIMIT_BYTES ? "4 GB" : "1 TB"}`;
 const defaultAdapter = new MockMemoryAdapter();
 
 export function FilesMemoryView({ tier = "small", adapter = defaultAdapter }: Props): ReactNode {
@@ -30,9 +31,12 @@ export function FilesMemoryView({ tier = "small", adapter = defaultAdapter }: Pr
     const [documents, setDocuments] = useState(store.documents);
     const [usedBytes, setUsedBytes] = useState(store.usedBytes);
     const [question, setQuestion] = useState("");
+    const [search, setSearch] = useState("");
+    const [tag, setTag] = useState<string | null>(null);
     const [answer, setAnswer] = useState<VaultAnswer>();
     const [notice, setNotice] = useState<string>();
     const [busy, setBusy] = useState(false);
+    const limitBytes = tier === "small" ? SMALL_LIMIT_BYTES : LARGE_LIMIT_BYTES;
     useEffect(() => {
         let cancelled = false;
         void store
@@ -98,13 +102,18 @@ export function FilesMemoryView({ tier = "small", adapter = defaultAdapter }: Pr
             setBusy(false);
         }
     };
+    const visibleDocuments = documents.filter((item) => {
+        const haystack = `${item.title} ${item.summary} ${item.collection} ${item.tags.join(" ")}`.toLowerCase();
+        return haystack.includes(search.trim().toLowerCase()) && (!tag || item.tags.includes(tag));
+    });
+    const tags = Array.from(new Set(documents.flatMap((item) => item.tags))).sort();
     return (
         <section className="seventwos-memory" aria-labelledby="memory-title">
             <header className="seventwos-memory__header">
                 <div>
-                    <span className="seventwos-memory__eyebrow">SMALL · FILES & MEMORY</span>
-                    <h2 id="memory-title">Files & Memory</h2>
-                    <p>Private working memory for text-native files.</p>
+                    <span className="seventwos-memory__eyebrow">{tier.toUpperCase()} · FILES & MEMORY</span>
+                    <h2 id="memory-title">Vault</h2>
+                    <p>Everything your workspace needs to remember.</p>
                 </div>
                 <button
                     type="button"
@@ -112,7 +121,7 @@ export function FilesMemoryView({ tier = "small", adapter = defaultAdapter }: Pr
                     onClick={() => inputRef.current?.click()}
                     disabled={busy}
                 >
-                    <span className="btn__label">Upload file</span>
+                    <span className="btn__label">Add document</span>
                 </button>
                 <input
                     ref={inputRef}
@@ -123,11 +132,22 @@ export function FilesMemoryView({ tier = "small", adapter = defaultAdapter }: Pr
                     onChange={upload}
                 />
             </header>
-            <div className="seventwos-memory__usage" aria-label={formatUsage(usedBytes)}>
-                <div style={{ width: `${Math.min((usedBytes / SMALL_LIMIT_BYTES) * 100, 100)}%` }} />
+            <div className="seventwos-memory__toolbar">
+                <label className="seventwos-memory__search">
+                    <span aria-hidden="true">⌕</span>
+                    <input type="search" aria-label="Search Vault" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search documents and tags" />
+                </label>
+                <span>{documents.length} documents</span>
+            </div>
+            <div className="seventwos-memory__tags" aria-label="Filter by tag">
+                <button type="button" className={!tag ? "is-active" : ""} onClick={() => setTag(null)}>All documents</button>
+                {tags.map((value) => <button type="button" key={value} className={tag === value ? "is-active" : ""} aria-label={`Filter by ${value}`} onClick={() => setTag(tag === value ? null : value)}>#{value}</button>)}
+            </div>
+            <div className="seventwos-memory__usage" aria-label={formatUsage(usedBytes, limitBytes)}>
+                <div style={{ width: `${Math.min((usedBytes / limitBytes) * 100, 100)}%` }} />
             </div>
             <p className="seventwos-memory__usage-label">
-                {formatUsage(usedBytes)} used · Scanned PDFs require the Paid OCR add-on.
+                {formatUsage(usedBytes, limitBytes)} used · Text-native files are searchable
             </p>
             {notice && (
                 <p className="seventwos-memory__notice" role="status">
@@ -136,13 +156,14 @@ export function FilesMemoryView({ tier = "small", adapter = defaultAdapter }: Pr
             )}
             <div className="seventwos-memory__grid">
                 <div>
-                    <h3>Current files</h3>
+                    <div className="seventwos-memory__section-heading"><h3>Documents</h3><span>{visibleDocuments.length} shown</span></div>
                     <ul className="seventwos-memory__documents">
-                        {documents.map((item) => (
+                        {visibleDocuments.map((item) => (
                             <li key={item.id} className={item.outdated ? "is-outdated" : ""}>
                                 <div>
                                     <span className="seventwos-memory__kind">{item.kind}</span>
                                     <strong>{item.title}</strong>
+                                    <div className="seventwos-memory__document-tags">{item.tags.map((value) => <span key={value}>#{value}</span>)}</div>
                                     <p>{item.summary}</p>
                                     <small>
                                         {item.owner} · Updated {item.updatedAt}
@@ -160,11 +181,12 @@ export function FilesMemoryView({ tier = "small", adapter = defaultAdapter }: Pr
                             </li>
                         ))}
                     </ul>
+                    {visibleDocuments.length === 0 && <p className="seventwos-memory__empty">No documents match this view.</p>}
                 </div>
                 <aside className="seventwos-memory__qa" aria-label="Ask your files">
                     <span className="seventwos-memory__eyebrow">GROUNDED ANSWERS</span>
-                    <h3>Ask your files</h3>
-                    <p>Answers cite only current, text-native sources.</p>
+                    <h3>Ask Vault</h3>
+                    <p>Answers use only your current documents and cite every source.</p>
                     <label htmlFor="memory-question">Your question</label>
                     <textarea
                         id="memory-question"
@@ -194,11 +216,6 @@ export function FilesMemoryView({ tier = "small", adapter = defaultAdapter }: Pr
                     )}
                 </aside>
             </div>
-            {tier !== "small" && (
-                <p className="seventwos-memory__notice">
-                    Small is shown in Slice 2; other plan experiences are delivered separately.
-                </p>
-            )}
         </section>
     );
 }

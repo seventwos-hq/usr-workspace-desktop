@@ -17,7 +17,7 @@ test.describe("Files and Vault screenshots", () => {
                 await page.setViewportSize(viewport);
                 await page.goto(`${fixture}?tier=${tier}`);
                 await expect(
-                    page.getByRole("heading", { name: tier === "small" ? "Files & Memory" : "All documents" }),
+                    page.getByRole("heading", { name: "Vault" }),
                 ).toBeVisible();
                 await page.screenshot({
                     path: `e2e/_results/memory-docs-${tier}-${viewport.name}.png`,

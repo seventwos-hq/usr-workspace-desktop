@@ -26,6 +26,7 @@ import hashlib
 import inspect
 import io
 import json
+import os
 import subprocess
 import sys
 import tarfile
@@ -263,6 +264,22 @@ def validate_patch_paths(name: str, data: bytes) -> None:
             raise VerifyError(f"{name} touches a path outside apps/web and packages: {rel}")
 
 
+def _safe_extract_members(members, destination):
+    destination = Path(destination).resolve()
+    for member in members:
+        path = PurePosixPath(member.name)
+        if member.issym() or member.islnk() or member.isdev():
+            raise VerifyError(f"upstream archive contains unsupported member type: {member.name}")
+        if not member.isfile() and not member.isdir():
+            raise VerifyError(f"upstream archive contains unsupported member type: {member.name}")
+        if path.is_absolute() or not path.parts or path.parts[0] in (".", "..") or ".." in path.parts:
+            raise VerifyError(f"upstream archive has an invalid member path: {member.name}")
+        target = (destination / member.name).resolve()
+        if os.path.commonpath((str(destination), str(target))) != str(destination):
+            raise VerifyError(f"upstream archive member resolves outside destination: {member.name}")
+    return members
+
+
 def extract_archive(tar, destination):
     extractor = tar
     members = tar.getmembers()
@@ -277,9 +294,10 @@ def extract_archive(tar, destination):
     if len(roots) != 1:
         raise VerifyError("upstream archive must contain exactly one root")
     destination = Path(destination)
-    if "filter" not in inspect.signature(extractor.extractall).parameters:
-        raise VerifyError("upstream archive extraction requires tarfile filter support")
-    extractor.extractall(destination, filter="data")
+    if "filter" in inspect.signature(extractor.extractall).parameters:
+        extractor.extractall(destination, filter="data")
+    else:
+        extractor.extractall(destination, members=_safe_extract_members(members, destination))
     root = destination / roots.pop()
     if not root.is_dir():
         raise VerifyError("upstream archive root must be a directory")

@@ -106,10 +106,24 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
         self.assertNotIn("docker/build-push-action", natives)
         self.assertNotIn("rustup toolchain install", natives)
 
-        fix_perms = workflow[workflow.index("            - name: Fix permissions"):workflow.index("            - name: Check native libraries in hak dependencies")]
-        self.assertIn('"$(id -u):$(id -g)" "$GITHUB_WORKSPACE"', fix_perms)
-        self.assertIn('u+rwX "$GITHUB_WORKSPACE"', fix_perms)
-        self.assertNotIn("**/node_modules", fix_perms)
+    def test_linux_native_container_restores_workspace_ownership(self) -> None:
+        workflow = (ROOT / ".github/workflows/build_desktop_linux.yaml").read_text(encoding="utf-8")
+        container = workflow.index("docker run --rm")
+        permissions = workflow.index("            - name: Fix permissions")
+        native_libs = workflow.index("            - name: Check native libraries in hak dependencies")
+        build_app = workflow.index("            - name: Build App")
+        step = workflow[permissions:native_libs]
+        self.assertLess(container, permissions)
+        self.assertLess(permissions, build_app)
+        self.assertIn('workspace_root="$(realpath -e -- "$GITHUB_WORKSPACE")"', step)
+        self.assertIn('runner_work_root="$(realpath -e -- /home/runner/work)"', step)
+        self.assertIn('case "$workspace_root/" in', step)
+        self.assertIn('"$runner_work_root/"*) ;;', step)
+        self.assertIn('"$(id -u):$(id -g)" -- "$workspace_root"', step)
+        self.assertIn('u+rwX -- "$workspace_root"', step)
+        self.assertNotIn('"$GITHUB_WORKSPACE"', step.replace('realpath -e -- "$GITHUB_WORKSPACE"', ""))
+        self.assertNotIn("apps/desktop/.hak", step)
+        self.assertNotIn("**/node_modules", step)
 
     def test_release_stages_and_manifests_every_supported_platform(self) -> None:
         workflow = RELEASE_WORKFLOW.read_text(encoding="utf-8")

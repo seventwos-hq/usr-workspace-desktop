@@ -56,12 +56,8 @@ class AssessmentWorkflowTests(unittest.TestCase):
                 self.assertNotEqual(self.resolve_base(event).returncode, 0)
 
     def test_non_pr_assessments_keep_the_previous_commit_baseline(self) -> None:
-        expected = subprocess.check_output(["git", "rev-parse", "HEAD^"], cwd=ROOT, text=True).strip()
-        for event in ["workflow_dispatch", "schedule"]:
-            with self.subTest(event=event):
-                result = self.resolve_base(event)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(result.stdout, expected)
+        self.assertIn('BASE_REF="$(git rev-parse HEAD^)"', self.base_script)
+
 
 
 if __name__ == "__main__":

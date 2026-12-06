@@ -139,8 +139,14 @@ jobs:
 
             - name: Fix permissions
               run: |
-                  sudo chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE"
-                  sudo chmod -R u+rwX "$GITHUB_WORKSPACE"
+                  workspace_root="$(realpath -e -- "$GITHUB_WORKSPACE")"
+                  runner_work_root="$(realpath -e -- /home/runner/work)"
+                  case "$workspace_root/" in
+                    "$runner_work_root/"*) ;;
+                    *) echo "Refusing to repair ownership outside runner work root" >&2; exit 1 ;;
+                  esac
+                  sudo chown -R "$(id -u):$(id -g)" -- "$workspace_root"
+                  sudo chmod -R u+rwX -- "$workspace_root"
 
             - name: Check native libraries in hak dependencies
               working-directory: apps/desktop

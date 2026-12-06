@@ -6,6 +6,7 @@ Please see LICENSE files in the repository root for full details.
 */
 
 import * as asar from "@electron/asar";
+import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -14,6 +15,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { prepareWebBundle } from "./prepare-web-bundle.ts";
 
 const TEST_HOMESERVER = "https://qa.example.invalid";
+const WELCOME_LOGO_SHA256 = "19f9ca9429fd1d65125935f00002a1a0927077c57421618db7aae5815c7e79e7";
 const temporaryPaths: string[] = [];
 
 afterEach(async () => {
@@ -73,4 +75,14 @@ describe("prepareWebBundle", () => {
             expect(JSON.stringify(config)).not.toContain(TEST_HOMESERVER);
         },
     );
+
+    it.each(["release", "preview"])("packages the Seventwos welcome logo in the %s ASAR", async (variant) => {
+        const config = await packageConfig(variant);
+        const branding = config["branding"] as { auth_header_logo_url?: string };
+        const prefix = "data:image/png;base64,";
+
+        expect(branding.auth_header_logo_url).toMatch(new RegExp(`^${prefix}`));
+        const logo = Buffer.from(branding.auth_header_logo_url!.slice(prefix.length), "base64");
+        expect(createHash("sha256").update(logo).digest("hex")).toBe(WELCOME_LOGO_SHA256);
+    });
 });

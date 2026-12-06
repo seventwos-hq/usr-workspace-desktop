@@ -33,6 +33,22 @@ def patch_series_digest():
 def run(args, cwd, env=None):
     subprocess.run(args, cwd=cwd, env=env, check=True)
 
+def _safe_extract_members(members, destination):
+    destination = os.path.realpath(destination)
+    for member in members:
+        path = PurePosixPath(member.name)
+        if member.issym() or member.islnk() or member.isdev():
+            raise RuntimeError(f"upstream archive contains unsupported member type: {member.name}")
+        if not member.isfile() and not member.isdir():
+            raise RuntimeError(f"upstream archive contains unsupported member type: {member.name}")
+        if path.is_absolute() or not path.parts or path.parts[0] in (".", "..") or ".." in path.parts:
+            raise RuntimeError(f"upstream archive has an invalid member path: {member.name}")
+        target = os.path.realpath(os.path.join(destination, *path.parts))
+        if os.path.commonpath((destination, target)) != destination:
+            raise RuntimeError(f"upstream archive member resolves outside destination: {member.name}")
+    return members
+
+
 def extract_archive(tar, destination):
     members = tar.getmembers()
     roots = set()
@@ -46,9 +62,10 @@ def extract_archive(tar, destination):
     if len(roots) != 1:
         raise RuntimeError("upstream archive must contain exactly one root")
     root = roots.pop()
-    if "filter" not in inspect.signature(tar.extractall).parameters:
-        raise RuntimeError("upstream archive extraction requires tarfile filter support")
-    tar.extractall(destination, filter="data")
+    if "filter" in inspect.signature(tar.extractall).parameters:
+        tar.extractall(destination, filter="data")
+    else:
+        tar.extractall(destination, members=_safe_extract_members(members, destination))
     tree = destination / root
     if not tree.is_dir():
         raise RuntimeError("upstream archive root must be a directory")

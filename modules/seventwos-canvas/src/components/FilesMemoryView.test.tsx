@@ -12,11 +12,11 @@ import { FilesMemoryView } from "./FilesMemoryView";
 import { MockMemoryAdapter, type MemoryDocument } from "../files/MemoryAdapter";
 
 describe("FilesMemoryView", () => {
-    it("shows the Small upload and 4 GB limits", async () => {
+    it("shows the plan-appropriate upload and storage limits", async () => {
         render(<FilesMemoryView tier="small" adapter={new MockMemoryAdapter()} />);
-        expect(await screen.findByRole("heading", { name: "Files & Memory" })).toBeInTheDocument();
+        expect(await screen.findByRole("heading", { name: "Vault" })).toBeInTheDocument();
         expect(screen.getByText(/of 4 GB/)).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Upload file" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Add document" })).toBeInTheDocument();
     });
     it("answers with visible source citations", async () => {
         render(<FilesMemoryView tier="small" adapter={new MockMemoryAdapter()} />);
@@ -93,6 +93,53 @@ describe("FilesMemoryView", () => {
         expect(await screen.findByRole("status")).toHaveTextContent("Document update unavailable (503).");
         expect(screen.getAllByRole("button", { name: "Mark outdated" })[0]).toBeEnabled();
     });
+    it("searches the vault by document title and tags", async () => {
+        render(<FilesMemoryView tier="medium" adapter={new MockMemoryAdapter()} />);
+        await screen.findByText("Launch brief v2");
+
+        fireEvent.change(screen.getByRole("searchbox", { name: "Search Vault" }), {
+            target: { value: "approved" },
+        });
+
+        expect(screen.getByText("Brand voice notes")).toBeInTheDocument();
+        expect(screen.getByText("Launch brief v2")).toBeInTheDocument();
+        expect(screen.queryByText("Q4 capacity forecast")).not.toBeInTheDocument();
+    });
+    it("shows an empty state when search has no matches", async () => {
+        render(<FilesMemoryView tier="medium" adapter={new MockMemoryAdapter()} />);
+        await screen.findByText("Launch brief v2");
+
+        fireEvent.change(screen.getByRole("searchbox", { name: "Search Vault" }), {
+            target: { value: "not-a-real-document" },
+        });
+
+        expect(screen.getByText("No documents match this view.")).toBeInTheDocument();
+        expect(screen.queryByText("Launch brief v2")).not.toBeInTheDocument();
+    });
+    it("clears an active tag filter when clicked again", async () => {
+        render(<FilesMemoryView tier="medium" adapter={new MockMemoryAdapter()} />);
+        await screen.findByText("Launch brief v2");
+
+        const forecastFilter = screen.getByRole("button", { name: "Filter by forecast" });
+        fireEvent.click(forecastFilter);
+        expect(screen.queryByText("Launch brief v2")).not.toBeInTheDocument();
+
+        fireEvent.click(forecastFilter);
+        expect(screen.getByText("Launch brief v2")).toBeInTheDocument();
+        expect(forecastFilter).not.toHaveAttribute("aria-pressed", "true");
+    });
+
+    it("uses the selected tier capacity for usage", async () => {
+        const { container } = render(<FilesMemoryView tier="medium" adapter={new MockMemoryAdapter()} />);
+        await screen.findByText("Launch brief v2");
+
+        expect(screen.getByText(/ MB of 1 TB used/)).toBeInTheDocument();
+        expect(container.querySelector(".seventwos-memory__usage")).toHaveAttribute("aria-label", expect.stringMatching(/ MB of 1 TB$/));
+        const usageBar = container.querySelector<HTMLElement>(".seventwos-memory__usage > div");
+        expect(usageBar).not.toBeNull();
+        expect(Number.parseFloat(usageBar!.style.width)).toBeCloseTo((47104 / 1024 ** 4) * 100, 10);
+    });
+
     it("marks facts outdated and reports the OCR gate", async () => {
         render(<FilesMemoryView tier="small" adapter={new MockMemoryAdapter()} />);
         await screen.findByText("Launch brief v2");

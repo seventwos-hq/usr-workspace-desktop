@@ -78,35 +78,47 @@ class BuildPatchPathTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "directory"):
                     BW.extract_archive(tar, Path(temp))
 
-    def test_extract_archive_allows_valid_tree_on_legacy_python(self):
+    def test_extract_archive_fails_closed_on_legacy_python(self):
         with tempfile.TemporaryDirectory() as temp:
             with tarfile.open(fileobj=archive_with(("root/file.txt", b"safe")), mode="r:gz") as tar:
                 with mock.patch.object(BW.inspect, "signature", side_effect=without_filter_signature):
-                    tree = BW.extract_archive(tar, Path(temp))
-            self.assertEqual((tree / "file.txt").read_bytes(), b"safe")
-
-    def test_extract_archive_rejects_traversal_on_legacy_python(self):
-        with tempfile.TemporaryDirectory() as temp:
-            with tarfile.open(fileobj=archive_with(("root/../../escape", b"bad")), mode="r:gz") as tar:
-                with mock.patch.object(BW.inspect, "signature", side_effect=without_filter_signature):
-                    with self.assertRaisesRegex(RuntimeError, "invalid member path"):
+                    with self.assertRaisesRegex(RuntimeError, "filter"):
                         BW.extract_archive(tar, Path(temp))
-            self.assertFalse((Path(temp).parent / "escape").exists())
+            self.assertFalse((Path(temp) / "root").exists())
 
-    def test_verify_extract_rejects_traversal_on_legacy_python(self):
-        with tempfile.TemporaryDirectory() as temp:
-            with tarfile.open(fileobj=archive_with(("root/../../escape", b"bad")), mode="r:gz") as tar:
-                with mock.patch.object(UV.inspect, "signature", side_effect=without_filter_signature):
-                    with self.assertRaisesRegex(UV.VerifyError, "invalid member path"):
-                        UV.extract_archive(tar, Path(temp))
-            self.assertFalse((Path(temp).parent / "escape").exists())
-
-    def test_verify_extract_allows_valid_tree_on_legacy_python(self):
+    def test_verify_extract_fails_closed_on_legacy_python(self):
         with tempfile.TemporaryDirectory() as temp:
             with tarfile.open(fileobj=archive_with(("root/file.txt", b"safe")), mode="r:gz") as tar:
                 with mock.patch.object(UV.inspect, "signature", side_effect=without_filter_signature):
-                    tree = UV.extract_archive(tar, Path(temp))
+                    with self.assertRaisesRegex(UV.VerifyError, "filter"):
+                        UV.extract_archive(tar, Path(temp))
+            self.assertFalse((Path(temp) / "root").exists())
+
+    def test_extract_archive_allows_valid_tree_with_data_filter(self):
+        with tempfile.TemporaryDirectory() as temp:
+            with tarfile.open(fileobj=archive_with(("root/file.txt", b"safe")), mode="r:gz") as tar:
+                tree = BW.extract_archive(tar, Path(temp))
             self.assertEqual((tree / "file.txt").read_bytes(), b"safe")
+
+    def test_verify_extract_allows_valid_tree_with_data_filter(self):
+        with tempfile.TemporaryDirectory() as temp:
+            with tarfile.open(fileobj=archive_with(("root/file.txt", b"safe")), mode="r:gz") as tar:
+                tree = UV.extract_archive(tar, Path(temp))
+            self.assertEqual((tree / "file.txt").read_bytes(), b"safe")
+
+    def test_extract_archive_data_filter_rejects_traversal(self):
+        with tempfile.TemporaryDirectory() as temp:
+            with tarfile.open(fileobj=archive_with(("root/../../escape", b"bad")), mode="r:gz") as tar:
+                with self.assertRaisesRegex(RuntimeError, "invalid member path"):
+                    BW.extract_archive(tar, Path(temp))
+            self.assertFalse((Path(temp).parent / "escape").exists())
+
+    def test_verify_extract_data_filter_rejects_traversal(self):
+        with tempfile.TemporaryDirectory() as temp:
+            with tarfile.open(fileobj=archive_with(("root/../../escape", b"bad")), mode="r:gz") as tar:
+                with self.assertRaisesRegex(UV.VerifyError, "invalid member path"):
+                    UV.extract_archive(tar, Path(temp))
+            self.assertFalse((Path(temp).parent / "escape").exists())
 
     def test_active_docs_and_workflows_have_no_retired_branch_refs(self):
         paths = [ROOT / "AGENTS.md", ROOT / "README.md", ROOT / "docs/upstream-intake.md"]

@@ -277,16 +277,9 @@ def extract_archive(tar, destination):
     if len(roots) != 1:
         raise VerifyError("upstream archive must contain exactly one root")
     destination = Path(destination)
-    if "filter" in inspect.signature(extractor.extractall).parameters:
-        extractor.extractall(destination, filter="data")
-    else:
-        for member in members:
-            if member.issym() or member.islnk():
-                raise VerifyError("upstream archive must not contain links")
-            target = (destination / member.name).resolve()
-            if target != destination.resolve() and destination.resolve() not in target.parents:
-                raise VerifyError("upstream archive member escapes extraction root")
-        extractor.extractall(destination)
+    if "filter" not in inspect.signature(extractor.extractall).parameters:
+        raise VerifyError("upstream archive extraction requires tarfile filter support")
+    extractor.extractall(destination, filter="data")
     root = destination / roots.pop()
     if not root.is_dir():
         raise VerifyError("upstream archive root must be a directory")

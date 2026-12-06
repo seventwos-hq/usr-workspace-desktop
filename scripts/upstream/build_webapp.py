@@ -46,16 +46,9 @@ def extract_archive(tar, destination):
     if len(roots) != 1:
         raise RuntimeError("upstream archive must contain exactly one root")
     root = roots.pop()
-    if "filter" in inspect.signature(tar.extractall).parameters:
-        tar.extractall(destination, filter="data")
-    else:
-        for member in members:
-            if member.issym() or member.islnk():
-                raise RuntimeError("upstream archive must not contain links")
-            target = (destination / member.name).resolve()
-            if destination.resolve() not in target.parents:
-                raise RuntimeError("upstream archive member escapes extraction root")
-        tar.extractall(destination)
+    if "filter" not in inspect.signature(tar.extractall).parameters:
+        raise RuntimeError("upstream archive extraction requires tarfile filter support")
+    tar.extractall(destination, filter="data")
     tree = destination / root
     if not tree.is_dir():
         raise RuntimeError("upstream archive root must be a directory")

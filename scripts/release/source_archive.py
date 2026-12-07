@@ -264,11 +264,27 @@ def verify(archive_path: Path, root: Path, policy: dict[str, Any], commit: str, 
         require(manifest.get("version") == version, "generation manifest version mismatch")
         require(manifest.get("sourceUrl") == source_url(policy, version), "generation manifest source URL mismatch")
         repository = read_member(archive, "/repository.tar")
+        require(
+            sha256_bytes(repository) == manifest.get("repository", {}).get("digest"),
+            "repository.tar digest mismatch",
+        )
         exact = git(root, "-c", "core.autocrlf=false", "archive", "--format=tar", "--prefix=repository/", commit)
         require(repository == exact, "repository.tar does not match the exact commit")
         if release:
-            require(manifest.get("webBundle") is not None, "release source is missing web bundle provenance")
-            require(manifest.get("nativeSource") is not None, "release source is missing native source provenance")
+            web = manifest.get("webBundle")
+            native = manifest.get("nativeSource")
+            require(isinstance(web, dict), "release source is missing web bundle provenance")
+            require(isinstance(native, dict), "release source is missing native source provenance")
+            upstream_source = read_member(archive, "/upstream/element-web.tar.gz")
+            native_source = read_member(archive, "/native/matrix-seshat.tgz")
+            require(
+                sha256_bytes(upstream_source) == web.get("upstreamSourceDigest"),
+                "upstream source archive hash mismatch",
+            )
+            require(
+                sha256_bytes(native_source) == native.get("packageDigest"),
+                "native source archive hash mismatch",
+            )
         for notice in policy["notices"]:
             require(read_member(archive, f"/{notice}") == (root / notice).read_bytes(), f"notice mismatch: {notice}")
 

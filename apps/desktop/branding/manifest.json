@@ -1,0 +1,287 @@
+{
+    "schemaVersion": 1,
+    "product": "Seventwos Workspace",
+    "approvedMaster": {
+        "sourcePath": "seventwos.com/release/config.json#branding.auth_header_logo_url",
+        "sha256": "8a1e52cac6aa62ce59b866750dedcb9eff3df713b7e584bae1e783c81f310ec3",
+        "owner": "Seventwos",
+        "rights": "Seventwos-owned derivative of the approved corporate stacked 2/7 asset; approved for Seventwos Workspace distribution.",
+        "replacementStatus": "approved"
+    },
+    "surfaces": [
+        {
+            "id": "native-linux-window-tray-notifications",
+            "target": "native",
+            "classification": "customer-visible",
+            "surface": "Linux application, taskbar, tray, titlebar and About icon",
+            "sourcePath": "assets/seventwos-2-7-512.png",
+            "packagePaths": ["build/icon.png"],
+            "sha256": "276c113471f3d6550c2dd1bbba5da5644296df769a99305c0e09a63b76a4e897",
+            "owner": "Seventwos",
+            "rights": "Approved corporate stacked 2/7 derivative",
+            "replacementStatus": "replaced"
+        },
+        {
+            "id": "native-windows-installer-window-tray-notifications",
+            "target": "native",
+            "classification": "customer-visible",
+            "surface": "Windows installer, application, taskbar, tray, titlebar and About icon",
+            "sourcePath": "assets/seventwos-app.ico",
+            "packagePaths": ["build/icon.ico"],
+            "sha256": "5b6ed09e5cf3126790956ff8043712c578eb3ee5596e530f5d26c534ff151fba",
+            "owner": "Seventwos",
+            "rights": "Approved corporate stacked 2/7 derivative",
+            "replacementStatus": "replaced"
+        },
+        {
+            "id": "native-macos-app-installer",
+            "target": "native",
+            "classification": "customer-visible",
+            "surface": "macOS application, Dock, installer and DMG badge",
+            "sourcePath": "assets/seventwos-2-7-1024.png",
+            "packagePaths": ["build/icon.icon/Assets/seventwos-workspace.png"],
+            "sha256": "ea2a8ca877f638c2eb72cd0fcc783728c834fdd336cbfbd59cc57c4d5a0a1592",
+            "owner": "Seventwos",
+            "rights": "Approved corporate stacked 2/7 derivative",
+            "replacementStatus": "replaced"
+        },
+        {
+            "id": "native-installer-splash",
+            "target": "native",
+            "classification": "customer-visible",
+            "surface": "Installer spinner/splash artwork",
+            "sourcePath": "assets/seventwos-install-spinner.gif",
+            "packagePaths": ["build/install-spinner.gif"],
+            "sha256": "1715a00d56aa00632a85f9401c7e4cbf99d7e5b6d4d7b41c5970f0133affaaaf",
+            "owner": "Seventwos",
+            "rights": "Approved corporate stacked 2/7 derivative",
+            "replacementStatus": "replaced"
+        },
+        {
+            "id": "web-pwa-favicon-24",
+            "target": "webapp",
+            "classification": "customer-visible",
+            "surface": "Browser/tab/favicon and small notification icon",
+            "sourcePath": "assets/seventwos-2-7-24.png",
+            "packagePaths": ["vector-icons/24.png", "vector-icons/24.97ab000.png"],
+            "sha256": "2b6006e558380834caa6c1772bb74ed23580bac0037d3b45955e1426d49edd7d",
+            "owner": "Seventwos",
+            "rights": "Approved corporate stacked 2/7 derivative",
+            "replacementStatus": "replaced"
+        },
+        {
+            "id": "web-pwa-apple-touch-120",
+            "target": "webapp",
+            "classification": "customer-visible",
+            "surface": "PWA and Apple touch icon 120",
+            "sourcePath": "assets/seventwos-2-7-120.png",
+            "packagePaths": ["vector-icons/120.png", "vector-icons/120.570a7f9.png"],
+            "sha256": "5bc53b3907df4203432e37672dbabaa0107f3ea947a63b61f64141ede1fc4764",
+            "owner": "Seventwos",
+            "rights": "Approved corporate stacked 2/7 derivative",
+            "replacementStatus": "replaced"
+        },
+        {
+            "id": "web-pwa-apple-touch-144",
+            "target": "webapp",
+            "classification": "customer-visible",
+            "surface": "PWA and Apple touch icon 144",
+            "sourcePath": "assets/seventwos-2-7-144.png",
+            "packagePaths": ["vector-icons/144.png", "vector-icons/144.5a63bf2.png"],
+            "sha256": "369450c169960066af7cdb2869597c58a77d355ac987c34e7af92d8c13236dc0",
+            "owner": "Seventwos",
+            "rights": "Approved corporate stacked 2/7 derivative",
+            "replacementStatus": "replaced"
+        },
+        {
+            "id": "web-pwa-apple-touch-152",
+            "target": "webapp",
+            "classification": "customer-visible",
+            "surface": "PWA and Apple touch icon 152",
+            "sourcePath": "assets/seventwos-2-7-152.png",
+            "packagePaths": ["vector-icons/152.png", "vector-icons/152.1ccdc8a.png"],
+            "sha256": "d371150386d530302c16cd91e6cdb91af4ac4674131de3010f29000458f1ac6b",
+            "owner": "Seventwos",
+            "rights": "Approved corporate stacked 2/7 derivative",
+            "replacementStatus": "replaced"
+        },
+        {
+            "id": "web-pwa-apple-touch-180",
+            "target": "webapp",
+            "classification": "customer-visible",
+            "surface": "PWA and Apple touch icon 180",
+            "sourcePath": "assets/seventwos-2-7-180.png",
+            "packagePaths": ["vector-icons/180.png", "vector-icons/180.30b915f.png"],
+            "sha256": "1c3d9150eab76b1ccc36a2824fb50704f30eda41ece70fc271c283b1e8db7ddb",
+            "owner": "Seventwos",
+            "rights": "Approved corporate stacked 2/7 derivative",
+            "replacementStatus": "replaced"
+        },
+        {
+            "id": "web-pwa-512",
+            "target": "webapp",
+            "classification": "customer-visible",
+            "surface": "PWA, install prompt, taskbar and large favicon",
+            "sourcePath": "assets/seventwos-2-7-512.png",
+            "packagePaths": ["vector-icons/512.png", "vector-icons/512.7ce350d.png"],
+            "sha256": "276c113471f3d6550c2dd1bbba5da5644296df769a99305c0e09a63b76a4e897",
+            "owner": "Seventwos",
+            "rights": "Approved corporate stacked 2/7 derivative",
+            "replacementStatus": "replaced"
+        },
+        {
+            "id": "web-pwa-1024",
+            "target": "webapp",
+            "classification": "customer-visible",
+            "surface": "PWA master and desktop install prompt",
+            "sourcePath": "assets/seventwos-2-7-1024.png",
+            "packagePaths": ["vector-icons/1024.png"],
+            "sha256": "ea2a8ca877f638c2eb72cd0fcc783728c834fdd336cbfbd59cc57c4d5a0a1592",
+            "owner": "Seventwos",
+            "rights": "Approved corporate stacked 2/7 derivative",
+            "replacementStatus": "replaced"
+        },
+        {
+            "id": "web-logo-slots",
+            "target": "webapp",
+            "classification": "customer-visible",
+            "surface": "Welcome/auth fallback, desktop promotion, loading/splash and mobile-guide logo",
+            "sourcePath": "assets/seventwos-2-7.svg",
+            "packagePaths": [
+                "themes/element/img/logos/element-logo.svg",
+                "img/element-desktop-logo.f4b4c62.svg",
+                "img/element-shiny.f5a5e6e.svg",
+                "mobile_guide/assets/element-logo.svg"
+            ],
+            "sha256": "fddd352a73b09c34858e26c8935f4ea91e8844f8aa10e1e746009ccd128dc94a",
+            "owner": "Seventwos",
+            "rights": "Approved corporate stacked 2/7 derivative",
+            "replacementStatus": "replaced"
+        },
+        {
+            "id": "web-theme-app-logo",
+            "target": "webapp",
+            "classification": "customer-visible",
+            "surface": "In-app theme and app-logo slot",
+            "sourcePath": "assets/seventwos-2-7-512.png",
+            "packagePaths": ["themes/element/img/logos/element-app-logo.png"],
+            "sha256": "276c113471f3d6550c2dd1bbba5da5644296df769a99305c0e09a63b76a4e897",
+            "owner": "Seventwos",
+            "rights": "Approved corporate stacked 2/7 derivative",
+            "replacementStatus": "replaced"
+        },
+        {
+            "id": "web-social-preview",
+            "target": "webapp",
+            "classification": "customer-visible",
+            "surface": "Open Graph and shared-link preview",
+            "sourcePath": "assets/seventwos-opengraph.png",
+            "packagePaths": ["themes/element/img/logos/opengraph.png"],
+            "sha256": "52c0c1edfe68e8e9285bee92c8d1b713a55cf5c979310423173e3a14c9b427dd",
+            "owner": "Seventwos",
+            "rights": "Approved corporate stacked 2/7 derivative",
+            "replacementStatus": "replaced"
+        }
+    ],
+    "elementFingerprints": [
+        {
+            "packagePath": "build/icon.png",
+            "sha256": "a8d90b5dc856476484a73616e55922d547ea445c5d9c1832e4e64c00c1cf4ca1"
+        },
+        {
+            "packagePath": "build/icon.ico",
+            "sha256": "6f27c645cfae692420ce96ae1a54f69b9c07c227fa6256436f1ad01d77a86f6c"
+        },
+        {
+            "packagePath": "build/install-spinner.gif",
+            "sha256": "b691984c673164f16c005410b15d9bb346fdd303a07af370fffbc9a28d91db21"
+        },
+        {
+            "packagePath": "build/icon.icon/Assets/seventwos-workspace.png",
+            "sha256": "39feee7b2c9288789d0c4839f6c9b41e20497bd23ea984d161b3b4588bcc5516"
+        },
+        {
+            "packagePath": "img/element-shiny.f5a5e6e.svg",
+            "sha256": "9ddee3e1d0d8b118bf83914b1d6e6b1cb3985cb14cf2531cf94785237e1e58fb"
+        },
+        {
+            "packagePath": "img/element-desktop-logo.f4b4c62.svg",
+            "sha256": "43d1e83e16bac88f7911d39a24acf572c4b0c65b9a6326afbb6d6a811fbc16d5"
+        },
+        {
+            "packagePath": "themes/element/img/logos/element-logo.svg",
+            "sha256": "8e88116dae7088cc9f825fc3c80bcc84804e98c53494aa40c8954d21dcded584"
+        },
+        {
+            "packagePath": "themes/element/img/logos/element-app-logo.png",
+            "sha256": "52403ea98d745827b13a26d8e277ff6ae8b9e9f0b2956ef4fb0856549ce63e16"
+        },
+        {
+            "packagePath": "themes/element/img/logos/opengraph.png",
+            "sha256": "85d0ce166ce567fbb8d08d77df15ec77891d765793ffd241c1a4d67e26da9133"
+        },
+        {
+            "packagePath": "mobile_guide/assets/element-logo.svg",
+            "sha256": "db13cfe49661a1bb19b57e3d022c658298a0621eda9d464c755caa2064309f86"
+        },
+        {
+            "packagePath": "vector-icons/1024.png",
+            "sha256": "7fa9ae5834b896c8c51545c6b368564bb164aec523729d180865e62f6bcf8524"
+        },
+        {
+            "packagePath": "vector-icons/120.png",
+            "sha256": "608cadaaf87686d60d27c9d8fed48e42d38983f4ab83398fe12055bbab3fe9e2"
+        },
+        {
+            "packagePath": "vector-icons/120.570a7f9.png",
+            "sha256": "608cadaaf87686d60d27c9d8fed48e42d38983f4ab83398fe12055bbab3fe9e2"
+        },
+        {
+            "packagePath": "vector-icons/144.png",
+            "sha256": "f69ddb2f90e0a746e68eee20506403a6c1dd8730cd590af45f95490c5c93daad"
+        },
+        {
+            "packagePath": "vector-icons/144.5a63bf2.png",
+            "sha256": "f69ddb2f90e0a746e68eee20506403a6c1dd8730cd590af45f95490c5c93daad"
+        },
+        {
+            "packagePath": "vector-icons/152.png",
+            "sha256": "4061e2dd0604f54e3a1cf95edb1c44839158f28906550b1c0337689c6137bbef"
+        },
+        {
+            "packagePath": "vector-icons/152.1ccdc8a.png",
+            "sha256": "4061e2dd0604f54e3a1cf95edb1c44839158f28906550b1c0337689c6137bbef"
+        },
+        {
+            "packagePath": "vector-icons/180.png",
+            "sha256": "3aca4cca24e53a1df5f6fe58f7cc4d665d223b9b598ffd2bf5eea33d1d2d28ab"
+        },
+        {
+            "packagePath": "vector-icons/180.30b915f.png",
+            "sha256": "3aca4cca24e53a1df5f6fe58f7cc4d665d223b9b598ffd2bf5eea33d1d2d28ab"
+        },
+        {
+            "packagePath": "vector-icons/24.png",
+            "sha256": "f8f0a3b999fe3dcd2ed6337503594b763607b387ada7d65b7502f744f7d4e5dd"
+        },
+        {
+            "packagePath": "vector-icons/24.97ab000.png",
+            "sha256": "f8f0a3b999fe3dcd2ed6337503594b763607b387ada7d65b7502f744f7d4e5dd"
+        },
+        {
+            "packagePath": "vector-icons/512.png",
+            "sha256": "261fd138493fcea7b3986a71fbd6a38b5f6534a51140b1f90df0a40608018b74"
+        },
+        {
+            "packagePath": "vector-icons/512.7ce350d.png",
+            "sha256": "261fd138493fcea7b3986a71fbd6a38b5f6534a51140b1f90df0a40608018b74"
+        }
+    ],
+    "preserved": [
+        "Upstream copyright, AGPL, license and notice files",
+        "Element/Matrix contributor attribution in legal UI, changelogs and package metadata",
+        "Playwright, visual-regression, module and upstream-import fixtures",
+        "Generic Compound, Matrix and protocol glyphs that are not Element product logo marks",
+        "Element Call assets retained only in the packaged upstream compatibility payload while disabled by the Seventwos capability configuration"
+    ]
+}

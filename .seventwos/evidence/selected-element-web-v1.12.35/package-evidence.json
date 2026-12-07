@@ -1,0 +1,12 @@
+{
+    "upstreamTag": "v1.12.35",
+    "release": {
+        "artifact": "apps/desktop/webapp.asar produced by scripts/upstream/build_webapp.py",
+        "sha256": "520c9bac41222f1ad4d4648bdca4b3b39123366ec13b7392b59b33fe76075077"
+    },
+    "preview": {
+        "artifact": "preview webapp ASAR derived from the same patched tree with preview/config.json",
+        "sha256": "ab28549c4d2a7687def165dcbd259771b1403234e8fc2108d8c9e3da6fcd27f8"
+    },
+    "brandAssertions": "passed"
+}

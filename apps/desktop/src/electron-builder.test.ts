@@ -45,6 +45,12 @@ afterAll(() => {
 });
 
 describe("electron-builder Windows signing", () => {
+    it("uses the owned Seventwos installer splash", async () => {
+        const config = await loadConfig();
+
+        expect(config.squirrelWindows?.loadingGif).toBe("build/install-spinner.gif");
+    });
+
     it("keeps unsigned builds free of signing configuration", async () => {
         const config = await loadConfig();
 

@@ -189,6 +189,9 @@ const config: Omit<Writable<Configuration>, "electronFuses"> & {
         target: ["squirrel", "msi"],
         icon: "build/icon.ico",
     },
+    squirrelWindows: {
+        loadingGif: "build/install-spinner.gif",
+    },
     msi: {
         perMachine: true,
     },

@@ -21,6 +21,46 @@ class ValidatePolicyTests(unittest.TestCase):
     def test_repository_policy_is_valid(self) -> None:
         VALIDATOR.validate_ledger()
 
+    def test_ledger_evidence_binding_rejects_artifact_tampering(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            evidence_dir = root / ".seventwos/evidence/bound"
+            evidence_dir.mkdir(parents=True)
+            evidence_path = evidence_dir / "selection.json"
+            artifact_path = evidence_dir / "capture.png"
+            evidence_path.write_text('{"schemaVersion":1}', encoding="utf-8")
+            artifact_path.write_bytes(b"verified")
+            manifest_path = evidence_dir / "artifact-manifest.json"
+            manifest_path.write_text(
+                json.dumps(
+                    {
+                        "schemaVersion": 1,
+                        "evidenceId": "bound-selection",
+                        "artifacts": [
+                            {
+                                "path": ".seventwos/evidence/bound/capture.png",
+                                "sha256": VALIDATOR.sha256(artifact_path),
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            entry = {
+                "evidenceId": "bound-selection",
+                "evidencePath": ".seventwos/evidence/bound/selection.json",
+                "evidenceSha256": VALIDATOR.sha256(evidence_path),
+                "artifactManifestPath": ".seventwos/evidence/bound/artifact-manifest.json",
+                "artifactManifestSha256": VALIDATOR.sha256(manifest_path),
+            }
+            with mock.patch.object(VALIDATOR, "ROOT", root), mock.patch.object(
+                VALIDATOR, "POLICY_DIR", root / ".seventwos"
+            ):
+                VALIDATOR.validate_ledger_evidence_binding(entry)
+                artifact_path.write_bytes(b"tampered")
+                with self.assertRaisesRegex(VALIDATOR.ValidationError, "artifact SHA-256 mismatch"):
+                    VALIDATOR.validate_ledger_evidence_binding(entry)
+
     def test_web_tree_without_upstream_pin_is_rejected(self) -> None:
         for kind in ("directory", "file", "dangling-symlink"):
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:

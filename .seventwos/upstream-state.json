@@ -1,22 +1,30 @@
 {
-  "schemaVersion": 1,
-  "policyId": "desktop-selective-upstream-v1",
-  "status": "baseline-pending-human-review",
-  "repositoryBase": {
-    "branch": "develop",
-    "commit": "2de7d87f36839e814b7bbf74da2d723a94dfb3e6"
-  },
-  "lastAssessedUpstream": {
-    "branch": "develop",
-    "commit": null,
-    "assessedAt": null
-  },
-  "baselineCandidateEvidence": ".seventwos/evidence/baseline-element-web-v1.12.27.json",
-  "selectedBundle": null,
-  "humanReview": {
-    "required": true,
-    "status": "pending",
-    "reason": "Product intent for the inherited Element Web bundle has not been classified against Seventwos requirements."
-  },
-  "pinnedTag": "v1.12.35"
+    "schemaVersion": 1,
+    "policyId": "desktop-selective-upstream-v1",
+    "status": "candidate-bundle-evidence-ready",
+    "repositoryBase": {
+        "branch": "develop",
+        "commit": "2de7d87f36839e814b7bbf74da2d723a94dfb3e6"
+    },
+    "lastAssessedUpstream": {
+        "branch": "develop",
+        "commit": null,
+        "assessedAt": null
+    },
+    "baselineCandidateEvidence": ".seventwos/evidence/baseline-element-web-v1.12.27.json",
+    "selectedBundle": null,
+    "candidateBundleEvidence": {
+        "evidenceId": "selected-element-web-v1.12.35",
+        "path": ".seventwos/evidence/selected-element-web-v1.12.35.json",
+        "tag": "v1.12.35",
+        "url": "https://github.com/element-hq/element-web/releases/download/v1.12.35/element-v1.12.35.tar.gz",
+        "sha256": "5aaff32e348eba976aea8da11cd50f9ca7f824f235aa66e24d1176f829e6bba5",
+        "status": "verified-evidence-read-only"
+    },
+    "humanReview": {
+        "required": true,
+        "status": "pending-release-approval",
+        "reason": "The user authorized immutable evidence collection, but policy selection remains inactive until release approval and TCP integration."
+    },
+    "pinnedTag": "v1.12.35"
 }

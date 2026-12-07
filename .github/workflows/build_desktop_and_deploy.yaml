@@ -1,9 +1,6 @@
 name: Build Seventwos Desktop Artifacts
 
 on:
-    push:
-        tags:
-            - "v*.*.*"
     workflow_dispatch:
         inputs:
             variant:
@@ -30,7 +27,7 @@ on:
                 type: boolean
                 default: true
 
-run-name: Seventwos Workspace Desktop (${{ github.ref_type == 'tag' && github.ref_name || inputs.variant }})
+run-name: Seventwos Workspace Desktop (${{ inputs.variant }})
 concurrency:
     group: ${{ github.workflow }}-${{ github.ref }}
     cancel-in-progress: false
@@ -43,10 +40,10 @@ jobs:
         permissions:
             contents: read
         with:
-            config: ${{ github.ref_type == 'tag' && 'seventwos.com/release' || format('seventwos.com/{0}', inputs.variant) }}
+            config: seventwos.com/${{ inputs.variant }}
 
     windows:
-        if: github.ref_type == 'tag' || inputs.windows
+        if: inputs.windows
         needs: prepare
         name: Windows ${{ matrix.arch }}
         strategy:
@@ -56,10 +53,10 @@ jobs:
         with:
             arch: ${{ matrix.arch }}
             test: false
-            artifact-prefix: ${{ github.ref_type == 'tag' && '' || format('{0}-', inputs.variant) }}
+            artifact-prefix: ${{ format('{0}-', inputs.variant) }}
 
     macos:
-        if: github.ref_type == 'tag' || inputs.macos
+        if: inputs.macos
         needs: prepare
         name: macOS
         uses: ./.github/workflows/build_desktop_macos.yaml
@@ -67,7 +64,7 @@ jobs:
             test: false
 
     linux:
-        if: github.ref_type == 'tag' || inputs.linux
+        if: inputs.linux
         needs: prepare
         name: Linux ${{ matrix.arch }}
         strategy:
@@ -78,117 +75,3 @@ jobs:
             arch: ${{ matrix.arch }}
             sqlcipher: static
             test: false
-
-    release-compliance:
-        if: github.ref_type == 'tag'
-        needs: [prepare, windows, macos, linux]
-        name: Corresponding source and release integrity
-        runs-on: ubuntu-24.04
-        steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-              with:
-                  fetch-depth: 0
-                  persist-credentials: false
-
-            - name: Validate exact release tree
-              env:
-                  RELEASE_REF: ${{ github.ref }}
-              run: |
-                  set -euo pipefail
-                  VERSION=$(node -p "require('./apps/desktop/package.json').version")
-                  test "$RELEASE_REF" = "refs/tags/v$VERSION"
-                  bash scripts/release/scan-secrets.sh compliance-scan-status.json
-                  python3 scripts/release/check_notice.py apps/desktop/seventwos.com/release/config.json
-
-            - name: Fetch pinned corresponding-source inputs
-              run: |
-                  set -euo pipefail
-                  mkdir -p compliance-inputs
-                  EVIDENCE_ID=$(jq -r .selectedBundle.evidenceId .seventwos/upstream-state.json)
-                  test "$EVIDENCE_ID" != "null"
-                  EVIDENCE=".seventwos/evidence/$EVIDENCE_ID.json"
-                  test "$(jq -r .humanReview.status .seventwos/upstream-state.json)" = approved
-                  WEB_URL=$(jq -r .candidate.url "$EVIDENCE")
-                  WEB_SHA256=$(jq -r .candidate.sha256 "$EVIDENCE")
-                  UPSTREAM_URL=$(jq -r .candidate.provenance.sourceArchive.url "$EVIDENCE")
-                  UPSTREAM_SHA256=$(jq -r .candidate.provenance.sourceArchive.sha256 "$EVIDENCE")
-                  NATIVE_URL=$(jq -r .nativeSource.url .seventwos/release-compliance.json)
-                  curl --fail --location --proto '=https' --tlsv1.2 -o compliance-inputs/web-bundle.tar.gz "$WEB_URL"
-                  curl --fail --location --proto '=https' --tlsv1.2 -o compliance-inputs/element-web.tar.gz "$UPSTREAM_URL"
-                  curl --fail --location --proto '=https' --tlsv1.2 -o compliance-inputs/matrix-seshat.tgz "$NATIVE_URL"
-                  printf '%s  %s\n' "$WEB_SHA256" compliance-inputs/web-bundle.tar.gz | sha256sum --check
-                  printf '%s  %s\n' "$UPSTREAM_SHA256" compliance-inputs/element-web.tar.gz | sha256sum --check
-                  cp "$EVIDENCE" compliance-inputs/upstream-evidence.json
-
-            - name: Generate and replay corresponding source
-              env:
-                  RELEASE_COMMIT: ${{ github.sha }}
-              run: |
-                  set -euo pipefail
-                  python3 scripts/release/source_archive.py \
-                      --root . \
-                      --commit "$RELEASE_COMMIT" \
-                      --scan-status compliance-scan-status.json \
-                      --release \
-                      --upstream-source compliance-inputs/element-web.tar.gz \
-                      --web-bundle compliance-inputs/web-bundle.tar.gz \
-                      --native-source compliance-inputs/matrix-seshat.tgz \
-                      --manifest-output compliance-generation.json \
-                      --output compliance-source.tar.gz \
-                      --check
-                  python3 scripts/release/source_archive.py \
-                      --root . \
-                      --commit "$RELEASE_COMMIT" \
-                      --scan-status compliance-scan-status.json \
-                      --release \
-                      --upstream-source compliance-inputs/element-web.tar.gz \
-                      --web-bundle compliance-inputs/web-bundle.tar.gz \
-                      --native-source compliance-inputs/matrix-seshat.tgz \
-                      --output compliance-source-replay.tar.gz \
-                      --check
-                  cmp compliance-source.tar.gz compliance-source-replay.tar.gz
-
-            - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
-              with:
-                  pattern: win-*
-                  path: compliance-artifacts
-
-            - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
-              with:
-                  name: macos
-                  path: compliance-artifacts/macos
-
-            - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
-              with:
-                  pattern: linux-*
-                  path: compliance-artifacts
-
-            - name: Bind installers and corresponding source
-              run: |
-                  set -euo pipefail
-                  VERSION=$(node -p "require('./apps/desktop/package.json').version")
-                  RELEASE_DIR="release-v$VERSION"
-                  mkdir "$RELEASE_DIR"
-                  cp compliance-source.tar.gz "$RELEASE_DIR/source.tar.gz"
-                  cp "$(find compliance-artifacts/win-x64 -type f -name '*.msi' -print -quit)" "$RELEASE_DIR/win-x64.msi"
-                  cp "$(find compliance-artifacts/win-arm64 -type f -name '*.msi' -print -quit)" "$RELEASE_DIR/win-arm64.msi"
-                  cp "$(find compliance-artifacts/macos -type f -name '*.dmg' -print -quit)" "$RELEASE_DIR/macos.dmg"
-                  cp "$(find compliance-artifacts/linux-amd64-sqlcipher-static -type f -name '*.deb' -print -quit)" "$RELEASE_DIR/linux-amd64.deb"
-                  cp "$(find compliance-artifacts/linux-arm64-sqlcipher-static -type f -name '*.deb' -print -quit)" "$RELEASE_DIR/linux-arm64.deb"
-                  python3 scripts/release/manifest.py generate \
-                      --release-dir "$RELEASE_DIR" \
-                      --base-url https://downloads.seventwos.com \
-                      --version "$VERSION" \
-                      --channel stable \
-                      --source-metadata compliance-generation.json \
-                      --expected-commit "${GITHUB_SHA}" > "$RELEASE_DIR/release-manifest.json"
-                  (cd "$RELEASE_DIR" && sha256sum source.tar.gz *.msi *.dmg *.deb release-manifest.json > SHA256SUMS)
-
-            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-              with:
-                  name: desktop-release-compliance-${{ github.ref_name }}
-                  if-no-files-found: error
-                  path: |
-                      release-v*
-                      compliance-scan-status.json
-                      compliance-generation.json

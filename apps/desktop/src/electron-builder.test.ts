@@ -51,6 +51,19 @@ describe("electron-builder Windows signing", () => {
         expect(config.squirrelWindows?.loadingGif).toBe("build/install-spinner.gif");
     });
 
+    it("packages the complete AGPL notice and source-offer set", async () => {
+        const config = await loadConfig();
+
+        expect(config.extraResources).toEqual(
+            expect.arrayContaining(
+                ["LICENSE-AGPL-3.0", "NOTICE", "THIRD_PARTY_NOTICES.md", "SOURCE_OFFER.md"].map((filename) => ({
+                    from: `../../${filename}`,
+                    to: filename,
+                })),
+            ),
+        );
+    });
+
     it("keeps unsigned builds free of signing configuration", async () => {
         const config = await loadConfig();
 

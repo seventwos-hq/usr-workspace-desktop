@@ -10,7 +10,7 @@ stacked `2/7` asset. The live source is
 `frontend_webapp/public/_corp/images/logo.webp` (SHA-256
 `9713ede63d49c6ee61b78a20f60cc8df3f3badae2864fde3fb4fedecc4dc6545`);
 the transparent 192x192 PNG treatment packaged in config has SHA-256
-`19f9ca9429fd1d65125935f00002a1a0927077c57421618db7aae5815c7e79e7`.
+`8a1e52cac6aa62ce59b866750dedcb9eff3df713b7e584bae1e783c81f310ec3`.
 
 QA must inject a local runtime config into the exact signed production artifact
 and use a dedicated profile directory. Do not commit QA deployment hostnames or

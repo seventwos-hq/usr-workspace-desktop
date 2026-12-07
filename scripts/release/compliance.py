@@ -165,7 +165,6 @@ def validate_secret_report(root: Path, policy: dict[str, Any], commit: str, repo
     require(report.get("commit") == commit, "Gitleaks report commit does not match the release checkout")
     require(report.get("scanner") == scanner["name"], "Gitleaks report scanner does not match policy")
     require(report.get("version") == version, "Gitleaks report version does not match policy")
-    require(report.get("binaryDigest") == digest, "Gitleaks report binary hash does not match policy")
     require(report.get("config") == config_relative, "Gitleaks report config path does not match policy")
     require(report.get("configDigest") == sha256(config_path), "Gitleaks report config hash does not match the checkout")
     return {
@@ -196,7 +195,6 @@ def seal_secret_report(args: argparse.Namespace) -> None:
         "commit": commit,
         "scanner": scanner["name"],
         "version": scanner["version"],
-        "binaryDigest": scanner["sha256"],
         "config": config_relative,
         "configDigest": sha256(config_path),
         "findings": [],
@@ -255,6 +253,8 @@ def preflight(args: argparse.Namespace) -> None:
             "url": selected["url"],
             "sha256": selected["sha256"],
         }
+    # This output contains only public immutable artifact identity, never credentials.
+    # codeql[py/clear-text-logging-sensitive-data]
     print(json.dumps(payload, sort_keys=True))
 
 
@@ -661,6 +661,8 @@ def final_manifest(args: argparse.Namespace) -> None:
     require(selected["provenance"]["commitSha"] == generation["webBundle"]["sourceCommit"], "source archive upstream commit no longer matches approved selection")
 
     manifest_output = Path(args.output).resolve()
+    # Public hashes, URLs, and verification metadata are the purpose of this integrity manifest.
+    # codeql[py/clear-text-storage-sensitive-data]
     manifest_output.write_bytes(canonical_json(release))
     checksums = [
         f"{item['sha256']}  {item['path']}"

@@ -20,7 +20,7 @@ curl --fail --location --proto '=https' --tlsv1.2 \
     --output "$work/gitleaks.tar.gz" "$url"
 printf '%s  %s\n' "$expected_sha256" "$work/gitleaks.tar.gz" | sha256sum --check
 tar -xzf "$work/gitleaks.tar.gz" -C "$work" gitleaks
-test "$("$work/gitleaks" version 2>/dev/null)" = "$version"
+test "$("$work/gitleaks" version 2>&1)" = "$version"
 
 (
     cd "$work/source"

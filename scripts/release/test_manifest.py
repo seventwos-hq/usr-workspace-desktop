@@ -35,6 +35,59 @@ class ReleaseManifestTest(unittest.TestCase):
             {"windows", "win-x64", "windows-x64", "win-arm64", "windows-arm64", "macos", "linux", "linux-amd64", "linux-arm64", "source"},
             set(manifest["release"]),
         )
+
+    def test_manifest_binds_only_clean_source_metadata(self):
+        metadata = self.root / "source-generation.json"
+        metadata.write_text(
+            json.dumps(
+                {
+                    "schemaVersion": 1,
+                    "version": "2.0.0",
+                    "sourceUrl": "https://downloads.invalid/v2.0.0/source.tar.gz",
+                    "repository": {"commit": "a" * 40},
+                    "credentialScan": {"result": "clean", "commit": "a" * 40, "findings": ["must-not-flow"]},
+                }
+            )
+        )
+        document = json.loads(
+            self.tool(
+                "generate",
+                "--release-dir",
+                self.release,
+                "--base-url",
+                "https://downloads.invalid",
+                "--version",
+                "2.0.0",
+                "--channel",
+                "beta",
+                "--source-metadata",
+                metadata,
+                "--expected-commit",
+                "a" * 40,
+            ).stdout
+        )
+        encoded = json.dumps(document)
+        self.assertNotIn("findings", encoded)
+        self.assertNotIn("must-not-flow", encoded)
+        self.assertEqual("clean", document["correspondingSource"]["credentialScanResult"])
+
+        result = self.tool(
+            "generate",
+            "--release-dir",
+            self.release,
+            "--base-url",
+            "https://downloads.invalid",
+            "--version",
+            "2.0.0",
+            "--channel",
+            "beta",
+            "--source-metadata",
+            metadata,
+            "--expected-commit",
+            "b" * 40,
+            success=False,
+        )
+        self.assertIn("source generation commit mismatch", result.stderr)
     def test_invalid_base_url_components_fail(self):
         invalid = (
             "https://user@example.invalid",
@@ -151,23 +204,96 @@ exit 2
     def test_source_archive_is_reproducible_and_preserves_executable_bits(self):
         repo = self.root / "repo"
         (repo / "apps/desktop/src").mkdir(parents=True)
-        for name in ("LICENSE-AGPL-3.0", "apps/desktop/package.json", "apps/desktop/src/updater.ts", "run.sh"):
+        (repo / ".seventwos").mkdir(parents=True)
+        (repo / "scripts/release").mkdir(parents=True)
+        for name in (
+            "LICENSE-AGPL-3.0",
+            "NOTICE",
+            "THIRD_PARTY_NOTICES.md",
+            "SOURCE_OFFER.md",
+            "apps/desktop/src/updater.ts",
+            "run.sh",
+        ):
             path = repo / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("fixture\n")
+            path.write_text("Element fixture\nSeventwos Workspace for Desktop 1.2.3\nhttps://downloads.invalid/v1.2.3/source.tar.gz\n")
+        (repo / "apps/desktop/package.json").write_text('{"version":"1.2.3"}')
+        (repo / "scripts/release/gitleaks-baseline.json").write_text("[]\n")
+        policy = {
+            "schemaVersion": 1,
+            "sourceBaseUrl": "https://downloads.invalid",
+            "notices": ["LICENSE-AGPL-3.0", "NOTICE", "THIRD_PARTY_NOTICES.md", "SOURCE_OFFER.md"],
+            "requiredPaths": ["LICENSE-AGPL-3.0", "apps/desktop/package.json", "apps/desktop/src/updater.ts"],
+            "secretScanner": {
+                "name": "gitleaks",
+                "version": "8.30.1",
+                "baseline": "scripts/release/gitleaks-baseline.json",
+            },
+        }
+        (repo / ".seventwos/release-compliance.json").write_text(json.dumps(policy))
         (repo / "run.sh").chmod(0o755)
         subprocess.run(["git", "init", "-q", repo], check=True)
         subprocess.run(["git", "-C", repo, "add", "."], check=True)
         subprocess.run(["git", "-C", repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture"], check=True)
+        commit = subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"], text=True).strip()
+        status = self.root / "gitleaks-status.json"
+        import hashlib
+
+        baseline_sha256 = hashlib.sha256((repo / policy["secretScanner"]["baseline"]).read_bytes()).hexdigest()
+        status.write_text(
+            json.dumps(
+                {
+                    "schemaVersion": 1,
+                    "commit": commit,
+                    "scanner": "gitleaks",
+                    "version": "8.30.1",
+                    "baseline": policy["secretScanner"]["baseline"],
+                    "baselineSha256": baseline_sha256,
+                    "result": "clean",
+                }
+            )
+        )
         outputs = [self.root / "source-one.tar.gz", self.root / "source-two.tar.gz"]
         for output in outputs:
             subprocess.run(
-                [sys.executable, Path(__file__).with_name("source_archive.py"), "--root", repo, "--output", output, "--check"],
+                [
+                    sys.executable,
+                    Path(__file__).with_name("source_archive.py"),
+                    "--root",
+                    repo,
+                    "--output",
+                    output,
+                    "--scan-status",
+                    status,
+                    "--check",
+                ],
                 check=True, capture_output=True, text=True, timeout=15,
             )
         self.assertEqual(outputs[0].read_bytes(), outputs[1].read_bytes())
         import tarfile
         with tarfile.open(outputs[0], "r:gz") as archive:
-            self.assertEqual(0o755, archive.getmember("run.sh").mode)
-            self.assertEqual(0o644, archive.getmember("LICENSE-AGPL-3.0").mode)
+            repository_member = next(member for member in archive.getmembers() if member.name.endswith("/repository.tar"))
+            with tarfile.open(fileobj=archive.extractfile(repository_member), mode="r:") as repository:
+                self.assertTrue(repository.getmember("repository/run.sh").mode & 0o111)
+                self.assertFalse(repository.getmember("repository/LICENSE-AGPL-3.0").mode & 0o111)
+        dirty_status = json.loads(status.read_text())
+        dirty_status["result"] = "findings"
+        status.write_text(json.dumps(dirty_status))
+        result = subprocess.run(
+            [
+                sys.executable,
+                Path(__file__).with_name("source_archive.py"),
+                "--root",
+                repo,
+                "--output",
+                self.root / "dirty-source.tar.gz",
+                "--scan-status",
+                status,
+                "--check",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertNotEqual(0, result.returncode)
 if __name__ == "__main__": unittest.main()

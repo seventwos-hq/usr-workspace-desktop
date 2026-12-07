@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "sourceBaseUrl": "https://downloads.seventwos.com",
+  "notices": [
+    "LICENSE-AGPL-3.0",
+    "NOTICE",
+    "THIRD_PARTY_NOTICES.md",
+    "SOURCE_OFFER.md"
+  ],
+  "requiredPaths": [
+    "LICENSE-AGPL-3.0",
+    "NOTICE",
+    "THIRD_PARTY_NOTICES.md",
+    "SOURCE_OFFER.md",
+    "package.json",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    "apps/desktop/package.json",
+    "apps/desktop/electron-builder.ts",
+    "apps/desktop/hak",
+    "apps/desktop/scripts",
+    "scripts/release",
+    ".github/workflows",
+    ".seventwos",
+    "patches"
+  ],
+  "secretScanner": {
+    "name": "gitleaks",
+    "version": "8.30.1",
+    "url": "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz",
+    "sha256": "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb",
+    "baseline": "scripts/release/gitleaks-baseline.json"
+  },
+  "nativeSource": {
+    "package": "matrix-seshat",
+    "version": "5.0.0",
+    "url": "https://registry.npmjs.org/matrix-seshat/-/matrix-seshat-5.0.0.tgz",
+    "integrity": "sha512-ANkOoAVI5LDREip7KewNs0i9laB2WvMgNS7TzED+WtFqf0m8k2I7/tyuEl1zqNWfeIV3lbUablRbChjaaTH9dA=="
+  }
+}

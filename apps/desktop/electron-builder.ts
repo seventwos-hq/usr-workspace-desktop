@@ -132,7 +132,26 @@ const config: Omit<Writable<Configuration>, "electronFuses"> & {
         },
         "lib/**",
     ],
-    extraResources: ["build/icon.*", "webapp.asar"],
+    extraResources: [
+        "build/icon.*",
+        "webapp.asar",
+        {
+            from: "../../LICENSE-AGPL-3.0",
+            to: "LICENSE-AGPL-3.0",
+        },
+        {
+            from: "../../NOTICE",
+            to: "NOTICE",
+        },
+        {
+            from: "../../THIRD_PARTY_NOTICES.md",
+            to: "THIRD_PARTY_NOTICES.md",
+        },
+        {
+            from: "../../SOURCE_OFFER.md",
+            to: "SOURCE_OFFER.md",
+        },
+    ],
     extraMetadata: {
         name: variant.name,
         productName: variant.productName,

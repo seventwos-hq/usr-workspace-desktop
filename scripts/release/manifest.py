@@ -53,6 +53,33 @@ def valid_hostname(hostname: str) -> bool:
     labels = hostname.split(".")
     return all(re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label) for label in labels)
 
+def source_provenance(args: argparse.Namespace, version: str) -> dict | None:
+    if not args.source_metadata:
+        return None
+    metadata_path = Path(args.source_metadata).resolve()
+    metadata = json.loads(metadata_path.read_text())
+    if not isinstance(metadata, dict) or metadata.get("schemaVersion") != 1:
+        fail("invalid source generation metadata")
+    repository_commit = metadata.get("repository", {}).get("commit")
+    if not isinstance(repository_commit, str):
+        fail("source generation metadata is missing the repository commit")
+    if args.expected_commit and repository_commit != args.expected_commit:
+        fail("source generation commit mismatch")
+    if metadata.get("version") != version:
+        fail("source generation version mismatch")
+    scan = metadata.get("credentialScan")
+    if not isinstance(scan, dict) or scan.get("result") != "clean" or scan.get("commit") != repository_commit:
+        fail("source generation credential scan is not clean for the repository commit")
+    source_url = metadata.get("sourceUrl")
+    if source_url != f"{args.base_url.rstrip(chr(47))}/v{version}/source.tar.gz":
+        fail("source generation URL mismatch")
+    return {
+        "repositoryCommit": repository_commit,
+        "generationMetadataDigest": sha256(metadata_path),
+        "credentialScanResult": "clean",
+        "url": source_url,
+    }
+
 def build(args: argparse.Namespace) -> dict:
     if args.channel not in CHANNELS: fail("channel must be stable or beta")
     if any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in args.base_url):
@@ -75,16 +102,24 @@ def build(args: argparse.Namespace) -> dict:
         artifact = release / name
         if not artifact.is_file(): fail(f"missing {artifact}")
         entries[platform] = {"url": f"{args.base_url.rstrip(chr(47))}/v{args.version}/{name}", "version": args.version, "sha256": sha256(artifact)}
-    return {"schema": 1, "channel": args.channel, "version": args.version, "release": entries}
+    document = {"schema": 1, "channel": args.channel, "version": args.version, "release": entries}
+    corresponding_source = source_provenance(args, args.version)
+    if corresponding_source is not None:
+        document["correspondingSource"] = corresponding_source
+    return document
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
-    gen = sub.add_parser("generate"); gen.add_argument("--release-dir", required=True); gen.add_argument("--base-url", required=True); gen.add_argument("--version", required=True); gen.add_argument("--channel", required=True); gen.add_argument("--key", required=True)
+    gen = sub.add_parser("generate"); gen.add_argument("--release-dir", required=True); gen.add_argument("--base-url", required=True); gen.add_argument("--version", required=True); gen.add_argument("--channel", required=True); gen.add_argument("--key"); gen.add_argument("--source-metadata"); gen.add_argument("--expected-commit")
     ver = sub.add_parser("verify"); ver.add_argument("--manifest", required=True); ver.add_argument("--key", required=True); ver.add_argument("--version", required=False); ver.add_argument("--channel", required=True)
     args = parser.parse_args()
     if args.command == "generate":
-        output = sign(build(args), Path(args.key)); print(canonical(output).decode()); return
+        output = build(args)
+        if args.key:
+            output = sign(output, Path(args.key))
+        print(canonical(output).decode())
+        return
     path = Path(args.manifest); document = json.loads(path.read_text())
     verify(document, Path(args.key))
     if document.get("channel") != args.channel: fail("channel mismatch")

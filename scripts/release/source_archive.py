@@ -1,64 +1,305 @@
 #!/usr/bin/env python3
-"""Build and lint a reproducible AGPL corresponding-source archive."""
-import argparse, gzip, hashlib, io, json, subprocess, tarfile
-from pathlib import Path
+"""Build and verify a reproducible AGPL corresponding-source archive."""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import gzip
+import hashlib
+import io
+import json
+import subprocess
+import tarfile
+from pathlib import Path, PurePosixPath
+from typing import Any
 
 
-def git(root: Path, *args: str) -> bytes:
-    return subprocess.check_output(["git", "-C", str(root), *args])
+class ArchiveError(Exception):
+    pass
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--root", default=".")
-    parser.add_argument("--output", required=True)
-    parser.add_argument("--check", action="store_true")
-    args = parser.parse_args()
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise ArchiveError(message)
+
+
+def load_json(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise ArchiveError(f"{path}: {error}") from error
+
+
+def canonical(value: Any) -> bytes:
+    return (json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n").encode()
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def sha256_bytes(value: bytes) -> str:
+    return hashlib.sha256(value).hexdigest()
+
+
+def git(root: Path, *arguments: str) -> bytes:
+    try:
+        return subprocess.check_output(["git", "-C", str(root), *arguments])
+    except subprocess.CalledProcessError as error:
+        raise ArchiveError(f"git {' '.join(arguments)} failed") from error
+
+
+def repository_paths(root: Path, commit: str) -> list[str]:
+    result = git(root, "ls-tree", "-r", "--name-only", commit).decode("utf-8")
+    return sorted(path for path in result.splitlines() if path)
+
+
+def release_version(root: Path) -> str:
+    package = load_json(root / "apps/desktop/package.json")
+    version = package.get("version")
+    require(isinstance(version, str) and version.count(".") == 2, "desktop package version must be X.Y.Z")
+    return version
+
+
+def source_url(policy: dict[str, Any], version: str) -> str:
+    return f"{policy['sourceBaseUrl']}/v{version}/source.tar.gz"
+
+
+def validate_policy(root: Path, policy_path: Path) -> dict[str, Any]:
+    policy = load_json(policy_path)
+    require(isinstance(policy, dict) and policy.get("schemaVersion") == 1, "unsupported release compliance policy")
+    require(isinstance(policy.get("sourceBaseUrl"), str) and policy["sourceBaseUrl"].startswith("https://"), "source base URL must be HTTPS")
+    return policy
+
+
+def validate_repository(root: Path, policy: dict[str, Any], commit: str) -> list[str]:
+    paths = repository_paths(root, commit)
+    for required in policy.get("requiredPaths", ()):
+        require(any(path == required or path.startswith(f"{required}/") for path in paths), f"missing required source path: {required}")
+    for notice in policy.get("notices", ()):
+        require(notice in paths, f"missing required notice: {notice}")
+    version = release_version(root)
+    expected_url = source_url(policy, version)
+    offer = (root / "SOURCE_OFFER.md").read_text(encoding="utf-8")
+    require(expected_url in offer, f"SOURCE_OFFER.md must contain {expected_url}")
+    require(f"Seventwos Workspace for Desktop {version}" in offer, "SOURCE_OFFER.md version mismatch")
+    require("Element" in (root / "NOTICE").read_text(encoding="utf-8"), "NOTICE must preserve upstream attribution")
+    require("Element" in (root / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8"), "third-party notices must preserve upstream attribution")
+    return paths
+
+
+def validate_scan_status(root: Path, policy: dict[str, Any], commit: str, status_path: Path | None) -> dict[str, Any]:
+    require(status_path is not None, "clean scanner status is required")
+    status = load_json(status_path)
+    scanner = policy["secretScanner"]
+    baseline = root / scanner["baseline"]
+    require(isinstance(status, dict) and status.get("schemaVersion") == 1, "unsupported scanner status")
+    require(status.get("result") == "clean", "secret scanner did not report a clean release tree")
+    require(status.get("commit") == commit, "secret scanner status commit mismatch")
+    require(status.get("scanner") == scanner["name"], "secret scanner mismatch")
+    require(status.get("version") == scanner["version"], "secret scanner version mismatch")
+    require(status.get("baseline") == scanner["baseline"], "secret scanner baseline mismatch")
+    require(baseline.is_file(), "secret scanner baseline is missing")
+    require(status.get("baselineSha256") == sha256(baseline), "secret scanner baseline hash mismatch")
+    return {
+        "scanner": scanner["name"],
+        "version": scanner["version"],
+        "commit": commit,
+        "baseline": scanner["baseline"],
+        "baselineDigest": sha256(baseline),
+        "result": "clean",
+    }
+
+
+def selected_bundle(root: Path) -> tuple[dict[str, Any], dict[str, Any], Path]:
+    state = load_json(root / ".seventwos/upstream-state.json")
+    require(state.get("humanReview", {}).get("status") == "approved", "upstream bundle approval is required for a release")
+    selected = state.get("selectedBundle")
+    require(isinstance(selected, dict), "no approved upstream bundle is selected")
+    evidence_id = selected.get("evidenceId")
+    require(isinstance(evidence_id, str) and evidence_id, "selected bundle evidence ID is missing")
+    evidence_path = root / ".seventwos/evidence" / f"{evidence_id}.json"
+    evidence = load_json(evidence_path)
+    require(evidence.get("evidenceId") == evidence_id, "selected bundle evidence ID mismatch")
+    candidate = evidence.get("candidate")
+    require(isinstance(candidate, dict), "selected bundle candidate evidence is missing")
+    for field in ("tag", "url", "sha256"):
+        require(selected.get(field) == candidate.get(field), f"selected bundle {field} differs from evidence")
+    return selected, candidate, evidence_path
+
+
+def sri_sha512(path: Path) -> str:
+    digest = hashlib.sha512(path.read_bytes()).digest()
+    return "sha512-" + base64.b64encode(digest).decode()
+
+
+def add_file(tar: tarfile.TarFile, name: str, content: bytes) -> None:
+    info = tarfile.TarInfo(name)
+    info.size = len(content)
+    info.mode = 0o644
+    info.mtime = 0
+    info.uid = info.gid = 0
+    info.uname = info.gname = "root"
+    tar.addfile(info, io.BytesIO(content))
+
+
+def generation_manifest(
+    root: Path,
+    policy: dict[str, Any],
+    commit: str,
+    repository_archive: bytes,
+    paths: list[str],
+    scan_status: Path | None,
+    upstream_source: Path | None,
+    web_bundle: Path | None,
+    native_source: Path | None,
+) -> dict[str, Any]:
+    version = release_version(root)
+    scan = validate_scan_status(root, policy, commit, scan_status)
+    manifest: dict[str, Any] = {
+        "schemaVersion": 1,
+        "format": "seventwos-corresponding-source-v1",
+        "version": version,
+        "sourceUrl": source_url(policy, version),
+        "repository": {
+            "commit": commit,
+            "digest": sha256_bytes(repository_archive),
+            "trackedFiles": len(paths),
+        },
+        "credentialScan": scan,
+        "notices": policy["notices"],
+    }
+    if upstream_source is None and web_bundle is None and native_source is None:
+        return manifest
+
+    selected, candidate, evidence_path = selected_bundle(root)
+    require(upstream_source is not None and upstream_source.is_file(), "approved upstream source archive is required")
+    require(web_bundle is not None and web_bundle.is_file(), "pinned web bundle is required")
+    require(native_source is not None and native_source.is_file(), "native dependency source archive is required")
+    require(sha256(web_bundle) == selected["sha256"], "web bundle digest does not match approved evidence")
+    source_evidence = candidate.get("provenance", {}).get("sourceArchive", {})
+    require(sha256(upstream_source) == source_evidence.get("sha256"), "upstream source archive digest does not match evidence")
+    native = policy["nativeSource"]
+    require(sri_sha512(native_source) == native["integrity"], "matrix-seshat source integrity mismatch")
+    manifest["webBundle"] = {
+        "tag": selected["tag"],
+        "url": selected["url"],
+        "bundleDigest": selected["sha256"],
+        "upstreamCommit": candidate["provenance"]["commitSha"],
+        "upstreamSourceDigest": sha256(upstream_source),
+        "evidencePath": evidence_path.relative_to(root).as_posix(),
+        "evidenceDigest": sha256(evidence_path),
+    }
+    manifest["nativeSource"] = {
+        "package": native["package"],
+        "version": native["version"],
+        "url": native["url"],
+        "packageDigest": sha256(native_source),
+        "integrity": native["integrity"],
+    }
+    return manifest
+
+
+def archive(args: argparse.Namespace) -> None:
     root = Path(args.root).resolve()
-    archive = Path(args.output)
+    policy_path = Path(args.policy).resolve() if args.policy else root / ".seventwos/release-compliance.json"
+    policy = validate_policy(root, policy_path)
     commit = git(root, "rev-parse", "HEAD").decode().strip()
-    files, modes = [], {}
-    for entry in git(root, "ls-tree", "-rz", "--full-tree", "HEAD").split(b"\0"):
-        if not entry:
-            continue
-        metadata, name = entry.split(b"\t", 1)
-        mode, kind, _object = metadata.split()
-        decoded = name.decode("utf-8", "surrogateescape")
-        if kind == b"blob":
-            files.append(decoded)
-            modes[decoded] = 0o755 if mode == b"100755" else 0o644
-    required = ("LICENSE-AGPL-3.0", "apps/desktop/package.json", "apps/desktop/src/updater.ts")
-    if not all(item in files for item in required):
-        raise SystemExit("source archive missing required AGPL files")
-    archive.parent.mkdir(parents=True, exist_ok=True)
-    with archive.open("wb") as raw_archive:
+    if args.commit:
+        require(args.commit == commit, "release commit is not the checked-out commit")
+    paths = validate_repository(root, policy, commit)
+    repository_archive = git(root, "-c", "core.autocrlf=false", "archive", "--format=tar", f"--prefix=repository/", commit)
+    manifest = generation_manifest(
+        root,
+        policy,
+        commit,
+        repository_archive,
+        paths,
+        Path(args.scan_status).resolve() if args.scan_status else None,
+        Path(args.upstream_source).resolve() if args.upstream_source else None,
+        Path(args.web_bundle).resolve() if args.web_bundle else None,
+        Path(args.native_source).resolve() if args.native_source else None,
+    )
+    version = release_version(root)
+    prefix = f"seventwos-desktop-{version}"
+    output = Path(args.output).resolve()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open("wb") as raw_archive:
         with gzip.GzipFile(filename="", mode="wb", fileobj=raw_archive, mtime=0) as compressed:
             with tarfile.open(fileobj=compressed, mode="w", format=tarfile.PAX_FORMAT) as tar:
-                for name in sorted(files):
-                    raw = git(root, "show", f"HEAD:{name}")
-                    info = tarfile.TarInfo(name)
-                    info.size = len(raw)
-                    info.mode = modes[name]
-                    info.mtime = 0
-                    info.uid = info.gid = 0
-                    info.uname = info.gname = "root"
-                    tar.addfile(info, io.BytesIO(raw))
-                notice = (json.dumps({"commit": commit, "license": "AGPL-3.0-only", "source_offer": "Corresponding source for distributed desktop binaries."}, sort_keys=True) + "\n").encode()
-                info = tarfile.TarInfo("SOURCE-OFFER.json")
-                info.size = len(notice)
-                info.mode = 0o644
-                info.mtime = 0
-                info.uid = info.gid = 0
-                info.uname = info.gname = "root"
-                tar.addfile(info, io.BytesIO(notice))
+                add_file(tar, f"{prefix}/repository.tar", repository_archive)
+                add_file(tar, f"{prefix}/generation-manifest.json", canonical(manifest))
+                for notice in policy["notices"]:
+                    add_file(tar, f"{prefix}/{notice}", (root / notice).read_bytes())
+                if args.release:
+                    add_file(tar, f"{prefix}/upstream/element-web.tar.gz", Path(args.upstream_source).read_bytes())
+                    add_file(tar, f"{prefix}/native/matrix-seshat.tgz", Path(args.native_source).read_bytes())
     if args.check:
-        with tarfile.open(archive, "r:gz") as tar:
-            missing = set(required) - set(tar.getnames())
-            if missing:
-                raise SystemExit(f"archive check failed: {sorted(missing)}")
-            tar.getmember("SOURCE-OFFER.json")
-    print(hashlib.sha256(archive.read_bytes()).hexdigest())
+        verify(output, root, policy, commit, release=args.release)
+    if args.manifest_output:
+        Path(args.manifest_output).resolve().write_bytes(canonical(manifest))
+
+
+def read_member(archive: tarfile.TarFile, suffix: str) -> bytes:
+    matches = [member for member in archive.getmembers() if member.name.endswith(suffix) and member.isfile()]
+    require(len(matches) == 1, f"archive must contain exactly one {suffix}")
+    extracted = archive.extractfile(matches[0])
+    require(extracted is not None, f"could not read {suffix}")
+    return extracted.read()
+
+
+def verify(archive_path: Path, root: Path, policy: dict[str, Any], commit: str, *, release: bool) -> None:
+    version = release_version(root)
+    with tarfile.open(archive_path, "r:gz") as archive:
+        for member in archive.getmembers():
+            path = PurePosixPath(member.name)
+            require(not path.is_absolute() and ".." not in path.parts, "unsafe archive path")
+            require(member.isfile(), f"archive contains a non-file member: {member.name}")
+        manifest = load_json_bytes(read_member(archive, "/generation-manifest.json"))
+        require(manifest.get("version") == version, "generation manifest version mismatch")
+        require(manifest.get("sourceUrl") == source_url(policy, version), "generation manifest source URL mismatch")
+        repository = read_member(archive, "/repository.tar")
+        exact = git(root, "-c", "core.autocrlf=false", "archive", "--format=tar", "--prefix=repository/", commit)
+        require(repository == exact, "repository.tar does not match the exact commit")
+        if release:
+            require(manifest.get("webBundle") is not None, "release source is missing web bundle provenance")
+            require(manifest.get("nativeSource") is not None, "release source is missing native source provenance")
+        for notice in policy["notices"]:
+            require(read_member(archive, f"/{notice}") == (root / notice).read_bytes(), f"notice mismatch: {notice}")
+
+
+def load_json_bytes(content: bytes) -> dict[str, Any]:
+    value = json.loads(content)
+    require(isinstance(value, dict), "generation manifest must be a JSON object")
+    return value
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", default=".")
+    parser.add_argument("--policy")
+    parser.add_argument("--output", required=True)
+    parser.add_argument("--commit")
+    parser.add_argument("--scan-status")
+    parser.add_argument("--release", action="store_true")
+    parser.add_argument("--upstream-source")
+    parser.add_argument("--web-bundle")
+    parser.add_argument("--native-source")
+    parser.add_argument("--manifest-output")
+    parser.add_argument("--check", action="store_true")
+    arguments = parser.parse_args()
+    try:
+        archive(arguments)
+        return 0
+    except (ArchiveError, OSError, tarfile.TarError, KeyError, TypeError, json.JSONDecodeError) as error:
+        print(f"source archive failed: {error}")
+        return 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

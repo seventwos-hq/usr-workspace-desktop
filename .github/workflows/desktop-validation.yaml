@@ -33,6 +33,9 @@ jobs:
                   python3 scripts/check-agent-state.py
                   python3 -m unittest scripts/tests/test_check_agent_state.py -v
 
+            - name: Scan exact release tree for credentials
+              run: bash scripts/release/scan-secrets.sh compliance-scan-status.json
+
             - name: Validate selective upstream policy
               env:
                   BASE_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event_name == 'push' && github.event.before || '' }}
@@ -83,7 +86,11 @@ jobs:
                   python3 -m unittest scripts/release/test_manifest.py -v
                   python3 scripts/release/check_notice.py apps/desktop/seventwos.com/release/config.json
                   python3 scripts/release/check_notice.py apps/desktop/seventwos.com/preview/config.json
-                  python3 scripts/release/source_archive.py --root . --output source-check.tar.gz --check
+                  python3 scripts/release/source_archive.py \
+                      --root . \
+                      --output source-check.tar.gz \
+                      --scan-status compliance-scan-status.json \
+                      --check
                   test -s source-check.tar.gz
 
             # Electron lazily installs on import; prepare it before parallel test workers.

@@ -11,7 +11,8 @@ COPY --from=pnpm /opt/pnpm /opt/pnpm
 RUN ln -s /opt/pnpm/pnpm /usr/local/bin/pnpm
 
 RUN apt-get update && \
-    apt-get -y install xvfb dbus-x11 x11-utils && \
+    apt-get -y install --no-install-recommends xvfb x11-utils dbus-x11 && \
+    mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix && \
     apt-get purge -y --auto-remove && \
     rm -rf /var/lib/apt/lists/* && \
     npm install -g pnpm@latest-11

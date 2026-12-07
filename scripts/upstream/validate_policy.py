@@ -310,9 +310,70 @@ def validate_ledger() -> None:
         require(isinstance(entry, dict), f"ledger line {line_number} must be an object")
         require(entry.get("sequence") == line_number, f"ledger line {line_number} has a non-contiguous sequence")
         require(entry.get("schemaVersion") == 1 and entry.get("eventId"), f"ledger line {line_number} is missing required identity")
+        validate_ledger_evidence_binding(entry, line_number)
         entries.append(entry)
     require(entries, "upstream ledger must contain at least one entry")
     require(len({entry["eventId"] for entry in entries}) == len(entries), "ledger event IDs must be unique")
+
+
+def validate_ledger_evidence_binding(entry: dict, line_number: int = 0) -> None:
+    binding = entry.get("evidencePath"), entry.get("evidenceSha256")
+    if binding == (None, None):
+        return
+    evidence_path_value, expected_evidence_sha = binding
+    require(
+        isinstance(evidence_path_value, str) and HEX_64.fullmatch(str(expected_evidence_sha)) is not None,
+        f"ledger line {line_number} evidence binding must include a path and SHA-256",
+    )
+    evidence_path = (ROOT / evidence_path_value).resolve()
+    require(
+        evidence_path.is_relative_to((POLICY_DIR / "evidence").resolve()) and evidence_path.is_file(),
+        f"ledger line {line_number} evidence path must be a file under .seventwos/evidence",
+    )
+    require(
+        sha256(evidence_path) == expected_evidence_sha,
+        f"ledger line {line_number} evidence SHA-256 mismatch: {evidence_path_value}",
+    )
+
+    manifest_path_value = entry.get("artifactManifestPath")
+    expected_manifest_sha = entry.get("artifactManifestSha256")
+    if manifest_path_value is None and expected_manifest_sha is None:
+        return
+    require(
+        isinstance(manifest_path_value, str) and HEX_64.fullmatch(str(expected_manifest_sha)) is not None,
+        f"ledger line {line_number} artifact binding must include a manifest path and SHA-256",
+    )
+    manifest_path = (ROOT / manifest_path_value).resolve()
+    require(
+        manifest_path.is_relative_to(evidence_path.parent) and manifest_path.is_file(),
+        f"ledger line {line_number} artifact manifest must stay beside its evidence",
+    )
+    require(
+        sha256(manifest_path) == expected_manifest_sha,
+        f"ledger line {line_number} artifact manifest SHA-256 mismatch: {manifest_path_value}",
+    )
+    manifest = load_json(manifest_path)
+    require(manifest.get("schemaVersion") == 1, f"ledger line {line_number} artifact manifest schema is unsupported")
+    require(manifest.get("evidenceId") == entry.get("evidenceId"), f"ledger line {line_number} artifact evidence ID mismatch")
+    artifacts = manifest.get("artifacts")
+    require(isinstance(artifacts, list) and artifacts, f"ledger line {line_number} artifact manifest is empty")
+    for artifact in artifacts:
+        require(isinstance(artifact, dict), f"ledger line {line_number} artifact entry must be an object")
+        artifact_path_value = artifact.get("path")
+        artifact_sha = artifact.get("sha256")
+        require(
+            isinstance(artifact_path_value, str) and HEX_64.fullmatch(str(artifact_sha)) is not None,
+            f"ledger line {line_number} artifact entry must include a path and SHA-256",
+        )
+        artifact_path = (ROOT / artifact_path_value).resolve()
+        require(
+            artifact_path.is_relative_to(evidence_path.parent) and artifact_path.is_file(),
+            f"ledger line {line_number} artifact path must stay in the evidence directory",
+        )
+        require(
+            sha256(artifact_path) == artifact_sha,
+            f"ledger line {line_number} artifact SHA-256 mismatch: {artifact_path_value}",
+        )
 
 
 def validate_append_only(base_ref: str | None, allow_ledger_introduction: bool = False) -> None:

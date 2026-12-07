@@ -1,0 +1,30 @@
+{
+    "schemaVersion": 1,
+    "evidenceId": "selected-element-web-v1.12.35",
+    "artifacts": [
+        {
+            "path": ".seventwos/evidence/selected-element-web-v1.12.35/desktop-welcome-after.png",
+            "sha256": "e5fbc400bbf167d57bea4b04ced68ea9c361085e7089db553c92221b3f64e81e"
+        },
+        {
+            "path": ".seventwos/evidence/selected-element-web-v1.12.35/desktop-error-after.png",
+            "sha256": "92be9b35741090bc8cd8f57f32051a710146a6a176f65b86d9981e3c41ca5c64"
+        },
+        {
+            "path": ".seventwos/evidence/selected-element-web-v1.12.35/packaged-brand-assets.png",
+            "sha256": "1876525dcb2a9f4ff18a1b6405f91da6f248b279ec86cbc4718c881c3c8aee8b"
+        },
+        {
+            "path": ".seventwos/evidence/selected-element-web-v1.12.35/network-evidence.json",
+            "sha256": "0f73749d7ec740e05c0b8e43e30861e081bfcaa604a4bf7567409e2e3bd62749"
+        },
+        {
+            "path": ".seventwos/evidence/selected-element-web-v1.12.35/package-evidence.json",
+            "sha256": "aaf1be67519dffab3804cc87d8c4f6f96b506278df9be06236aee927a48fc102"
+        },
+        {
+            "path": ".seventwos/evidence/selected-element-web-v1.12.35/native-package-evidence.json",
+            "sha256": "e847a49a861779b9828e8bbbac2f206aeb8d98c4b9d42acb9f80642abaf811fd"
+        }
+    ]
+}

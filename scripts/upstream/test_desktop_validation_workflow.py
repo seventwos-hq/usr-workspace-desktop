@@ -4,6 +4,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github/workflows/desktop-validation.yaml"
+PR_CHECK_WORKFLOW = ROOT / ".forgejo/workflows/pr-check.yml"
 PREPARE_WORKFLOW = ROOT / ".github/workflows/build_desktop_prepare.yaml"
 RELEASE_WORKFLOW = ROOT / ".github/workflows/seventwos-desktop-release.yml"
 MANUAL_WORKFLOW = ROOT / ".github/workflows/build_desktop_and_deploy.yaml"
@@ -51,6 +52,30 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
         pull_request = workflow.split("    pull_request:", 1)[1].split("    merge_group:", 1)[0]
         self.assertIn("- main", pull_request)
         self.assertNotIn("- develop", pull_request)
+
+    def test_workflow_yaml_is_linted_in_validation(self) -> None:
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("pnpm lint:workflows", workflow)
+        self.assertNotIn("action-validator --no", workflow)
+
+    def test_pnpm_cache_key_is_lockfile_stable(self) -> None:
+        workflow = PR_CHECK_WORKFLOW.read_text(encoding="utf-8")
+        cache = workflow.split("      - uses: actions/cache@v4", 1)[1].split(
+            "      - name: Report pnpm cache status", 1
+        )[0]
+        self.assertIn("path: /tmp/pnpm-store", cache)
+        self.assertIn("key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}", cache)
+        self.assertIn("restore-keys: pnpm-${{ runner.os }}-", cache)
+        self.assertEqual(cache.count("hashFiles('pnpm-lock.yaml')"), 1)
+
+    def test_validation_trigger_scopes_are_explicit(self) -> None:
+        triggers = WORKFLOW.read_text(encoding="utf-8").split("\non:\n", 1)[1].split(
+            "\nconcurrency:", 1
+        )[0]
+        self.assertIn('    push:\n        branches:\n            - "release/**"', triggers)
+        self.assertIn("    pull_request:\n        branches:\n            - main", triggers)
+        self.assertIn("    merge_group:\n        types:\n            - checks_requested", triggers)
+        self.assertEqual(triggers.count("    merge_group:"), 1)
 
     def test_prepare_fails_closed_and_verifies_the_head_tree(self) -> None:
         workflow = PREPARE_WORKFLOW.read_text(encoding="utf-8")

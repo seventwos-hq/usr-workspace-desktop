@@ -17,14 +17,14 @@ catalog:
     "@typescript/native": npm:typescript@7.0.2
     "@types/node": ts7.0
     # react
-    react: ^19.0.0
-    react-dom: ^19.0.0
-    "@types/react": ^19.2.10
+    react: ^19.3.1
+    react-dom: ^19.3.1
+    "@types/react": ^19.3.3
     "@types/react-dom": ^19.2.3
     # playwright
-    "@playwright/test": 1.64.1
-    "playwright-core": 1.64.1
-    serve: 14.2.6
+    "@playwright/test": 1.65.2
+    "playwright-core": 1.65.2
+    serve: 14.2.8
     # Compound
     "@vector-im/compound-design-tokens": 11.3.0
     "@vector-im/compound-web": "10.4.0"
@@ -35,19 +35,19 @@ catalog:
     # fonts
     "@fontsource/inter": 5.3.0
     # vite
-    vite: 8.3.6
+    vite: 8.4.1
     vite-plugin-node-polyfills: 0.28.0
     vite-plugin-svgr: 5.2.0
-    vitest: 5.0.5
-    "@vitest/coverage-v8": 5.0.5
-    "@vitest/browser-playwright": 5.0.5
-    "@vitest/ui": 5.0.5
-    "@vitejs/plugin-react": 6.1.2
+    vitest: 5.1.2
+    "@vitest/coverage-v8": 5.1.2
+    "@vitest/browser-playwright": 5.1.2
+    "@vitest/ui": 5.1.2
+    "@vitejs/plugin-react": 6.3.1
     unplugin-dts: 1.1.2
     # nx
     nx: 23.3.0
     # oxc
-    oxlint: 1.88.0
+    oxlint: 1.96.0
 
 catalogs:
     ts6:

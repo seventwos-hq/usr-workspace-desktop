@@ -33,8 +33,8 @@
         "coverage:diff": "diff-cover --config-file ../../diff-cover.toml coverage/lcov.info"
     },
     "devDependencies": {
-        "@microsoft/api-extractor": "^7.56.0",
-        "@types/sanitize-html": "2.16.1",
+        "@microsoft/api-extractor": "^7.60.2",
+        "@types/sanitize-html": "2.16.2",
         "@types/node": "catalog:ts6",
         "@typescript/native": "catalog:",
         "happy-dom": "^21.0.0",

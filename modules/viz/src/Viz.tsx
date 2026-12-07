@@ -10,10 +10,11 @@ import { type KeyboardEvent, type ReactNode, useId, useMemo, useRef, useState } 
 import type { Scalar, VizBlock } from "./schema";
 
 const COLORS = [
-    "var(--seventwos-viz-series-1,#2457A6)",
-    "var(--seventwos-viz-series-2,#B45309)",
-    "var(--seventwos-viz-series-3,#6D28D9)",
-    "var(--seventwos-viz-series-4,#047857)",
+    "var(--s2dl-dataviz-1,var(--seventwos-viz-series-1,#2457A6))",
+    "var(--s2dl-dataviz-2,var(--seventwos-viz-series-2,#B45309))",
+    "var(--s2dl-dataviz-3,var(--seventwos-viz-series-3,#6D28D9))",
+    "var(--s2dl-dataviz-4,var(--seventwos-viz-series-4,#047857))",
+    "var(--s2dl-dataviz-5,#B91C1C)",
 ];
 const num = (v: Scalar): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined),
     text = (v: Scalar): string => (v === null ? "" : String(v));
@@ -147,14 +148,14 @@ function Chart({ block, id }: { block: VizBlock; id: string }): ReactNode {
                         <g {...markProps(i, `${text(block.rows[i][0])}, ${block.columns[1] ?? "Value"}: ${v}`)} key={i}>
                             <path
                                 d={`M320 130 L${x1} ${y1} A92 92 0 ${end - start > Math.PI ? 1 : 0} 1 ${x2} ${y2} Z`}
-                                fill={COLORS[i % 4]}
+                                fill={COLORS[i % COLORS.length]}
                             />
                         </g>
                     );
                 })}
                 {block.rows.slice(0, 4).map((row, i) => (
                     <g key={`legend-${i}`} transform={`translate(430,${55 + i * 24})`} aria-hidden="true">
-                        <rect width="12" height="12" rx="2" fill={COLORS[i % 4]} />
+                        <rect width="12" height="12" rx="2" fill={COLORS[i % COLORS.length]} />
                         <text x="20" y="10" className="seventwos-viz__axis">
                             {Array.from(text(row[0])).slice(0, 18).join("")}
                         </text>
@@ -242,7 +243,7 @@ function Chart({ block, id }: { block: VizBlock; id: string }): ReactNode {
                                         1,
                                         block.kind === "stacked" ? Math.abs(y(sum) - y(n + sum)) : Math.abs(base - py),
                                     )}
-                                    fill={COLORS[si % 4]}
+                                    fill={COLORS[si % COLORS.length]}
                                 />
                             </g>
                         );
@@ -250,7 +251,7 @@ function Chart({ block, id }: { block: VizBlock; id: string }): ReactNode {
                     if (block.kind === "scatter")
                         return (
                             <g {...markProps(index, label)} key={`${ri}-${si}`}>
-                                <circle cx={px} cy={py} r="5" fill={COLORS[si % 4]} />
+                                <circle cx={px} cy={py} r="5" fill={COLORS[si % COLORS.length]} />
                             </g>
                         );
                     return (
@@ -258,7 +259,7 @@ function Chart({ block, id }: { block: VizBlock; id: string }): ReactNode {
                             {block.kind === "area" && ri > 0 && (
                                 <polygon
                                     points={`${x(ri - 1)},${base} ${x(ri - 1)},${prev} ${px},${py} ${px},${base}`}
-                                    fill={COLORS[si % 4]}
+                                    fill={COLORS[si % COLORS.length]}
                                     opacity=".22"
                                 />
                             )}
@@ -268,11 +269,11 @@ function Chart({ block, id }: { block: VizBlock; id: string }): ReactNode {
                                     y1={prev}
                                     x2={px}
                                     y2={py}
-                                    stroke={COLORS[si % 4]}
+                                    stroke={COLORS[si % COLORS.length]}
                                     strokeWidth="3"
                                 />
                             )}
-                            <circle cx={px} cy={py} r="3" fill={COLORS[si % 4]} />
+                            <circle cx={px} cy={py} r="3" fill={COLORS[si % COLORS.length]} />
                         </g>
                     );
                 }),

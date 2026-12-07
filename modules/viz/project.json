@@ -21,7 +21,8 @@
             "command": "vitest run --config vitest.config.ts --maxWorkers=2",
             "options": {
                 "cwd": "modules/viz"
-            }
+            },
+            "dependsOn": ["^build"]
         }
     }
 }

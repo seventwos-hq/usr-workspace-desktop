@@ -6,6 +6,10 @@
     "main": "lib/index.js",
     "exports": {
         ".": "./lib/index.js",
+        "./theme": {
+            "types": "./src/theme.ts",
+            "default": "./lib/theme.js"
+        },
         "./registry": {
             "types": "./src/registry/CanvasTabRegistry.ts",
             "default": "./lib/registry.js"

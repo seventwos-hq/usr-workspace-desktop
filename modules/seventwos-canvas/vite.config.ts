@@ -15,6 +15,7 @@ export default mergeConfig(baseConfig, {
         lib: {
             entry: {
                 index: fileURLToPath(import.meta.resolve("./src/index.tsx")),
+                theme: fileURLToPath(import.meta.resolve("./src/theme.ts")),
                 registry: fileURLToPath(import.meta.resolve("./src/registry/CanvasTabRegistry.ts")),
             },
             name: "seventwos-canvas",

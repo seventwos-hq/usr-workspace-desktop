@@ -29,7 +29,7 @@
     },
     "dependencies": {
         "@vector-im/compound-design-tokens": "^10.0.0",
-        "@vector-im/compound-web": "^9.0.0",
+        "@vector-im/compound-web": "^10.8.0",
         "matrix-widget-api": "^1.17.0",
         "styled-components": "^6.3.11",
         "zod": "^4.6.6"

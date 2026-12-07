@@ -8,8 +8,10 @@ Please see LICENSE files in the repository root for full details.
 import { useCallback, useMemo, useRef, useState, useEffect, type ChangeEvent, type ReactNode } from "react";
 import {
     MemoryStore,
-    type MemoryDocument,
     SMALL_LIMIT_BYTES,
+    OCR_REQUIRED_ERROR,
+    type MemoryDocument,
+    type MediumIntakeResult,
     validateUpload,
     type MemoryAdapter,
     type VaultAnswer,
@@ -20,13 +22,14 @@ import { VaultApiClient } from "../files/VaultApiClient";
 interface Props {
     tier?: CanvasTier;
     adapter?: MemoryAdapter;
+    localIntake?: (file: File) => Promise<MediumIntakeResult>;
     getAccessToken?: () => string | undefined | Promise<string | undefined>;
 }
 const LARGE_LIMIT_BYTES = 1024 ** 4;
 const formatUsage = (bytes: number, limitBytes: number): string =>
     `${(bytes / 1024 / 1024).toFixed(1)} MB of ${limitBytes === SMALL_LIMIT_BYTES ? "4 GB" : "1 TB"}`;
 
-export function FilesMemoryView({ tier = "small", adapter, getAccessToken }: Props): ReactNode {
+export function FilesMemoryView({ tier = "small", adapter, localIntake, getAccessToken }: Props): ReactNode {
     const resolvedAdapter = useMemo(
         () => adapter ?? new VaultApiClient({ accessToken: getAccessToken }),
         [adapter, getAccessToken],
@@ -78,14 +81,17 @@ export function FilesMemoryView({ tier = "small", adapter, getAccessToken }: Pro
         const file = event.target.files?.[0];
         if (!file) return;
         const error = validateUpload(file, store.usedBytes, limitBytes);
-        if (error) {
+        const mediumIntake = tier === "medium" ? localIntake : undefined;
+        const ocrRequired = error === OCR_REQUIRED_ERROR;
+        if (error && !(ocrRequired && mediumIntake)) {
             setNotice(error);
             event.target.value = "";
             return;
         }
         setBusy(true);
         try {
-            await store.upload(file);
+            const intake = ocrRequired && mediumIntake ? await mediumIntake(file) : undefined;
+            await store.upload(file, intake);
             setDocuments([...store.documents]);
             setUsedBytes(store.usedBytes);
             setNotice(`${file.name} added to Files & Memory.`);
@@ -192,7 +198,11 @@ export function FilesMemoryView({ tier = "small", adapter, getAccessToken }: Pro
                     className="seventwos-memory__input"
                     type="file"
                     aria-label="Upload text-native file"
-                    accept=".txt,.md,.markdown,.csv,.json,.pdf"
+                    accept={
+                        tier === "medium" && localIntake
+                            ? ".txt,.md,.markdown,.csv,.json,.pdf,image/*"
+                            : ".txt,.md,.markdown,.csv,.json,.pdf"
+                    }
                     onChange={upload}
                 />
             </header>

@@ -103,6 +103,20 @@ describe("VaultApiClient", () => {
         });
         await expect(offline.askDocuments("launch")).rejects.toThrow(/check your connection/i);
     });
+    it("serializes local Medium intake metadata with the upload", async () => {
+        const fetcher = vi.fn().mockResolvedValue(response(doc));
+        const client = new VaultApiClient({ fetcher, accessToken: "token" });
+        const intake = {
+            text: "Receipt total: $42",
+            tags: ["receipt"],
+            pipeline: ["PDFium", "PP-DocLayoutV3", "<=4B VLM", "gliner_small"] as const,
+        };
+
+        await client.uploadDocument(new File(["pdf"], "receipt.pdf", { type: "application/pdf" }), intake);
+
+        const form = fetcher.mock.calls[0][1].body as FormData;
+        expect(JSON.parse(form.get("intake") as string)).toEqual(intake);
+    });
     it("uses typed preview, upload, patch and delete endpoints", async () => {
         const fetcher = vi
             .fn()

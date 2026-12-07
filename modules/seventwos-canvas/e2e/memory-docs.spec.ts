@@ -16,9 +16,7 @@ test.describe("Files and Vault screenshots", () => {
             test(`${tier} ${viewport.name}`, async ({ page }) => {
                 await page.setViewportSize(viewport);
                 await page.goto(`${fixture}?tier=${tier}`);
-                await expect(
-                    page.getByRole("heading", { name: "Vault" }),
-                ).toBeVisible();
+                await expect(page.getByRole("heading", { name: "Vault", exact: true })).toBeVisible();
                 await page.screenshot({
                     path: `e2e/_results/memory-docs-${tier}-${viewport.name}.png`,
                     fullPage: true,

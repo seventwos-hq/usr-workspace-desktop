@@ -32,9 +32,14 @@ export interface VaultAnswer {
     answer: string;
     citations: Citation[];
 }
+export interface MediumIntakeResult {
+    text: string;
+    tags: string[];
+    pipeline: readonly string[];
+}
 export interface MemoryAdapter {
     listDocuments(): Promise<MemoryDocument[]>;
-    uploadDocument(file: File, body?: string): Promise<MemoryDocument>;
+    uploadDocument(file: File, body?: string | MediumIntakeResult): Promise<MemoryDocument>;
     askDocuments(question: string): Promise<VaultAnswer>;
     previewDocument?(id: string): Promise<MemoryDocument>;
     deleteDocument?(id: string): Promise<void>;
@@ -42,6 +47,7 @@ export interface MemoryAdapter {
 }
 export const SMALL_LIMIT_BYTES = 4 * 1024 * 1024 * 1024;
 export const MAX_UPLOAD_FILE_BYTES = 10 * 1024 * 1024;
+export const OCR_REQUIRED_ERROR = "Scanned documents need the Paid OCR add-on.";
 const TEXT_NATIVE_TYPES = new Set(["text/plain", "text/markdown", "text/csv", "application/pdf", "application/json"]);
 export function isTextNativeUpload(file: Pick<File, "name" | "type">): boolean {
     return TEXT_NATIVE_TYPES.has(file.type) || /\.(txt|md|markdown|csv|json|pdf)$/i.test(file.name);
@@ -51,13 +57,13 @@ export function validateUpload(
     usedBytes: number,
     limitBytes = SMALL_LIMIT_BYTES,
 ): string | undefined {
-    if (!isTextNativeUpload(file)) return "Scanned documents need the Paid OCR add-on.";
     if (file.size > MAX_UPLOAD_FILE_BYTES) return "Files must be 10 MB or smaller.";
     if (usedBytes + file.size > limitBytes) {
         return limitBytes === SMALL_LIMIT_BYTES
             ? "This upload exceeds the 4 GB Small Files & Memory limit."
             : "This upload exceeds your Files & Memory capacity.";
     }
+    if (!isTextNativeUpload(file)) return OCR_REQUIRED_ERROR;
 }
 const documents: MemoryDocument[] = [
     {
@@ -109,30 +115,35 @@ export class MockMemoryAdapter implements MemoryAdapter {
     public async listDocuments(): Promise<MemoryDocument[]> {
         return this.records.map((item) => ({ ...item, tags: [...item.tags] }));
     }
-    public async uploadDocument(file: File, body = ""): Promise<MemoryDocument> {
+    public async uploadDocument(file: File, body: string | MediumIntakeResult = ""): Promise<MemoryDocument> {
         const error = validateUpload(
             file,
             this.records.reduce((sum, item) => sum + item.sizeBytes, 0),
+            typeof body === "string" ? SMALL_LIMIT_BYTES : 1024 ** 4,
         );
-        if (error) throw new Error(error);
-        const text = body || (await file.text());
+        if (error && !(typeof body !== "string" && error === OCR_REQUIRED_ERROR)) throw new Error(error);
+        const text = typeof body === "string" ? body || (await file.text()) : body.text;
+        const isPdf = file.type.includes("pdf") || /\.pdf$/i.test(file.name);
+        if (isPdf && typeof body === "string" && !body.trim() && !/\/Font|\bBT\b|\bTj\b/i.test(text)) {
+            throw new Error(OCR_REQUIRED_ERROR);
+        }
         if (text.includes("\0")) throw new Error("Binary files cannot be uploaded as text-native documents.");
         const item: MemoryDocument = {
             id: crypto.randomUUID(),
             title: file.name.replace(/\.[^.]+$/, ""),
             collection: "Uploads",
-            tags: [],
-            kind: file.type.includes("pdf") ? "pdf" : "note",
-            summary: "Uploaded text-native document.",
+            tags: typeof body === "string" ? [] : [...body.tags],
+            kind: file.type.includes("pdf") ? "pdf" : file.type.startsWith("image/") ? "image" : "note",
+            summary: typeof body === "string" ? "Uploaded text-native document." : "Uploaded with local Medium intake.",
             body: text,
             owner: "You",
             updatedAt: new Date().toISOString().slice(0, 10),
             version: 1,
-            textNative: true,
+            textNative: typeof body === "string",
             sizeBytes: file.size,
         };
         this.records.unshift(item);
-        return { ...item, tags: [] };
+        return { ...item, tags: [...item.tags] };
     }
     public async askDocuments(question: string): Promise<VaultAnswer> {
         const keyword = question.match(/launch|capacity|voice|brand/i)?.[0].toLowerCase() ?? "__none__";
@@ -173,7 +184,7 @@ export class MemoryStore {
     public get usedBytes(): number {
         return this.documents.reduce((sum, item) => sum + item.sizeBytes, 0);
     }
-    public async upload(file: File, body?: string): Promise<void> {
+    public async upload(file: File, body?: string | MediumIntakeResult): Promise<void> {
         await this.adapter.uploadDocument(file, body);
         await this.load();
     }

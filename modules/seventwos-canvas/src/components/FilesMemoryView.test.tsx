@@ -12,6 +12,28 @@ import { FilesMemoryView } from "./FilesMemoryView";
 import { MockMemoryAdapter, type MemoryDocument } from "../files/MemoryAdapter";
 
 describe("FilesMemoryView", () => {
+    it("fails closed without a token when using the default vault adapter", async () => {
+        const getAccessToken = vi.fn(() => undefined);
+        const fetcher = vi.spyOn(globalThis, "fetch");
+        render(<FilesMemoryView tier="small" getAccessToken={getAccessToken} />);
+
+        expect(await screen.findByText("Sign in again to access Files & Memory.")).toBeInTheDocument();
+        expect(getAccessToken).toHaveBeenCalledOnce();
+        expect(fetcher).not.toHaveBeenCalled();
+        fetcher.mockRestore();
+    });
+    it("reads the token through the supplied getter for each vault request", async () => {
+        const getAccessToken = vi.fn(() => "canvas-token");
+        const fetcher = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValue(new Response(JSON.stringify({ documents: [] }), { status: 200 }));
+        render(<FilesMemoryView tier="small" getAccessToken={getAccessToken} />);
+
+        expect(await screen.findByText("Add your first document to Files & Memory.")).toBeInTheDocument();
+        expect(getAccessToken).toHaveBeenCalledOnce();
+        expect(new Headers(fetcher.mock.calls[0][1]?.headers).get("Authorization")).toBe("Bearer canvas-token");
+        fetcher.mockRestore();
+    });
     it("shows the plan-appropriate upload and storage limits", async () => {
         render(<FilesMemoryView tier="small" adapter={new MockMemoryAdapter()} />);
         expect(await screen.findByRole("heading", { name: "Vault" })).toBeInTheDocument();
@@ -32,7 +54,7 @@ describe("FilesMemoryView", () => {
             throw new Error("Files service unavailable (503).");
         };
         render(<FilesMemoryView tier="small" adapter={adapter} />);
-        expect(await screen.findByRole("status")).toHaveTextContent("Files service unavailable (503).");
+        expect(await screen.findByRole("alert")).toHaveTextContent("Files service unavailable (503).");
     });
     it("shows upload adapter failures", async () => {
         const adapter = new MockMemoryAdapter();
@@ -129,15 +151,114 @@ describe("FilesMemoryView", () => {
         expect(forecastFilter).not.toHaveAttribute("aria-pressed", "true");
     });
 
+    it("shows loading then an empty list state", async () => {
+        let finish: (value: MemoryDocument[]) => void = () => undefined;
+        const adapter = new MockMemoryAdapter();
+        adapter.listDocuments = () =>
+            new Promise((resolve) => {
+                finish = resolve;
+            });
+        render(<FilesMemoryView tier="medium" adapter={adapter} />);
+        expect(screen.getByRole("status")).toHaveTextContent("Loading documents");
+        finish([]);
+        expect(await screen.findByText("Add your first document to Files & Memory.")).toBeInTheDocument();
+    });
+    it("retries a failed list", async () => {
+        const adapter = new MockMemoryAdapter();
+        adapter.listDocuments = vi.fn().mockRejectedValueOnce(new Error("Try again")).mockResolvedValue([]);
+        render(<FilesMemoryView tier="medium" adapter={adapter} />);
+        const alert = await screen.findByRole("alert");
+        expect(alert).toHaveTextContent("Try again");
+        expect(screen.getAllByRole("alert")).toHaveLength(1);
+        expect(screen.queryByText("Add your first document to Files & Memory.")).not.toBeInTheDocument();
+        fireEvent.change(screen.getByLabelText("Upload text-native file"), {
+            target: { files: [new File(["scan"], "scan.png", { type: "image/png" })] },
+        });
+        expect(await screen.findByRole("status")).toHaveTextContent("Paid OCR add-on");
+        expect(screen.getByRole("alert")).toHaveTextContent("Try again");
+        expect(screen.queryByRole("status", { name: "Try again" })).not.toBeInTheDocument();
+        const retry = screen.getByRole("button", { name: "Retry" });
+        fireEvent.click(retry);
+        expect(await screen.findByText("Add your first document to Files & Memory.")).toBeInTheDocument();
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+    it("ignores stale load results and disables retry while loading", async () => {
+        let retryFinish: (value: MemoryDocument[]) => void = () => undefined;
+        const adapter = new MockMemoryAdapter();
+        adapter.listDocuments = vi
+            .fn()
+            .mockRejectedValueOnce(new Error("Try again"))
+            .mockImplementationOnce(
+                () =>
+                    new Promise((resolve) => {
+                        retryFinish = resolve;
+                    }),
+            );
+        const view = render(<FilesMemoryView tier="medium" adapter={adapter} />);
+        await screen.findByRole("alert");
+        fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+        expect(screen.getByRole("status")).toHaveTextContent("Loading documents");
+        expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+        view.unmount();
+        retryFinish([]);
+        expect(screen.queryByText("Add your first document to Files & Memory.")).not.toBeInTheDocument();
+    });
+    it("previews and deletes a document", async () => {
+        const adapter = new MockMemoryAdapter();
+        adapter.previewDocument = async (id) => (await adapter.listDocuments()).find((item) => item.id === id)!;
+        adapter.deleteDocument = vi.fn(async () => undefined);
+        render(<FilesMemoryView tier="medium" adapter={adapter} />);
+        await screen.findByText("Launch brief v2");
+        fireEvent.click(screen.getAllByRole("button", { name: "Preview" })[0]);
+        expect(await screen.findByLabelText("Preview Launch brief v2")).toBeInTheDocument();
+        fireEvent.click(screen.getAllByRole("button", { name: "Delete" })[0]);
+        fireEvent.click(screen.getByRole("button", { name: "Confirm delete" }));
+        expect(await screen.findByRole("status")).toHaveTextContent("Launch brief v2 deleted");
+        expect(adapter.deleteDocument).toHaveBeenCalledWith("launch-v2");
+    });
+
+    it("reports preview and delete failures without removing a document", async () => {
+        const adapter = new MockMemoryAdapter();
+        adapter.previewDocument = vi.fn().mockRejectedValue(new Error("Preview unavailable"));
+        adapter.deleteDocument = vi.fn().mockRejectedValue(new Error("Delete unavailable"));
+        render(<FilesMemoryView tier="medium" adapter={adapter} />);
+        await screen.findByText("Launch brief v2");
+
+        fireEvent.click(screen.getAllByRole("button", { name: "Preview" })[0]);
+        expect(await screen.findByRole("status")).toHaveTextContent("Preview unavailable");
+        expect(screen.queryByLabelText("Preview Launch brief v2")).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getAllByRole("button", { name: "Delete" })[0]);
+        fireEvent.click(screen.getByRole("button", { name: "Confirm delete" }));
+        expect(await screen.findByRole("status")).toHaveTextContent("Delete unavailable");
+        expect(screen.getByText("Launch brief v2")).toBeInTheDocument();
+    });
     it("uses the selected tier capacity for usage", async () => {
         const { container } = render(<FilesMemoryView tier="medium" adapter={new MockMemoryAdapter()} />);
         await screen.findByText("Launch brief v2");
 
         expect(screen.getByText(/ MB of 1 TB used/)).toBeInTheDocument();
-        expect(container.querySelector(".seventwos-memory__usage")).toHaveAttribute("aria-label", expect.stringMatching(/ MB of 1 TB$/));
+        expect(container.querySelector(".seventwos-memory__usage")).toHaveAttribute(
+            "aria-label",
+            expect.stringMatching(/ MB of 1 TB$/),
+        );
         const usageBar = container.querySelector<HTMLElement>(".seventwos-memory__usage > div");
         expect(usageBar).not.toBeNull();
         expect(Number.parseFloat(usageBar!.style.width)).toBeCloseTo((47104 / 1024 ** 4) * 100, 10);
+    });
+
+    it("rejects oversized uploads without calling the adapter", async () => {
+        const adapter = new MockMemoryAdapter();
+        adapter.uploadDocument = vi.fn();
+        render(<FilesMemoryView tier="medium" adapter={adapter} />);
+        await screen.findByText("Launch brief v2");
+        const file = new File(["oversized"], "oversized.txt", { type: "text/plain" });
+        Object.defineProperty(file, "size", { value: 10 * 1024 * 1024 + 1 });
+
+        fireEvent.change(screen.getByLabelText("Upload text-native file"), { target: { files: [file] } });
+
+        expect(await screen.findByRole("status")).toHaveTextContent("Files must be 10 MB or smaller.");
+        expect(adapter.uploadDocument).not.toHaveBeenCalled();
     });
 
     it("marks facts outdated and reports the OCR gate", async () => {

@@ -8,6 +8,7 @@ Please see LICENSE files in the repository root for full details.
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { FilesMemoryView } from "../src/components/FilesMemoryView";
+import { MockMemoryAdapter } from "../src/files/MemoryAdapter";
 import "../src/style.css";
 const tier = new URLSearchParams(location.search).get("tier") === "medium" ? "medium" : "small";
 const tokens: Record<string, string> = {
@@ -29,4 +30,4 @@ const tokens: Record<string, string> = {
     "--cpd-space-8x": "32px",
 };
 Object.entries(tokens).forEach(([k, v]) => document.documentElement.style.setProperty(k, v));
-createRoot(document.querySelector("#root")!).render(<FilesMemoryView tier={tier} />);
+createRoot(document.querySelector("#root")!).render(<FilesMemoryView tier={tier} adapter={new MockMemoryAdapter()} />);

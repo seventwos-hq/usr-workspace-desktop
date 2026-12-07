@@ -36,6 +36,8 @@ export interface MemoryAdapter {
     listDocuments(): Promise<MemoryDocument[]>;
     uploadDocument(file: File, body?: string): Promise<MemoryDocument>;
     askDocuments(question: string): Promise<VaultAnswer>;
+    previewDocument?(id: string): Promise<MemoryDocument>;
+    deleteDocument?(id: string): Promise<void>;
     markOutdated(id: string, outdated: boolean): Promise<MemoryDocument>;
 }
 export const SMALL_LIMIT_BYTES = 4 * 1024 * 1024 * 1024;
@@ -44,10 +46,18 @@ const TEXT_NATIVE_TYPES = new Set(["text/plain", "text/markdown", "text/csv", "a
 export function isTextNativeUpload(file: Pick<File, "name" | "type">): boolean {
     return TEXT_NATIVE_TYPES.has(file.type) || /\.(txt|md|markdown|csv|json|pdf)$/i.test(file.name);
 }
-export function validateUpload(file: Pick<File, "name" | "type" | "size">, usedBytes: number): string | undefined {
+export function validateUpload(
+    file: Pick<File, "name" | "type" | "size">,
+    usedBytes: number,
+    limitBytes = SMALL_LIMIT_BYTES,
+): string | undefined {
     if (!isTextNativeUpload(file)) return "Scanned documents need the Paid OCR add-on.";
     if (file.size > MAX_UPLOAD_FILE_BYTES) return "Files must be 10 MB or smaller.";
-    if (usedBytes + file.size > SMALL_LIMIT_BYTES) return "This upload exceeds the 4 GB Small Files & Memory limit.";
+    if (usedBytes + file.size > limitBytes) {
+        return limitBytes === SMALL_LIMIT_BYTES
+            ? "This upload exceeds the 4 GB Small Files & Memory limit."
+            : "This upload exceeds your Files & Memory capacity.";
+    }
 }
 const documents: MemoryDocument[] = [
     {
@@ -137,6 +147,16 @@ export class MockMemoryAdapter implements MemoryAdapter {
             citations: matches.slice(0, 1).map((item) => ({ id: item.id, title: item.title, excerpt: item.body })),
         };
     }
+    public async previewDocument(id: string): Promise<MemoryDocument> {
+        const item = this.records.find((record) => record.id === id);
+        if (!item) throw new Error("Document not found.");
+        return { ...item, tags: [...item.tags] };
+    }
+    public async deleteDocument(id: string): Promise<void> {
+        const index = this.records.findIndex((record) => record.id === id);
+        if (index < 0) throw new Error("Document not found.");
+        this.records.splice(index, 1);
+    }
     public async markOutdated(id: string, outdated: boolean): Promise<MemoryDocument> {
         const item = this.records.find((record) => record.id === id);
         if (!item) throw new Error("Document not found.");
@@ -159,6 +179,22 @@ export class MemoryStore {
     }
     public ask(question: string): Promise<VaultAnswer> {
         return this.adapter.askDocuments(question);
+    }
+    public async preview(id: string): Promise<MemoryDocument> {
+        return this.adapter.previewDocument
+            ? this.adapter.previewDocument(id)
+            : (this.documents.find((document) => document.id === id) ??
+                  Promise.reject(new Error("Document not found.")));
+    }
+    public async delete(id: string): Promise<void> {
+        if (this.adapter.deleteDocument) {
+            await this.adapter.deleteDocument(id);
+            await this.load();
+        } else {
+            const before = this.documents.length;
+            this.documents = this.documents.filter((document) => document.id !== id);
+            if (this.documents.length === before) throw new Error("Document not found.");
+        }
     }
     public async markOutdated(id: string, outdated: boolean): Promise<void> {
         await this.adapter.markOutdated(id, outdated);

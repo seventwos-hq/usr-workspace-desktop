@@ -10,6 +10,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import SeventwosCanvasModule from "./index";
 import { getCanvasTabRegistry, registerCanvasTab } from "./registry/CanvasTabRegistry";
 
+const getAccessToken = vi.fn(() => "test-module-token");
+
 vi.mock("./style.css", () => ({ default: {} }));
 vi.mock("./components/CanvasShell", () => ({ CanvasShell: (): ReactNode => null }));
 
@@ -25,7 +27,7 @@ describe("SeventwosCanvasModule", () => {
         const host = document.createElement("div");
         document.body.append(host);
         const render = vi.fn();
-        const api = { rootNode: host, createRoot: vi.fn(() => ({ render })) };
+        const api = { rootNode: host, createRoot: vi.fn(() => ({ render })), getAccessToken };
         await new SeventwosCanvasModule(api as never).load();
         await new Promise((resolve) => setTimeout(resolve));
         expect(render).toHaveBeenCalledOnce();
@@ -44,7 +46,7 @@ describe("SeventwosCanvasModule", () => {
         });
         const host = document.createElement("div");
         document.body.append(host);
-        const api = { rootNode: host, createRoot: vi.fn(() => ({ render: vi.fn() })) };
+        const api = { rootNode: host, createRoot: vi.fn(() => ({ render: vi.fn() })), getAccessToken };
 
         await new SeventwosCanvasModule(api as never).load();
 
@@ -60,6 +62,7 @@ describe("SeventwosCanvasModule", () => {
         const api = {
             rootNode: host,
             createRoot: vi.fn(() => ({ render })),
+            getAccessToken,
         };
 
         await new SeventwosCanvasModule(api as never).load();
@@ -78,6 +81,60 @@ describe("SeventwosCanvasModule", () => {
         expect(render).toHaveBeenCalledTimes(2);
     });
 
+    it("uses current-session authentication from the module API", async () => {
+        const host = document.createElement("div");
+        document.body.append(host);
+        const getItem = vi.spyOn(Storage.prototype, "getItem");
+        const getAccessToken = vi.fn(() => "module-token");
+        const render = vi.fn();
+        const api = { rootNode: host, createRoot: vi.fn(() => ({ render })), getAccessToken };
+
+        await new SeventwosCanvasModule(api as never).load();
+        await new Promise((resolve) => setTimeout(resolve));
+
+        expect(getItem).not.toHaveBeenCalled();
+        const canvas = render.mock.calls[0][0];
+        expect(canvas.props.getAccessToken()).toBe("module-token");
+        expect(getAccessToken).toHaveBeenCalledOnce();
+        getItem.mockRestore();
+    });
+
+    it("defers files authentication failure until a vault request needs it", async () => {
+        const host = document.createElement("div");
+        document.body.append(host);
+        const render = vi.fn();
+        const api = { rootNode: host, createRoot: vi.fn(() => ({ render })) };
+
+        await expect(new SeventwosCanvasModule(api as never).load()).resolves.toBeUndefined();
+        await vi.waitFor(() => expect(render).toHaveBeenCalledOnce());
+        const canvas = render.mock.calls[0][0];
+
+        expect(() => canvas.props.getAccessToken()).toThrow(
+            "The module API does not provide current-session authentication for Files & Memory.",
+        );
+    });
+
+    it("does not treat unsupported client fields as module authentication", async () => {
+        const host = document.createElement("div");
+        document.body.append(host);
+        const getAccessToken = vi.fn(() => "client-token");
+        const render = vi.fn();
+        const api = {
+            rootNode: host,
+            createRoot: vi.fn(() => ({ render })),
+            client: { getAccessToken },
+        };
+
+        await new SeventwosCanvasModule(api as never).load();
+        await vi.waitFor(() => expect(render).toHaveBeenCalledOnce());
+
+        const canvas = render.mock.calls[0][0];
+        expect(() => canvas.props.getAccessToken()).toThrow(
+            "The module API does not provide current-session authentication for Files & Memory.",
+        );
+        expect(getAccessToken).not.toHaveBeenCalled();
+    });
+
     it("disposes the previous root and listener when load is repeated", async () => {
         const host = document.createElement("div");
         document.body.append(host);
@@ -87,6 +144,7 @@ describe("SeventwosCanvasModule", () => {
         const secondUnmount = vi.fn();
         const api = {
             rootNode: host,
+            getAccessToken,
             createRoot: vi
                 .fn()
                 .mockReturnValueOnce({ render: firstRender, unmount: firstUnmount })
@@ -114,7 +172,11 @@ describe("SeventwosCanvasModule", () => {
         const unmount = vi.fn(() => {
             throw new Error("already unmounted");
         });
-        const api = { rootNode: host, createRoot: vi.fn(() => ({ render: vi.fn(), unmount })) };
+        const api = {
+            rootNode: host,
+            createRoot: vi.fn(() => ({ render: vi.fn(), unmount })),
+            getAccessToken,
+        };
 
         await expect(new SeventwosCanvasModule(api as never).load()).resolves.toBeUndefined();
         await new SeventwosCanvasModule(api as never).load();
@@ -128,6 +190,7 @@ describe("SeventwosCanvasModule", () => {
         const api = {
             rootNode: document.createElement("div"),
             createRoot: vi.fn(() => ({ render: vi.fn() })),
+            getAccessToken,
         };
 
         await new SeventwosCanvasModule(api as never).load();
@@ -139,7 +202,7 @@ describe("SeventwosCanvasModule", () => {
     it("does not adopt a CSS import that is not a CSSStyleSheet", async () => {
         const host = document.createElement("div");
         document.body.append(host);
-        const api = { rootNode: host, createRoot: vi.fn(() => ({ render: vi.fn() })) };
+        const api = { rootNode: host, createRoot: vi.fn(() => ({ render: vi.fn() })), getAccessToken };
 
         await expect(new SeventwosCanvasModule(api as never).load()).resolves.toBeUndefined();
     });

@@ -17,6 +17,7 @@ export interface CanvasViewProps {
     tasks?: Task[];
     api?: Api;
     tier?: CanvasTier;
+    getAccessToken?: () => string | undefined | Promise<string | undefined>;
 }
 export interface CanvasTab {
     id: string;

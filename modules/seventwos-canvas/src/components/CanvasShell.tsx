@@ -17,12 +17,14 @@ interface Props {
     api?: Api;
     tier?: CanvasTier;
     registry?: CanvasTabRegistry;
+    getAccessToken: () => string | undefined | Promise<string | undefined>;
 }
 export function CanvasShell({
     tasks = EMPTY_TASKS,
     api,
     tier = "small",
     registry = DEFAULT_REGISTRY,
+    getAccessToken,
 }: Props): ReactNode {
     const tabs = registry.list(tier);
     const [active, setActive] = useState(tabs[0]?.id);
@@ -85,7 +87,7 @@ export function CanvasShell({
                     ))}
                 </nav>
                 <main className="seventwos-canvas__view">
-                    <View tasks={tasks} api={api} tier={tier} />
+                    <View tasks={tasks} api={api} tier={tier} getAccessToken={getAccessToken} />
                 </main>
             </aside>
         </>

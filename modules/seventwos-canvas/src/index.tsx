@@ -15,6 +15,19 @@ import style from "./style.css" with { type: "css" };
 const ownerKey = Symbol.for("seventwos.canvasOwner");
 type CanvasOwner = { root: Root; dispose(): void };
 type OwnedCanvasMount = HTMLElement & { [ownerKey]?: unknown };
+type AccessTokenApi = Api & {
+    getAccessToken?: () => string | undefined | Promise<string | undefined>;
+};
+
+function getAccessTokenFromModuleApi(api: AccessTokenApi): () => string | undefined | Promise<string | undefined> {
+    if (typeof api.getAccessToken !== "function") {
+        return () => {
+            throw new Error("The module API does not provide current-session authentication for Files & Memory.");
+        };
+    }
+    const getAccessToken = api.getAccessToken.bind(api);
+    return () => getAccessToken();
+}
 
 function isCanvasOwner(value: unknown): value is CanvasOwner {
     if (!value || typeof value !== "object") return false;
@@ -56,7 +69,11 @@ class SeventwosCanvasModule implements Module {
         const root = this.api.createRoot(mount);
         let active = true;
         let scheduled = false;
-        const render = (): void => root.render(<CanvasShell api={this.api} tasks={store.tasks} registry={registry} />);
+        const getAccessToken = getAccessTokenFromModuleApi(this.api);
+        const render = (): void =>
+            root.render(
+                <CanvasShell api={this.api} tasks={store.tasks} registry={registry} getAccessToken={getAccessToken} />,
+            );
         const scheduleRender = (): void => {
             if (!active || scheduled) return;
             scheduled = true;

@@ -5,8 +5,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 Please see LICENSE files in the repository root for full details.
 */
 
-import { describe, expect, it } from "vitest";
-import { MockMemoryAdapter, MemoryStore, MAX_UPLOAD_FILE_BYTES, SMALL_LIMIT_BYTES, validateUpload } from "./MemoryAdapter";
+import { describe, expect, it, vi } from "vitest";
+import {
+    MockMemoryAdapter,
+    MemoryStore,
+    MAX_UPLOAD_FILE_BYTES,
+    SMALL_LIMIT_BYTES,
+    validateUpload,
+} from "./MemoryAdapter";
 
 describe("MemoryStore", () => {
     it("uploads text-native files and reports Small capacity", async () => {
@@ -19,10 +25,14 @@ describe("MemoryStore", () => {
     it("gates scanned files to the Paid OCR add-on", () => {
         expect(validateUpload({ name: "receipt.png", type: "image/png", size: 12 }, 0)).toContain("Paid OCR");
     });
-    it("enforces the 4 GB Small limit", () => {
+    it("enforces the selected tier limit", () => {
+        const mediumLimit = 1024 ** 4;
         expect(validateUpload({ name: "brief.txt", type: "text/plain", size: 2 }, SMALL_LIMIT_BYTES - 1)).toContain(
             "4 GB",
         );
+        expect(
+            validateUpload({ name: "brief.txt", type: "text/plain", size: 2 }, SMALL_LIMIT_BYTES - 1, mediumLimit),
+        ).toBeUndefined();
     });
     it("rejects files larger than the per-file limit before reading them", async () => {
         const file = new File(["oversized"], "oversized.txt", { type: "text/plain" });
@@ -41,6 +51,22 @@ describe("MemoryStore", () => {
         await store.load();
         await expect(store.ask("What changed in launch?")).resolves.toMatchObject({ citations: [{ id: "launch-v2" }] });
         await expect(store.ask("What is capacity?")).resolves.toMatchObject({ citations: [] });
+    });
+    it("keeps local deletion when the adapter has no delete endpoint", async () => {
+        const adapter = new MockMemoryAdapter();
+        const store = new MemoryStore({
+            listDocuments: adapter.listDocuments.bind(adapter),
+            uploadDocument: adapter.uploadDocument.bind(adapter),
+            askDocuments: adapter.askDocuments.bind(adapter),
+            markOutdated: adapter.markOutdated.bind(adapter),
+        });
+        await store.load();
+        adapter.listDocuments = vi.fn().mockRejectedValue(new Error("load should not run"));
+
+        await store.delete("launch-v2");
+
+        expect(store.documents.map((document) => document.id)).not.toContain("launch-v2");
+        expect(adapter.listDocuments).not.toHaveBeenCalled();
     });
     it("rejects attempts to mark a missing document outdated", async () => {
         const store = new MemoryStore(new MockMemoryAdapter());

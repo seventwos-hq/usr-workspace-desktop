@@ -69,7 +69,7 @@ type Writable<T> = NonNullable<
 >;
 
 // Load the default variant as a base configuration
-const DEFAULT_VARIANT = path.join("seventwos.com", "release", "build.json");
+const DEFAULT_VARIANT = path.join(import.meta.dirname, "seventwos.com", "release", "build.json");
 let variant: Variant = JSON.parse(fs.readFileSync(DEFAULT_VARIANT, "utf8"));
 
 /**

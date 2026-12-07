@@ -1,0 +1,4 @@
+# Evidence JSON is hash-bound in the append-only upstream ledger. Keep exact bytes
+# across platforms so Git checkout normalization cannot invalidate its digests.
+.seventwos/evidence/selected-element-web-v1.12.35.json -text
+.seventwos/evidence/selected-element-web-v1.12.35/*.json -text

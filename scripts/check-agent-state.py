@@ -22,22 +22,28 @@ def run_git(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
 
 
 def main() -> int:
-    tracked = run_git("ls-files", "--", ".agent").stdout.splitlines()
-    if tracked:
-        print("Tracked working-state paths are forbidden:", file=sys.stderr)
-        print("\n".join(f"  {path}" for path in tracked), file=sys.stderr)
-        return 1
-
-    for path in (".agent/", ".agent/state.md"):
-        ignored = run_git("check-ignore", "-v", "--", path, check=False)
-        source = ignored.stdout.split(":", 2)
-        if (
-            ignored.returncode != 0
-            or len(source) != 3
-            or Path(source[0]) != Path(".gitignore")
-        ):
-            print(f"{path} must be ignored by a root .gitignore rule", file=sys.stderr)
+    try:
+        tracked = run_git("ls-files", "--", ".agent").stdout.splitlines()
+        if tracked:
+            print("Tracked working-state paths are forbidden:", file=sys.stderr)
+            print("\n".join(f"  {path}" for path in tracked), file=sys.stderr)
             return 1
+
+        for path in (".agent/", ".agent/state.md"):
+            ignored = run_git("check-ignore", "-v", "--", path, check=False)
+            source = ignored.stdout.split(":", 2)
+            if (
+                ignored.returncode != 0
+                or len(source) != 3
+                or not all(source)
+                or Path(source[0]) != Path(".gitignore")
+            ):
+                print(f"{path} must be ignored by a root .gitignore rule", file=sys.stderr)
+                return 1
+    except (OSError, subprocess.CalledProcessError) as error:
+        detail = error.stderr.strip() if isinstance(error, subprocess.CalledProcessError) and error.stderr else str(error)
+        print(f"Unable to verify repository-local working state: {detail}", file=sys.stderr)
+        return 1
 
     print("Repository-local working state is untracked and ignored.")
     return 0

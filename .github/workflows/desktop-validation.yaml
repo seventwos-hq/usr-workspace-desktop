@@ -31,7 +31,7 @@ jobs:
             - name: Check repository-local working state
               run: |
                   python3 scripts/check-agent-state.py
-                  python3 -m unittest scripts/test_check_agent_state.py -v
+                  python3 -m unittest scripts/tests/test_check_agent_state.py -v
 
             - name: Validate selective upstream policy
               env:

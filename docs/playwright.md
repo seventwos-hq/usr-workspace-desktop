@@ -368,6 +368,8 @@ When you need to update screenshot baselines (e.g., after intentional UI changes
 pnpm run test:playwright:screenshots
 ```
 
+The container entrypoint owns the display lifecycle: it starts Xvfb, waits for the display socket to become ready, runs Playwright inside a DBus session, and forwards the process exit status after cleaning up Xvfb. It accepts the full Playwright argument list, so focused runs can use `playwright/e2e/launch/launch.spec.ts --grep='--no-update' --repeat-each=3`; the tests still run without updating screenshot snapshots unless `--update-snapshots` is explicitly passed.
+
 **Important:** Always use this command to update screenshots rather than running tests locally with `--update-snapshots`.
 
 **Why?** Screenshots must be rendered in a consistent Linux Docker environment because:

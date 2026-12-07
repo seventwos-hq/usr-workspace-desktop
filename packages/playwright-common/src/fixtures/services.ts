@@ -1,7 +1,7 @@
 /*
 Copyright 2024-2025 New Vector Ltd.
 
-SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
+SPDX-License-Identifier: AGPL-3.0-only
 Please see LICENSE files in the repository root for full details.
 */
 
@@ -126,9 +126,8 @@ export const test = base.extend<TestFixtures, WorkerOptions & Services>({
 
     synapseConfig: [{}, { scope: "worker" }],
     _homeserver: [
-        async ({}, use) => {
-            // The log consumer is attached by `homeserver`, as testcontainers only keeps the last one registered.
-            const container = new SynapseContainer();
+        async ({ logger }, use) => {
+            const container = new SynapseContainer().withLogConsumer(logger.getConsumer("synapse"));
             await use(container);
         },
         { scope: "worker" },
@@ -163,13 +162,7 @@ export const test = base.extend<TestFixtures, WorkerOptions & Services>({
         homeserver.setRequest(request);
         await logger.onTestStarted(context);
         await use(context);
-        try {
-            await homeserver.onTestFinished(testInfo);
-        } catch (e) {
-            // The test itself passed, so the logger would not attach the logs which explain this failure
-            await logger.attachLogs(testInfo);
-            throw e;
-        }
         await logger.onTestFinished(testInfo);
+        await homeserver.onTestFinished(testInfo);
     },
 });

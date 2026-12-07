@@ -1,4 +1,4 @@
-![Build](https://github.com/seventwos-hq/usr-workspace-desktop/actions/workflows/build_desktop_and_deploy.yaml/badge.svg)
+![Build](https://github.com/seventwos-app/usr-workspace-desktop/actions/workflows/build_desktop_and_deploy.yaml/badge.svg)
 
 # Seventwos Workspace for Desktop
 
@@ -21,27 +21,8 @@ every build must opt in to an exact upstream release or provide a separately ver
 
 ```
 # Fetch and verify an exact signed upstream release, then apply the Seventwos release config.
-pnpm run fetch --cfgdir seventwos.com/release v1.12.35
+pnpm run fetch --cfgdir seventwos.com/release v1.12.27
 ```
-
-For QA, use the already-signed production `0.1.0` MSI so testing covers the exact customer artifact. Keep the QA
-homeserver in a local config file that is not committed, then supply it at launch with `--config` or
-`SEVENTWOS_WORKSPACE_DESKTOP_CONFIG_JSON`. Also select a dedicated `--profile-dir` so QA cannot read or modify an
-existing production account or crypto store:
-
-```powershell
-$env:SEVENTWOS_WORKSPACE_DESKTOP_CONFIG_JSON = "C:\qa\config.json"
-& "Seventwos Workspace.exe" --profile-dir "C:\qa\profile"
-```
-
-The equivalent explicit argument form is:
-
-```powershell
-& "Seventwos Workspace.exe" --config "C:\qa\config.json" --profile-dir "C:\qa\profile"
-```
-
-Do not create QA-specific signed packages or commit QA deployment hostnames. When a new signed artifact is genuinely
-required, use the tag-gated `desktop-v*` release workflow instead.
 
 Importing the upstream release key is a separate, explicit operation:
 
@@ -112,42 +93,32 @@ cp /path/to/my/config.json myconfig/
 pnpm run fetch --cfgdir myconfig
 ```
 
-The checked-in production `release` and `preview` variants intentionally provide no homeserver, identity server,
-telemetry, rageshake, maps, call, or Scalar endpoints. Add only operated Seventwos services in an explicit runtime
-config. The planned update endpoint is `https://workspace.seventwos.com/desktop/update/`, but automatic updates remain
-disabled unless `enable_auto_update` is deliberately set to `true` after that service is operational.
+The checked-in Seventwos variants intentionally provide no homeserver, identity server, telemetry, rageshake, maps,
+call, or Scalar endpoints. Add only operated Seventwos services in an explicit config. The planned update endpoint is
+`https://workspace.seventwos.org/desktop/update/`, but automatic updates remain disabled unless
+`enable_auto_update` is deliberately set to `true` after that service is operational.
 
 # Release readiness workflow
 
-`Build Seventwos Desktop Artifacts` is manual and artifact-only. It builds unsigned packages and never publishes them.
-It has no release-event trigger, deployment permissions, Element credentials, Element package-service integration,
-or inherited secret or OIDC access. `Publish Seventwos Desktop Release` is tag-gated and uses the `desktop-release`
-GitHub environment for its Windows signing job. The job authenticates with GitHub OIDC through the pinned
-`azure/login` action and Azure Artifact Signing account `s2-artifact-signing`, public-trust profile
-`s2-desktop-public-v1`, endpoint `https://jpe.codesigning.azure.net/`, and publisher `Seventwos Pte Ltd`.
+`Build Seventwos Desktop Artifacts` has two deliberately separate paths. Manual runs require an exact upstream web
+bundle HTTPS URL and SHA-256 digest and produce an unsigned artifact-only candidate. Immutable `vX.Y.Z` tag runs derive
+the approved bundle from `.seventwos` state, reject input overrides, build every supported installer, generate the
+corresponding-source archive, and bind source and installer hashes in an unsigned integrity manifest.
 
-The reusable Windows build fails closed unless the selected `azure` mode is fully configured or `legacy` mode is
-explicitly selected with both the certificate subject and thumbprint. Before upload, every release MSI and unpacked
-`Seventwos Workspace*.exe` must have an Authenticode-`Valid` signature, an RFC3161 timestamp, the exact expected
-publisher CN, and either the Microsoft Identity Verification / Trusted Signing issuer chain or the selected legacy
-thumbprint. Azure Artifact Signing certificates are short-lived, so timestamp verification is required to preserve
-signature validity after certificate expiry.
+The tag path uploads release candidates but does not sign, create a GitHub release, deploy to
+`downloads.seventwos.com`, or add credentials. Production signing and publication remain separately authorised and
+must use the exact uploaded artifacts and manifest; see [release/README.md](../../release/README.md).
 
 `Desktop Validation` is the required release-branch, PR, and merge-queue safety gate. It runs desktop source and script
-type checks, validates the remaining workflow definitions and checked-in Seventwos JSON configs, and runs the desktop
-unit suite. It does not fetch a web bundle, package applications, sign artifacts, publish releases, or contact
-deployment services.
+type checks, validates the remaining workflow definitions and checked-in Seventwos JSON configs, runs the release
+compliance failure-path tests, and runs the desktop unit suite. It does not fetch a web bundle, package applications,
+sign artifacts, publish releases, or contact deployment services.
 
-There are no repository signing secrets or Key Vault dependencies. The protected `desktop-release` environment owns
-the OIDC service-principal identifiers (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and
-`AZURE_SUBSCRIPTION_ID`) as environment secrets, alongside the signing variables (`AZURE_SIGNING_ENDPOINT`,
-`AZURE_SIGNING_ACCOUNT`, `AZURE_SIGNING_PROFILE`, and `AZURE_SIGNING_PUBLISHER_NAME`). The reusable Windows build
-receives exactly these three identifier secrets from the release caller without inheriting other release secrets.
-The service principal receives only `Artifact Signing Certificate Profile Signer` on the signing account. Do not
-add client secrets, signing certificates, private keys, or Key Vault access.
+No signing secrets are accepted because Seventwos does not yet have Apple or Windows signing accounts. When those
+accounts exist, add signing in a reviewed change using protected environments and Seventwos-prefixed secrets only.
+Do not add credentials to this repository.
 
-Local Windows builds can use the Azure signing variables after authenticating Azure CLI, or they can retain the legacy
-certificate-store variables `SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME` and
+Windows package builds accept `SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME` and
 `SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT`. Linux package builds accept
 `SEVENTWOS_WORKSPACE_DEBIAN_CHANGELOG`. The inherited `ED_SIGNTOOL_SUBJECT_NAME`,
 `ED_SIGNTOOL_THUMBPRINT`, and `ED_DEBIAN_CHANGELOG` names remain fallback aliases for compatibility with existing
@@ -185,7 +156,7 @@ See this repository's translation workflow and developer documentation when they
 
 If you run into any bugs or have feedback you'd like to share, please let us know on GitHub.
 
-To help avoid duplicate issues, please [view existing issues](https://github.com/seventwos-hq/usr-workspace-desktop/issues?q=is%3Aopen+is%3Aissue+sort%3Areactions-%2B1-desc) first or [create a new issue](https://github.com/seventwos-hq/usr-workspace-desktop/issues/new/choose) if you cannot find it.
+To help avoid duplicate issues, please [view existing issues](https://github.com/seventwos-app/usr-workspace-desktop/issues?q=is%3Aopen+is%3Aissue+sort%3Areactions-%2B1-desc) first or [create a new issue](https://github.com/seventwos-app/usr-workspace-desktop/issues/new/choose) if you cannot find it.
 
 ## Copyright & License
 
@@ -195,6 +166,6 @@ Copyright (c) 2017 Vector Creations Ltd
 
 Copyright (c) 2017-2025 New Vector Ltd
 
-This application is maintained as Seventwos Workspace for Desktop. We license the repository-owned code under the GNU Affero General Public License v3 only. See [LICENSE-AGPL-3.0](https://github.com/seventwos-hq/usr-workspace-desktop/blob/main/LICENSE-AGPL-3.0) for the applicable terms.
+This application is maintained as Seventwos Workspace for Desktop. We license the repository-owned code under the GNU Affero General Public License v3 only. See [LICENSE-AGPL-3.0](https://github.com/seventwos-app/usr-workspace-desktop/blob/develop/LICENSE-AGPL-3.0) for the applicable terms.
 
 Unless required by applicable law or agreed to in writing, software is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.

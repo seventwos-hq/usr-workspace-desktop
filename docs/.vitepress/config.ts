@@ -24,7 +24,7 @@ function customPathResolver(href: string, currentPath: string): string {
             return `../docs/index.md#${fragment}`;
 
         default:
-            return `https://github.com/seventwos-hq/usr-workspace-desktop/blob/main/${href.split("/").pop()}`;
+            return `https://github.com/seventwos-app/usr-workspace-desktop/blob/develop/${href.split("/").pop()}`;
     }
 }
 
@@ -60,7 +60,7 @@ export default withMermaid({
     themeConfig: {
         nav: [
             { text: "Home", link: "/" },
-            { text: "Website", link: "https://seventwos.com" },
+            { text: "Website", link: "https://seventwos.org" },
         ],
 
         search: {
@@ -144,6 +144,6 @@ export default withMermaid({
             },
         ],
 
-        socialLinks: [{ icon: "github", link: "https://github.com/seventwos-hq/usr-workspace-desktop" }],
+        socialLinks: [{ icon: "github", link: "https://github.com/seventwos-app/usr-workspace-desktop" }],
     },
 });

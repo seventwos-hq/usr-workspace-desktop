@@ -1,6 +1,6 @@
 # This workflow relies on actions/cache to store the hak dependency artifacts as they take a long time to build
 # Due to this extra care must be taken to only ever run all build_* scripts against the same branch to ensure
-# the correct cache scoping, and additional care must be taken to not run untrusted actions on the protected main branch.
+# the correct cache scoping, and additional care must be taken to not run untrusted actions on the develop branch.
 on:
     workflow_call:
         inputs:
@@ -93,7 +93,7 @@ jobs:
               with:
                   persist-credentials: false
 
-            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+            - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
               with:
                   name: ${{ inputs.prepare-artifact-name }}
                   path: apps/desktop
@@ -106,8 +106,8 @@ jobs:
                   path: |
                       apps/desktop/.hak
 
-            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+            - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+            - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
               with:
                   node-version-file: apps/desktop/.node-version
                   cache: "pnpm"
@@ -121,32 +121,20 @@ jobs:
 
             - name: Build Natives
               if: steps.cache.outputs.cache-hit != 'true'
+              working-directory: apps/desktop
               run: |
-                  DOCKER_BUILDKIT=1 docker build \
-                    --platform "linux/$ARCH" \
-                    -f apps/desktop/dockerbuild/Dockerfile \
-                    -t "desktop-hak-build:$ARCH" \
-                    apps/desktop
-                  docker run --rm \
-                    --platform "linux/$ARCH" \
-                    -e SQLCIPHER_BUNDLED="$SQLCIPHER_BUNDLED" \
-                    -v "$GITHUB_WORKSPACE:/project" \
-                    -w /project/apps/desktop \
-                    "desktop-hak-build:$ARCH" \
-                    pnpm run build:native
-              env:
-                  ARCH: ${{ inputs.arch }}
+                  rustup toolchain install stable --profile minimal --no-self-update
+                  rustup default stable
+                  pnpm run build:native
 
             - name: Fix permissions
               run: |
-                  workspace_root="$(realpath -e -- "$GITHUB_WORKSPACE")"
-                  runner_work_root="$(realpath -e -- /home/runner/work)"
-                  case "$workspace_root/" in
-                    "$runner_work_root/"*) ;;
-                    *) echo "Refusing to repair ownership outside runner work root" >&2; exit 1 ;;
-                  esac
-                  sudo chown -R "$(id -u):$(id -g)" -- "$workspace_root"
-                  sudo chmod -R u+rwX -- "$workspace_root"
+                  shopt -s globstar
+
+                  # For .hak
+                  sudo chown -R $USER:$USER apps/desktop/.hak
+                  # For node_modules
+                  sudo chown -R $USER:$USER **/node_modules
 
             - name: Check native libraries in hak dependencies
               working-directory: apps/desktop
@@ -175,6 +163,16 @@ jobs:
                   USE_HARD_LINKS: false
                   BUILD_ARGS: ${{ steps.config.outputs.build-args }}
                   TARGETS: ${{ inputs.targets }}
+
+            - name: Verify packaged compliance notices and record installers
+              env:
+                  ARCH: ${{ inputs.arch }}
+              run: |
+                  python3 scripts/release/compliance.py platform-record \
+                      --platform linux \
+                      --architecture "$ARCH" \
+                      --dist apps/desktop/dist \
+                      --output "apps/desktop/dist/release-platform-linux-$ARCH.json"
 
             - name: Check native libraries
               working-directory: apps/desktop
@@ -205,7 +203,7 @@ jobs:
 
             # We exclude *-unpacked as it loses permissions and the tarball contains it with correct permissions
             - name: Upload Artifacts
-              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+              uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
               with:
                   name: ${{ inputs.artifact-prefix }}linux-${{ inputs.arch }}-sqlcipher-${{ inputs.sqlcipher }}
                   path: |

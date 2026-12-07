@@ -1,7 +1,7 @@
 /*
  * Copyright 2026 Element Creations Ltd.
  *
- * SPDX-License-Identifier: AGPL-3.0-only OR GPL-3.0-only OR LicenseRef-Element-Commercial
+ * SPDX-License-Identifier: AGPL-3.0-only
  * Please see LICENSE files in the repository root for full details.
  */
 
@@ -31,6 +31,7 @@ export const enum TextualBodyViewKind {
 export const enum TextualBodyViewBodyWrapperKind {
     NONE = "NONE",
     LINK = "LINK",
+    ACTION = "ACTION",
 }
 
 export interface TextualBodyViewSnapshot {
@@ -50,6 +51,10 @@ export interface TextualBodyViewSnapshot {
      * Href used when `bodyWrapper` is `LINK`.
      */
     bodyLinkHref?: string;
+    /**
+     * Accessible label used when `bodyWrapper` is `ACTION`.
+     */
+    bodyActionAriaLabel?: string;
     /**
      * Whether to render the edited marker.
      */
@@ -86,10 +91,13 @@ export interface TextualBodyViewSnapshot {
 
 export interface TextualBodyViewActions {
     /**
-     * Click handler attached to the root message-body container.
-     * Runs in the bubble phase so that interactive children (e.g. pills) can handle their own clicks first.
+     * Capture-phase click handler attached to the root message-body container.
      */
     onRootClick?: MouseEventHandler<HTMLDivElement>;
+    /**
+     * Activation handler used when `bodyWrapper` is `ACTION`.
+     */
+    onBodyActionClick?: MouseEventHandler<HTMLButtonElement>;
     /**
      * Click handler for the edited marker.
      */
@@ -144,7 +152,7 @@ function attachBodyRef(body: ReactElement, bodyRef?: TextualBodyContentRef): Rea
  * Renders a textual message body for timeline events.
  *
  * The view supports text, notice, emote, and caption layouts, optional
- * link wrapper, edited and moderation markers, and appended
+ * link or action wrappers, edited and moderation markers, and appended
  * URL previews.
  */
 export function TextualBodyView({
@@ -160,6 +168,7 @@ export function TextualBodyView({
         kind,
         bodyWrapper = TextualBodyViewBodyWrapperKind.NONE,
         bodyLinkHref,
+        bodyActionAriaLabel,
         showEditedMarker,
         editedMarkerText,
         editedMarkerAriaLabel,
@@ -230,6 +239,17 @@ export function TextualBodyView({
                 {renderedBody}
             </a>
         );
+    } else if (bodyWrapper === TextualBodyViewBodyWrapperKind.ACTION) {
+        renderedBody = (
+            <button
+                type="button"
+                aria-label={bodyActionAriaLabel}
+                className={styles.bodyAction}
+                onClick={vm.onBodyActionClick}
+            >
+                {renderedBody}
+            </button>
+        );
     }
 
     if (markers.length > 0) {
@@ -255,10 +275,13 @@ export function TextualBodyView({
 
     if (kind === TextualBodyViewKind.EMOTE) {
         return (
-            // onRootClick is used to handle clicks in links and other interactive elements, so we don't need to add keyboard events here.
-            // The interactive children will handle their own keyboard events.
-            // oxlint-disable-next-line jsx-a11y/click-events-have-key-events
-            <div id={id} className={rootClasses} onClick={vm.onRootClick} dir="auto" {...eventPresentationAttributes}>
+            <div
+                id={id}
+                className={rootClasses}
+                onClickCapture={vm.onRootClick}
+                dir="auto"
+                {...eventPresentationAttributes}
+            >
                 *&nbsp;
                 <button type="button" className={styles.emoteSender} onClick={vm.onEmoteSenderClick}>
                     {emoteSenderName}
@@ -271,10 +294,7 @@ export function TextualBodyView({
     }
 
     return (
-        // onRootClick is used to handle clicks in links and other interactive elements, so we don't need to add keyboard events here.
-        // The interactive children will handle their own keyboard events.
-        // oxlint-disable-next-line jsx-a11y/click-events-have-key-events
-        <div id={id} className={rootClasses} onClick={vm.onRootClick} {...eventPresentationAttributes}>
+        <div id={id} className={rootClasses} onClickCapture={vm.onRootClick} {...eventPresentationAttributes}>
             {renderedBody}
             {urlPreviews}
         </div>

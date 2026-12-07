@@ -1,7 +1,7 @@
 /*
  * Copyright 2026 Element Creations Ltd.
  *
- * SPDX-License-Identifier: AGPL-3.0-only OR GPL-3.0-only OR LicenseRef-Element-Commercial
+ * SPDX-License-Identifier: AGPL-3.0-only
  * Please see LICENSE files in the repository root for full details.
  */
 
@@ -37,7 +37,7 @@ describe("MjolnirBodyView", () => {
 
         expect(container).toMatchSnapshot();
         expect(screen.getByText(/You have ignored this user, so their message is hidden\./)).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Show anyway." })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Show anyways." })).toBeInTheDocument();
     });
 
     it("invokes the allow action", async () => {
@@ -47,7 +47,7 @@ describe("MjolnirBodyView", () => {
 
         render(<MjolnirBodyView vm={vm} />);
 
-        await user.click(screen.getByRole("button", { name: "Show anyway." }));
+        await user.click(screen.getByRole("button", { name: "Show anyways." }));
 
         expect(onAllow).toHaveBeenCalledTimes(1);
         expect(onAllow).toHaveBeenCalledWith();

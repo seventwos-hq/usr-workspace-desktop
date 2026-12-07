@@ -5,7 +5,7 @@
     "targets": {
         "build:playwright": {
             "cache": true,
-            "command": "tsc -p tsconfig.build.json",
+            "command": "tsc",
             "inputs": ["src"],
             "outputs": ["{projectRoot}/lib"],
             "options": { "cwd": "packages/playwright-common" },

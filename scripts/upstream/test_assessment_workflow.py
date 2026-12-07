@@ -17,8 +17,8 @@ class AssessmentWorkflowTests(unittest.TestCase):
         script = step.split("              run: |\n", 1)[1].split("\n            - name:", 1)[0]
         cls.base_script = textwrap.dedent(script).split("python3 scripts/upstream/validate_policy.py", 1)[0]
 
-    def test_required_check_runs_for_all_main_pull_requests(self) -> None:
-        self.assertRegex(self.triggers, r"(?m)^    pull_request:\n        branches:\n            - main$")
+    def test_required_check_runs_for_all_develop_pull_requests(self) -> None:
+        self.assertRegex(self.triggers, r"(?m)^    pull_request:\n        branches:\n            - develop$")
         self.assertNotRegex(self.triggers, r"(?m)^\s+(paths|paths-ignore):")
         self.assertNotRegex(self.workflow, r"(?m)^\s+if:")
         self.assertIn("name: Validate policy and report upstream tip", self.workflow)
@@ -56,8 +56,12 @@ class AssessmentWorkflowTests(unittest.TestCase):
                 self.assertNotEqual(self.resolve_base(event).returncode, 0)
 
     def test_non_pr_assessments_keep_the_previous_commit_baseline(self) -> None:
-        self.assertIn('BASE_REF="$(git rev-parse HEAD^)"', self.base_script)
-
+        expected = subprocess.check_output(["git", "rev-parse", "HEAD^"], cwd=ROOT, text=True).strip()
+        for event in ["workflow_dispatch", "schedule"]:
+            with self.subTest(event=event):
+                result = self.resolve_base(event)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, expected)
 
 
 if __name__ == "__main__":

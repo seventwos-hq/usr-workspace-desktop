@@ -1,57 +1,15 @@
-title = "usr-workspace-desktop gitleaks config"
-
 [extend]
 useDefault = true
 
-# Upstream Element web v1.12.28 import (apps/web): public / non-secret values
-# that trip generic-api-key. Each exception is scoped to ONE rule, ONE file and
-# the exact matched value or key shape (condition = AND), so any other string
-# added to these files is still scanned.
-[[rules]]
-id = "generic-api-key"
-
-# Public Curve25519 device/sender keys in the crypto-store test fixture.
-[[rules.allowlists]]
-description = "Element crypto-store fixture: public Curve25519 keys"
-condition = "AND"
-paths = ['''^apps/web/playwright/e2e/crypto/test_(legacy_)?indexeddb_cryptostore_dump/dump\.json$''']
-regexTarget = "match"
-regexes = ['''^(senderCurve25519Key|sender_key|deviceKey)"\s*:\s*"[A-Za-z0-9+/]{43}"$''']
-
-# Public MapTiler key and PostHog project key in Element shipped configs.
-[[rules.allowlists]]
-description = "Element public MapTiler / PostHog keys in config files"
-condition = "AND"
-paths = [
-  '''^apps/web/element\.io/app/config\.json$''',
-  '''^apps/web/element\.io/develop/config\.json$''',
-  '''^apps/web/config\.sample\.json$''',
-]
-regexTarget = "secret"
+[allowlist]
+description = "Reviewed public/read-only values and isolated authentication test fixtures"
+regexTarget = "line"
 regexes = [
-  '''^fU3vlMsMn4Jb6dnEIFsx$''',
-  '''^phc_Jzsm6DTm6V2705zeU5dcNvQDlonOR68XvX2sh1sEOHO$''',
+    '''keySha256"\s*:\s*"b6683a2383d6dd34ab571622c90e71fb05451af4310421ec15327a8b04347b98"''',
+    '''TRUSTED_KEY_SHA256\s*=\s*"b6683a2383d6dd34ab571622c90e71fb05451af4310421ec15327a8b04347b98"''',
+    '''readKey"\s*:\s*"a7688614897667993891-866e2615b0a22e6ccef56aea9b10e815efa3e1296752a7a30bd9925f1a8f33e7"''',
+    '''map_style_url: "https://api\.maptiler\.com/maps/streets/style\.json\?key=fU3vlMsMn4Jb6dnEIFsx"''',
 ]
-
-[[rules.allowlists]]
-description = "Element widget driver test fixture values"
-condition = "AND"
-paths = ['''^apps/web/src/stores/widgets/ElementWidgetDriver\.test\.ts$''']
-regexTarget = "secret"
-regexes = ['''^7f433807-26aa-441b-810f-43b3fd6d0955$''', '''^JlKfBy1QwLrO20385QyAtEyIv0=$''']
-
-[[rules.allowlists]]
-description = "Element Searching.ts: property name, not a key"
-condition = "AND"
-paths = ['''^apps/web/src/Searching\.ts$''']
-regexTarget = "secret"
-regexes = ['''^ev\.forwardingCurve25519KeyChain$''']
-
-# Self-signed TLS key used only by the upstream end-to-end test containers.
-# Exempt from the private-key rule for this one file path only.
-[[rules]]
-id = "private-key"
-
-[[rules.allowlists]]
-description = "Element e2e test container: self-signed test TLS key"
-paths = ['''^apps/web/playwright/testcontainers/res/matrix-rtc/tls\.key$''']
+paths = [
+    '''(^|/)packages/playwright-common/src/testcontainers/mas\.ts$''',
+]

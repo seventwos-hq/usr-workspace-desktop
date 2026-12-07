@@ -1,0 +1,39 @@
+name: Verify Desktop Release Publication
+
+on:
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    verify:
+        if: github.ref_type == 'tag'
+        name: Verify immutable versioned URLs
+        runs-on: ubuntu-24.04
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+
+            - name: Scan exact tracked tree for secrets
+              run: bash scripts/release/scan-secrets.sh compliance/gitleaks-report.json
+
+            - name: Revalidate tagged release inputs
+              env:
+                  RELEASE_REF: ${{ github.ref }}
+              run: |
+                  set -euo pipefail
+                  python3 scripts/release/compliance.py preflight \
+                      --release \
+                      --ref "$RELEASE_REF" \
+                      --secret-report compliance/gitleaks-report.json
+                  python3 scripts/upstream/validate_policy.py
+
+            - name: Verify versioned publication
+              env:
+                  RELEASE_REF: ${{ github.ref }}
+              run: |
+                  set -euo pipefail
+                  python3 scripts/release/compliance.py verify-publication --ref "$RELEASE_REF"

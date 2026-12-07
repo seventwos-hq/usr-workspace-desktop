@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2026 Element Creations Ltd.
  *
- * SPDX-License-Identifier: AGPL-3.0-only OR GPL-3.0-only OR LicenseRef-Element-Commercial
+ * SPDX-License-Identifier: AGPL-3.0-only
  * Please see LICENSE files in the repository root for full details.
  */
 
@@ -14,16 +14,16 @@ import { getByTestId } from "storybook/test";
 
 import * as stories from "./WidgetPipView.stories.tsx";
 
-const { Default } = composeStories(stories);
+const { WithGreyWidget } = composeStories(stories);
 
 describe("WidgetPipView", () => {
-    it("renders", () => {
-        const { container } = render(<Default />);
+    it("renders with gray widget", () => {
+        const { container } = render(<WithGreyWidget />);
         expect(container).toMatchSnapshot();
     });
     it("detects back click action", async () => {
         const onBackClick = vi.fn();
-        const { container, getByRole } = render(<Default onBackClick={onBackClick} />);
+        const { container, getByRole } = render(<WithGreyWidget onBackClick={onBackClick} />);
         expect(container).toMatchSnapshot();
 
         const button = getByRole("button", { name: "Back" });
@@ -32,7 +32,7 @@ describe("WidgetPipView", () => {
     });
     it("detects double click triggers back", async () => {
         const onBackClick = vi.fn();
-        const { container } = render(<Default onStartMoving={onBackClick} />);
+        const { container } = render(<WithGreyWidget onStartMoving={onBackClick} />);
         expect(container).toMatchSnapshot();
 
         const pipContainer = getByTestId(container, "widget-pip-container");
@@ -41,7 +41,7 @@ describe("WidgetPipView", () => {
     });
     it("detects on mouse down for drag", async () => {
         const onStartMoving = vi.fn();
-        const { container } = render(<Default onStartMoving={onStartMoving} />);
+        const { container } = render(<WithGreyWidget onStartMoving={onStartMoving} />);
         expect(container).toMatchSnapshot();
 
         const pipContainer = getByTestId(container, "widget-pip-container");

@@ -1,13 +1,13 @@
 /*
 Copyright 2025 New Vector Ltd.
 
-SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
+SPDX-License-Identifier: AGPL-3.0-only
 Please see LICENSE files in the repository root for full details.
 */
 
 import { defineProject } from "vitest/config";
 
-import viteConfig from "./vite.config.ts";
+import viteConfig from "./vite.config";
 
 export default defineProject({
     test: {

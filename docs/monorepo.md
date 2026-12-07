@@ -22,14 +22,14 @@ standalone desktop application and does not ship a browser-based build.
 
 ### Branches
 
-- `main` - this is the default branch and should always be buildable, this is what developers use as a base branch for their pull requests
+- `develop` - this is the default branch and should always be buildable, this is what developers use as a base branch for their pull requests
 - `staging` - this branch is used to build the latest/next release.
-    - During a normal release cycle, `main` is merged into `staging` to "cut" a release candidate
+    - During a normal release cycle, `develop` is merged into `staging` to "cut" a release candidate
         - Additional changes such as version bumps & changelogs are committed on top
-    - During a hotfix/security release, changes are directly cherry-picked to `staging` to "cut" a release based on the last release rather than `main`
-    - When a release is finished, i.e. we've shipped the final release for a given version, we merge `staging->main` to maintain continuity
-- `backport/*` - these branches are used for cherry-picking entire pull requests from `main` to `staging`, either to patch a release candidate, or to perform a hotfix release
-- `<username>/*` - these feature branches are used for development, and may branch off `main` or another feature branch
+    - During a hotfix/security release, changes are directly cherry-picked to `staging` to "cut" a release based on the last release rather than `develop`
+    - When a release is finished, i.e. we've shipped the final release for a given version, we merge `staging->develop` to maintain continuity
+- `backport/*` - these branches are used for cherry-picking entire pull requests from `develop` to `staging`, either to patch a release candidate, or to perform a hotfix release
+- `<username>/*` - these feature branches are used for development, and may branch off `develop` or another feature branch
 
 ### Tags
 

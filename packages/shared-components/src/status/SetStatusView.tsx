@@ -1,7 +1,7 @@
 /*
 Copyright 2026 Element Creations Ltd.
 
-SPDX-License-Identifier: AGPL-3.0-only OR GPL-3.0-only OR LicenseRef-Element-Commercial
+SPDX-License-Identifier: AGPL-3.0-only
 Please see LICENSE files in the repository root for full details.
 */
 
@@ -14,7 +14,6 @@ import { useViewModel, type ViewModel } from "../core/viewmodel";
 import { StatusPillView } from "./StatusPillView";
 import { CustomStatusView } from "./CustomStatusView";
 import styles from "./SetStatusView.module.css";
-import classNames from "classnames";
 
 const STATUSES = {
     in_a_meeting: { emoji: "💬", textKey: _td("status|set_status|in_a_meeting") },
@@ -39,12 +38,6 @@ export interface SetStatusViewSnapshot {
      * choosing an emoji for a custom status.
      */
     recentEmojis?: string[];
-
-    /**
-     * If true, the view will show as disabled and cannot be interacted with.
-     * Default: false
-     */
-    disabled?: boolean;
 }
 
 export interface SetStatusViewActions {
@@ -95,7 +88,7 @@ function StatusOption({ value }: { value: StatusValue }): React.ReactNode {
 }
 
 export function SetStatusView({ vm, initialCustomMode = false }: SetStatusViewProps): JSX.Element {
-    const { userStatus, recentEmojis, disabled } = useViewModel(vm);
+    const { userStatus, recentEmojis } = useViewModel(vm);
     const [customMode, setCustomMode] = useState(initialCustomMode);
 
     const renderItem = useCallback((value: StatusValue | null): React.ReactNode => {
@@ -126,9 +119,8 @@ export function SetStatusView({ vm, initialCustomMode = false }: SetStatusViewPr
         const trigger = (
             <div className={styles.setStatusContainer}>
                 <Link
-                    className={classNames(styles.setStatusTrigger, { [styles.disabledTrigger]: disabled })}
+                    className={styles.setStatusTrigger}
                     aria-label={_t("status|set_status|set_status_prompt")}
-                    aria-disabled={disabled}
                     {...props}
                 >
                     <ReactionIcon />
@@ -171,7 +163,6 @@ export function SetStatusView({ vm, initialCustomMode = false }: SetStatusViewPr
             trigger={renderTrigger}
             onValueChange={onValueChange}
             renderItem={renderItem}
-            disabled={disabled}
         />
     );
 }

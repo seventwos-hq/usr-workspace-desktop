@@ -1,6 +1,6 @@
 # This workflow relies on actions/cache to store the hak dependency artifacts as they take a long time to build
 # Due to this extra care must be taken to only ever run all build_* scripts against the same branch to ensure
-# the correct cache scoping, and additional care must be taken to not run untrusted actions on the protected main branch.
+# the correct cache scoping, and additional care must be taken to not run untrusted actions on the develop branch.
 
 defaults:
     run:
@@ -58,37 +58,12 @@ on:
                 required: false
                 description: "List of targets to build"
                 default: "squirrel msi"
-            require-signing:
-                type: boolean
-                required: false
-                description: "Require release signing credentials and an Authenticode-valid MSI"
-                default: false
-            signing-mode:
-                type: string
-                required: false
-                description: "Signing backend for signed builds: 'azure' or explicitly selected 'legacy'"
-                default: "azure"
-            signing-environment:
-                type: string
-                required: false
-                description: "Optional protected GitHub environment that provides signing credentials"
-                default: ""
-        secrets:
-            SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME:
-                required: false
-            SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT:
-                required: false
-            AZURE_CLIENT_ID:
-                required: false
-            AZURE_TENANT_ID:
-                required: false
-            AZURE_SUBSCRIPTION_ID:
-                required: false
+permissions:
+    contents: read
 jobs:
     build:
         name: Build Windows ${{ inputs.arch }}
         runs-on: windows-2025
-        environment: ${{ inputs.signing-environment }}
         steps:
             - uses: nbucic/variable-mapper@0673f6891a0619ba7c002ecfed0f9f4f39017b6f
               id: config
@@ -117,64 +92,10 @@ jobs:
               with:
                   persist-credentials: false
 
-            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+            - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
               with:
                   name: ${{ inputs.prepare-artifact-name }}
                   path: apps/desktop/
-
-            - name: Require release signing credentials
-              id: signing
-              if: inputs.require-signing
-              shell: pwsh
-              env:
-                  SIGNING_MODE: ${{ inputs.signing-mode }}
-                  AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
-                  AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
-                  AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
-                  AZURE_SIGNING_PUBLISHER_NAME: ${{ vars.AZURE_SIGNING_PUBLISHER_NAME }}
-                  AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-                  AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-                  AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-                  SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME: ${{ secrets.SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME }}
-                  SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT: ${{ secrets.SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT }}
-              run: |
-                  if ($env:SIGNING_MODE -notin @("azure", "legacy")) {
-                      throw "signing-mode must be 'azure' or 'legacy', got '$env:SIGNING_MODE'"
-                  }
-
-                  if ($env:SIGNING_MODE -eq "legacy") {
-                      if ([string]::IsNullOrWhiteSpace($env:SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME)) {
-                          throw "Legacy signing mode requires SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME"
-                      }
-                      if ([string]::IsNullOrWhiteSpace($env:SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT)) {
-                          throw "Legacy signing mode requires SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT"
-                      }
-                      if ($env:SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME -ne "Seventwos Pte Ltd") {
-                          throw "Legacy signing publisher must be Seventwos Pte Ltd"
-                      }
-                      "mode=legacy" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-                      exit 0
-                  }
-
-                  $required = @(
-                      "AZURE_SIGNING_ENDPOINT",
-                      "AZURE_SIGNING_ACCOUNT",
-                      "AZURE_SIGNING_PROFILE",
-                      "AZURE_SIGNING_PUBLISHER_NAME",
-                      "AZURE_CLIENT_ID",
-                      "AZURE_TENANT_ID",
-                      "AZURE_SUBSCRIPTION_ID"
-                  )
-                  $missing = @($required | Where-Object {
-                      [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($_))
-                  })
-                  if ($missing.Count -gt 0) {
-                      throw "Azure Artifact Signing mode is missing required inputs: $($missing -join ', ')"
-                  }
-                  if ($env:AZURE_SIGNING_PUBLISHER_NAME -ne "Seventwos Pte Ltd") {
-                      throw "Azure Artifact Signing publisher must be Seventwos Pte Ltd"
-                  }
-                  "mode=azure" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
             - name: Cache .hak
               id: cache
@@ -193,31 +114,6 @@ jobs:
                   choco install -y magicsplat-tcl-tk --no-progress
                   echo "${HOME}/AppData/Local/Apps/Tcl86/bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
-            # OpenSSL 1.1.1's generated configure step requires Text::Template (avoid Git MSYS2 Perl).
-            - name: Install Perl Text::Template for OpenSSL
-              if: steps.cache.outputs.cache-hit != 'true' && inputs.arch == 'arm64'
-              shell: pwsh
-              run: |
-                  $perl = 'C:\Strawberry\perl\bin\perl.exe'
-                  if (-not (Test-Path $perl)) {
-                      choco install -y strawberryperl --no-progress
-                  }
-                  & $perl -MText::Template -e 1 2>$null
-                  if ($LASTEXITCODE -ne 0) {
-                      $cpanm = 'C:\Strawberry\perl\bin\cpanm.bat'
-                      if (Test-Path $cpanm) {
-                          & $cpanm --notest Text::Template
-                      } else {
-                          & 'C:\Strawberry\perl\bin\cpan.bat' -T Text::Template
-                      }
-                  }
-                  & $perl -MText::Template -e 1
-                  if ($LASTEXITCODE -ne 0) {
-                      exit $LASTEXITCODE
-                  }
-                  "C:\Strawberry\perl\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-                  "PERL=$perl" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
             - name: Choco install NetWide Assembler
               if: steps.cache.outputs.cache-hit != 'true'
               shell: pwsh
@@ -234,8 +130,8 @@ jobs:
               env:
                   TARGET: ${{ steps.config.outputs.target }}
 
-            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+            - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+            - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
               with:
                   node-version-file: apps/desktop/.node-version
                   cache: "pnpm"
@@ -259,11 +155,11 @@ jobs:
                   rm webapp.asar
                   pnpm asar pack config-edit/ webapp.asar
 
-            - name: Set up sqlcipher ARM64 compiler
-              if: steps.cache.outputs.cache-hit != 'true' && inputs.arch == 'arm64'
+            - name: Set up sqlcipher macros
+              if: steps.cache.outputs.cache-hit != 'true' && contains(inputs.arch, 'arm')
               shell: pwsh
               run: |
-                  echo "NCC=${{ github.workspace }}\apps\desktop\scripts\cl.bat" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+                  echo "NCC=${{ github.workspace }}\scripts\cl.bat" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
             - name: Set up build tools
               if: steps.cache.outputs.cache-hit != 'true'
@@ -279,14 +175,6 @@ jobs:
                   pnpm run build:native --target $env:TARGET
               env:
                   TARGET: ${{ steps.config.outputs.target }}
-
-            - name: Sign in to Azure for Artifact Signing
-              if: inputs.require-signing && steps.signing.outputs.mode == 'azure'
-              uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
-              with:
-                  client-id: ${{ secrets.AZURE_CLIENT_ID }}
-                  tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-                  subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
             - name: Build App
               working-directory: apps/desktop
@@ -304,12 +192,25 @@ jobs:
                   BUILD_ARGS: ${{ steps.config.outputs.build-args }}
                   TARGETS: ${{ inputs.targets }}
                   CSC_IDENTITY_AUTO_DISCOVERY: false
-                  AZURE_SIGNING_ENDPOINT: ${{ steps.signing.outputs.mode == 'azure' && vars.AZURE_SIGNING_ENDPOINT || '' }}
-                  AZURE_SIGNING_ACCOUNT: ${{ steps.signing.outputs.mode == 'azure' && vars.AZURE_SIGNING_ACCOUNT || '' }}
-                  AZURE_SIGNING_PROFILE: ${{ steps.signing.outputs.mode == 'azure' && vars.AZURE_SIGNING_PROFILE || '' }}
-                  AZURE_SIGNING_PUBLISHER_NAME: ${{ steps.signing.outputs.mode == 'azure' && vars.AZURE_SIGNING_PUBLISHER_NAME || '' }}
-                  SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME: ${{ steps.signing.outputs.mode == 'legacy' && secrets.SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME || '' }}
-                  SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT: ${{ steps.signing.outputs.mode == 'legacy' && secrets.SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT || '' }}
+
+            - name: Verify packaged compliance notices and record installers
+              shell: bash
+              env:
+                  ARCH: ${{ inputs.arch }}
+              run: |
+                  python scripts/release/compliance.py platform-record \
+                      --platform windows \
+                      --architecture "$ARCH" \
+                      --dist apps/desktop/dist \
+                      --output "apps/desktop/dist/release-platform-windows-$ARCH.json"
+
+            - name: Upload Artifacts
+              uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+              with:
+                  name: ${{ inputs.artifact-prefix }}win-${{ inputs.arch }}
+                  path: |
+                      apps/desktop/dist
+                  retention-days: 1
 
             - name: Assert executable is present
               working-directory: apps/desktop
@@ -329,75 +230,6 @@ jobs:
               working-directory: apps/desktop
               run: |
                   Test-Path './dist/Seventwos Workspace*.msi'
-
-            - name: Assert Windows release artifacts are Authenticode signed
-              if: inputs.require-signing
-              working-directory: apps/desktop
-              shell: pwsh
-              env:
-                  SIGNING_MODE: ${{ steps.signing.outputs.mode }}
-                  EXPECTED_PUBLISHER: ${{ steps.signing.outputs.mode == 'azure' && vars.AZURE_SIGNING_PUBLISHER_NAME || secrets.SEVENTWOS_WORKSPACE_SIGNTOOL_SUBJECT_NAME }}
-                  SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT: ${{ secrets.SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT }}
-              run: |
-                  if ([string]::IsNullOrWhiteSpace($env:EXPECTED_PUBLISHER)) {
-                      throw "Expected signing publisher is empty"
-                  }
-
-                  $installers = @(Get-ChildItem -Path './dist' -File -Filter 'Seventwos Workspace*.msi')
-                  $executables = @(Get-ChildItem -Path './dist/win-*unpacked/Seventwos Workspace*.exe' -File)
-                  if ($installers.Count -eq 0) {
-                      throw "No release MSI files were produced"
-                  }
-                  if ($executables.Count -eq 0) {
-                      throw "No unpacked release executables were produced"
-                  }
-
-                  $escapedPublisher = [regex]::Escape($env:EXPECTED_PUBLISHER)
-                  $publisherPattern = "(^|,\s*)CN=$escapedPublisher(?:,\s*|$)"
-                  $azureIssuerPattern = "(^|,\s*)CN=(?:Microsoft (?:Identity Verification|ID Verified)[^,]*|Trusted Signing[^,]*)(?:,\s*|$)"
-                  $addressPattern = "(^|,\s*)(?:STREET|POSTALCODE|OID\.2\.5\.4\.9|OID\.2\.5\.4\.17)="
-                  foreach ($artifact in @($installers + $executables)) {
-                      $signature = Get-AuthenticodeSignature -FilePath $artifact.FullName
-                      if ($signature.Status -ne [System.Management.Automation.SignatureStatus]::Valid) {
-                          throw "Authenticode verification failed for $($artifact.Name): $($signature.Status) - $($signature.StatusMessage)"
-                      }
-                      if ($null -eq $signature.TimeStamperCertificate) {
-                          throw "Authenticode signature for $($artifact.Name) has no RFC3161 timestamp"
-                      }
-                      if ($null -eq $signature.SignerCertificate -or $signature.SignerCertificate.Subject -notmatch $publisherPattern) {
-                          throw "Signer subject for $($artifact.Name) does not have CN=$env:EXPECTED_PUBLISHER"
-                      }
-                      if ($signature.SignerCertificate.Subject -match $addressPattern) {
-                          throw "Signer subject for $($artifact.Name) contains a street address or postal code"
-                      }
-
-                      if ($env:SIGNING_MODE -eq "azure") {
-                          if ($signature.SignerCertificate.Issuer -notmatch $azureIssuerPattern) {
-                              throw "Signer issuer for $($artifact.Name) is not a Microsoft Identity Verification / Trusted Signing CA: $($signature.SignerCertificate.Issuer)"
-                          }
-                      } elseif ($env:SIGNING_MODE -eq "legacy") {
-                          if ([string]::IsNullOrWhiteSpace($env:SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT)) {
-                              throw "Legacy signing thumbprint is empty"
-                          }
-                          $actualThumbprint = $signature.SignerCertificate.Thumbprint.Replace(' ', '').ToUpperInvariant()
-                          $expectedThumbprint = $env:SEVENTWOS_WORKSPACE_SIGNTOOL_THUMBPRINT.Replace(' ', '').ToUpperInvariant()
-                          if ($actualThumbprint -ne $expectedThumbprint) {
-                              throw "Signer thumbprint for $($artifact.Name) does not match the release signing certificate"
-                          }
-                      } else {
-                          throw "Unknown release signing mode '$env:SIGNING_MODE'"
-                      }
-
-                      Write-Output "Verified Authenticode signature for $($artifact.Name): $($signature.SignerCertificate.Subject)"
-                  }
-
-            - name: Upload Artifacts
-              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-              with:
-                  name: ${{ inputs.artifact-prefix }}win-${{ inputs.arch }}
-                  path: |
-                      apps/desktop/dist
-                  retention-days: 1
 
     test:
         name: Test Windows ${{ inputs.arch }}

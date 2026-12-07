@@ -1,8 +1,19 @@
 name: Build Seventwos Desktop Artifacts
 
 on:
+    push:
+        tags:
+            - "v*.*.*"
     workflow_dispatch:
         inputs:
+            web_bundle_url:
+                description: "Exact HTTPS URL of the pinned upstream web bundle"
+                required: true
+                type: string
+            web_bundle_sha256:
+                description: "SHA-256 digest of the pinned upstream web bundle"
+                required: true
+                type: string
             variant:
                 description: "Seventwos desktop build variant"
                 required: true
@@ -12,12 +23,12 @@ on:
                     - release
                     - preview
             macos:
-                description: "Build macOS artifacts"
+                description: "Build unsigned macOS artifacts"
                 required: true
                 type: boolean
                 default: true
             windows:
-                description: "Build Windows artifacts"
+                description: "Build unsigned Windows artifacts"
                 required: true
                 type: boolean
                 default: true
@@ -27,7 +38,7 @@ on:
                 type: boolean
                 default: true
 
-run-name: Seventwos Workspace Desktop (${{ inputs.variant }})
+run-name: Seventwos Workspace Desktop (${{ github.ref_type == 'tag' && github.ref_name || inputs.variant }})
 concurrency:
     group: ${{ github.workflow }}-${{ github.ref }}
     cancel-in-progress: false
@@ -35,17 +46,90 @@ permissions:
     contents: read
 
 jobs:
+    release-inputs:
+        name: Select immutable release inputs
+        runs-on: ubuntu-24.04
+        outputs:
+            config: ${{ steps.select.outputs.config }}
+            web_bundle_url: ${{ steps.select.outputs.web_bundle_url }}
+            web_bundle_sha256: ${{ steps.select.outputs.web_bundle_sha256 }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+              with:
+                  persist-credentials: false
+
+            - name: Scan exact tracked tree for secrets
+              run: bash scripts/release/scan-secrets.sh compliance/gitleaks-report.json
+
+            - name: Validate tag and select approved inputs
+              if: github.ref_type == 'tag'
+              id: tag
+              shell: bash
+              env:
+                  RELEASE_REF: ${{ github.ref }}
+              run: |
+                  set -euo pipefail
+                  python3 scripts/release/compliance.py preflight \
+                      --release \
+                      --ref "$RELEASE_REF" \
+                      --secret-report compliance/gitleaks-report.json > preflight.json
+                  python3 scripts/upstream/validate_policy.py
+                  {
+                      echo 'config=seventwos.com/release'
+                      echo "web_bundle_url=$(jq -r .webBundle.url preflight.json)"
+                      echo "web_bundle_sha256=$(jq -r .webBundle.sha256 preflight.json)"
+                  } >> "$GITHUB_OUTPUT"
+
+            - name: Select manual artifact inputs
+              if: github.event_name == 'workflow_dispatch'
+              id: manual
+              shell: bash
+              env:
+                  CONFIG: seventwos.com/${{ inputs.variant }}
+                  WEB_BUNDLE_URL: ${{ inputs.web_bundle_url }}
+                  WEB_BUNDLE_SHA256: ${{ inputs.web_bundle_sha256 }}
+              run: |
+                  set -euo pipefail
+                  python3 scripts/release/compliance.py preflight \
+                      --secret-report compliance/gitleaks-report.json
+                  {
+                      echo "config=$CONFIG"
+                      echo "web_bundle_url=$WEB_BUNDLE_URL"
+                      echo "web_bundle_sha256=$WEB_BUNDLE_SHA256"
+                  } >> "$GITHUB_OUTPUT"
+
+            - name: Publish selected inputs
+              id: select
+              shell: bash
+              env:
+                  TAG_CONFIG: ${{ steps.tag.outputs.config }}
+                  TAG_URL: ${{ steps.tag.outputs.web_bundle_url }}
+                  TAG_SHA256: ${{ steps.tag.outputs.web_bundle_sha256 }}
+                  MANUAL_CONFIG: ${{ steps.manual.outputs.config }}
+                  MANUAL_URL: ${{ steps.manual.outputs.web_bundle_url }}
+                  MANUAL_SHA256: ${{ steps.manual.outputs.web_bundle_sha256 }}
+              run: |
+                  set -euo pipefail
+                  {
+                      echo "config=${TAG_CONFIG:-$MANUAL_CONFIG}"
+                      echo "web_bundle_url=${TAG_URL:-$MANUAL_URL}"
+                      echo "web_bundle_sha256=${TAG_SHA256:-$MANUAL_SHA256}"
+                  } >> "$GITHUB_OUTPUT"
+
     prepare:
+        needs: release-inputs
         uses: ./.github/workflows/build_desktop_prepare.yaml
         permissions:
             contents: read
         with:
-            config: seventwos.com/${{ inputs.variant }}
+            config: ${{ needs.release-inputs.outputs.config }}
+            web-bundle-url: ${{ needs.release-inputs.outputs.web_bundle_url }}
+            web-bundle-sha256: ${{ needs.release-inputs.outputs.web_bundle_sha256 }}
 
     windows:
-        if: inputs.windows
+        if: github.ref_type == 'tag' || inputs.windows
         needs: prepare
-        name: Windows ${{ matrix.arch }}
+        name: Windows ${{ matrix.arch }} (unsigned)
         strategy:
             matrix:
                 arch: [x64, arm64]
@@ -53,18 +137,17 @@ jobs:
         with:
             arch: ${{ matrix.arch }}
             test: false
-            artifact-prefix: ${{ format('{0}-', inputs.variant) }}
 
     macos:
-        if: inputs.macos
+        if: github.ref_type == 'tag' || inputs.macos
         needs: prepare
-        name: macOS
+        name: macOS (unsigned)
         uses: ./.github/workflows/build_desktop_macos.yaml
         with:
             test: false
 
     linux:
-        if: inputs.linux
+        if: github.ref_type == 'tag' || inputs.linux
         needs: prepare
         name: Linux ${{ matrix.arch }}
         strategy:
@@ -75,3 +158,125 @@ jobs:
             arch: ${{ matrix.arch }}
             sqlcipher: static
             test: false
+
+    compliance:
+        if: github.ref_type == 'tag'
+        needs: [prepare, windows, macos, linux]
+        name: Corresponding source and release integrity
+        runs-on: ubuntu-24.04
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+
+            - name: Scan exact tracked tree for secrets
+              run: bash scripts/release/scan-secrets.sh compliance/gitleaks-report.json
+
+            - name: Revalidate exact release selection
+              shell: bash
+              env:
+                  RELEASE_REF: ${{ github.ref }}
+              run: |
+                  set -euo pipefail
+                  mkdir -p compliance
+                  python3 scripts/release/compliance.py preflight \
+                      --release \
+                      --ref "$RELEASE_REF" \
+                      --secret-report compliance/gitleaks-report.json > compliance/preflight.json
+                  python3 scripts/upstream/validate_policy.py
+
+            - name: Archive approved Element Web source
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  mkdir -p compliance/upstream compliance/native
+                  EVIDENCE=$(jq -r '.webBundle.provenance.commitSha' compliance/preflight.json)
+                  git init compliance/upstream/source
+                  git -C compliance/upstream/source fetch --no-tags --depth=1 \
+                      https://github.com/element-hq/element-web \
+                      "$EVIDENCE"
+                  test "$(git -C compliance/upstream/source rev-parse FETCH_HEAD)" = "$EVIDENCE"
+                  git -C compliance/upstream/source archive \
+                      --format=tar.gz \
+                      --output="$GITHUB_WORKSPACE/compliance/upstream/element-web.tar.gz" \
+                      FETCH_HEAD
+                  echo "$EVIDENCE" > compliance/upstream/commit
+
+            - name: Fetch pinned matrix-seshat source
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  curl --fail --location --proto '=https' --tlsv1.2 \
+                      --output compliance/native/matrix-seshat.tgz \
+                      "$(jq -r .nativeSources[\"matrix-seshat\"].tarballUrl release/compliance-policy.json)"
+
+            - name: Generate deterministic corresponding-source archive
+              shell: bash
+              env:
+                  RELEASE_REF: ${{ github.ref }}
+              run: |
+                  set -euo pipefail
+                  python3 scripts/release/compliance.py archive \
+                      --ref "$RELEASE_REF" \
+                      --upstream-archive compliance/upstream/element-web.tar.gz \
+                      --upstream-commit "$(cat compliance/upstream/commit)" \
+                      --seshat-archive compliance/native/matrix-seshat.tgz \
+                      --output compliance/source.tar.gz \
+                      --secret-report compliance/gitleaks-report.json
+
+            - name: Generate once more and verify replay
+              shell: bash
+              env:
+                  RELEASE_REF: ${{ github.ref }}
+              run: |
+                  set -euo pipefail
+                  python3 scripts/release/compliance.py archive \
+                      --ref "$RELEASE_REF" \
+                      --upstream-archive compliance/upstream/element-web.tar.gz \
+                      --upstream-commit "$(cat compliance/upstream/commit)" \
+                      --seshat-archive compliance/native/matrix-seshat.tgz \
+                      --output compliance/source-replay.tar.gz \
+                      --secret-report compliance/gitleaks-report.json
+                  cmp compliance/source.tar.gz compliance/source-replay.tar.gz
+                  rm compliance/source-replay.tar.gz
+
+            - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+              with:
+                  pattern: win-*
+                  path: compliance/artifacts
+
+            - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+              with:
+                  name: macos
+                  path: compliance/artifacts
+
+            - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+              with:
+                  pattern: linux-*
+                  path: compliance/artifacts
+
+            - name: Bind source and installer artifacts
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  python3 scripts/release/compliance.py manifest \
+                      --artifacts compliance/artifacts \
+                      --source-archive compliance/source.tar.gz \
+                      --output compliance/release-manifest.json \
+                      --checksums compliance/SHA256SUMS \
+                      --secret-report compliance/gitleaks-report.json
+                  cp compliance/source.tar.gz compliance/artifacts/source.tar.gz
+                  cd compliance/artifacts
+                  sha256sum --check ../SHA256SUMS
+
+            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+              with:
+                  name: release-compliance-${{ github.ref_name }}
+                  if-no-files-found: error
+                  retention-days: 30
+                  path: |
+                      compliance/source.tar.gz
+                      compliance/release-manifest.json
+                      compliance/SHA256SUMS
+                      compliance/gitleaks-report.json

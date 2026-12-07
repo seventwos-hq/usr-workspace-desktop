@@ -6,12 +6,11 @@ Follow [Autonomous review and separation of duties](instructions/autonomous-revi
 
 ## Pull requests and merge authority
 
-- Use a branch and PR for changes targeting the default branch, `main`, or `develop`. The organization-wide Copilot review and owner-led merge ruleset requests Copilot review on PR creation and subsequent pushes; draft PRs are reviewed when ready.
-- Maintainers and the project owner control merge authority. Contributors and automation must use PRs and must not bypass live branch rules, required CI/security checks, independent review, or unresolved review threads.
+- Use a branch and PR for changes targeting the default branch, `main`, or `develop`. The organization-wide [Copilot review and owner-led merge ruleset](https://github.com/organizations/seventwos-app/settings/rules/25233290) requests Copilot review on PR creation and subsequent pushes; draft PRs are reviewed when ready.
+- `tcp-a` and `a-tcp` may each merge their own PR after required CI/security checks pass and review threads are resolved. Do not request the other account's approval merely because the author cannot approve their own PR. Human approval count is zero; code-owner, last-push, and extra unattributed-change approvals are not required.
 - Agents must check the latest-head Copilot review and address valid findings before recommending merge. Automatic review requests are not a GitHub-enforced review-completion gate and depend on Copilot access/credits; report unavailable or pending review as a blocker, not a completed review.
 - Preserve existing security/review agents, required checks, and unrelated protections. Do not impersonate a human approver, switch accounts to manufacture approval, bypass failed gates, or reintroduce cross-user approval requirements.
-- Passing checks and resolved reviews do not authorize an agent to merge, deploy, publish, spend money, tag a release, or perform destructive actions. Obtain authorization from the project owner or designated maintainers for actions outside the assigned change.
-- UI changes follow the same PR, screenshot, review, CI, and security requirements as other changes. No private workflow or personal exception overrides repository policy.
+- This policy removes only cross-user PR approval requirements. It does not authorize an agent to merge, deploy, publish, spend money, or perform destructive actions without the authorization otherwise required for that task.
 - Read live GitHub rules for the target branch when resuming PR work. Repository instructions record intent, not authority for external GitHub settings.
 
 ## Efficient execution and delegation
@@ -25,3 +24,27 @@ Follow [Autonomous review and separation of duties](instructions/autonomous-revi
 - Give long operations a justified runtime deadline and progress signal. A progress checkpoint or tool initial wait is not a cancellation deadline: do not kill a healthy build just because a checkpoint expires. If an operation-specific deadline expires, cancel only its task-owned process tree, verify termination, and report the failure.
 - Preserve the existing review-loop ceiling across resumes: record its wall-clock start, completed cycles, reviewed SHA, pending operations, and any authorized continuation in the existing task/PR record. At the ceiling stop further autonomous corrections and pushes, report the blocker, and keep healthy pending builds separate from the review clock; restarting a session does not reset the budget.
 - The coordinating agent owns integration, verifies acceptance evidence, and reports what changed, what remains blocked, and whether the result is merged. Instruction files guide compatible agents; they do not guarantee every tool loads them.
+
+## Engineering discipline routing
+
+Apply these skills only during the matching phase, within the current agent's
+existing role and permissions. Load through the client's skill tool when
+available, or read the linked document as a reference; never claim a tool ran
+when it did not. Existing workflow routers, authorization, read-only boundaries,
+specialist review gates, model settings, and publishing rules remain unchanged.
+Skip duplicate process when an existing workflow already supplies the evidence.
+
+| Current work | Skill | Relevant owners |
+|---|---|---|
+| Features, bugs, performance, tests, evaluations | [evidence-first-engineering](skills/evidence-first-engineering/SKILL.md) | Implementing, infrastructure, data, and test specialists |
+| Specs, interfaces, architectural trade-offs | [decision-and-design](skills/decision-and-design/SKILL.md) | Architect, planner, and implementing specialist |
+| Claims, research, durable docs, instruction changes, conflicting sources | [artifact-integrity](skills/artifact-integrity/SKILL.md) | Reviewers, researchers, fact checkers, writers, and task owner |
+| Resume, transfer, blocked work, recurring-failure lessons | [durable-agent-handoff](skills/durable-agent-handoff/SKILL.md) | Current task owner |
+
+Routine acknowledgements and direct one-command lookups need none of these.
+Read-only reviewers assess and report evidence; they do not gain edit or
+execution authority. These skills do not authorize deployments or publishing.
+See the [pinned mirror manifest](skills/engineering-pack.lock.json) for the
+authoritative source and digests, and [behavior scenarios](skills/engineering-scenarios.json)
+for expected and forbidden behavior. File presence, valid structure, actual
+activation, and improved outcomes are separate claims.

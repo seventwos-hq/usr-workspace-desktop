@@ -1,14 +1,17 @@
 {
     "name": "@element-hq/element-web-playwright-common",
     "type": "module",
-    "version": "7.0.0",
-    "license": "SEE LICENSE IN README.md",
+    "version": "6.2.0",
+    "private": true,
+    "license": "AGPL-3.0-only",
     "repository": {
         "type": "git",
-        "url": "git+https://github.com/element-hq/element-web.git",
+        "url": "https://github.com/seventwos-app/usr-workspace-desktop",
         "directory": "packages/playwright-common"
     },
-    "author": "element-hq",
+    "author": {
+        "name": "Seventwos"
+    },
     "engines": {
         "node": ">=20.0.0"
     },
@@ -19,8 +22,7 @@
     },
     "scripts": {
         "prepack": "nx build:playwright",
-        "lint:types": "nx lint:types",
-        "test:unit": "vitest"
+        "lint:types": "nx lint:types"
     },
     "publishConfig": {
         "executableFiles": [
@@ -30,13 +32,12 @@
     "devDependencies": {
         "@element-hq/element-web-module-api": "workspace:*",
         "@types/lodash-es": "^4.17.12",
-        "typescript": "catalog:",
-        "vitest": "catalog:"
+        "typescript": "catalog:"
     },
     "dependencies": {
         "@axe-core/playwright": "^4.10.1",
         "@testcontainers/postgresql": "^12.0.0",
-        "glob": "^14.0.0",
+        "glob": "^14.0.2",
         "lodash-es": "^4.17.23",
         "mailpit-api": "^2.0.0",
         "strip-ansi": "^7.1.0",

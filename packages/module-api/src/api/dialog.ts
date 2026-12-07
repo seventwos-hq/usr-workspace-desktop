@@ -1,7 +1,7 @@
 /*
 Copyright 2025 New Vector Ltd.
 
-SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
+SPDX-License-Identifier: AGPL-3.0-only
 Please see LICENSE files in the repository root for full details.
 */
 
@@ -13,13 +13,9 @@ import { type ComponentType } from "react";
  */
 export interface DialogOptions {
     /**
-     * The title of the dialog. If omitted, no title is shown.
+     * The title of the dialog.
      */
-    title?: string;
-    /**
-     * Accessible name of the dialog. Use it when there is no `title`, so screen readers can still name the dialog.
-     */
-    ariaLabel?: string;
+    title: string;
 }
 
 /**

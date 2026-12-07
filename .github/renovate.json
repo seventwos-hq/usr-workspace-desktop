@@ -5,16 +5,6 @@
     "stopUpdatingLabel": "X-Blocked",
     "packageRules": [
         {
-            "description": "Dependabot owns npm updates on main",
-            "matchManagers": ["npm"],
-            "enabled": false
-        },
-        {
-            "description": "Dependabot owns GitHub Actions updates on main",
-            "matchManagers": ["github-actions"],
-            "enabled": false
-        },
-        {
             "description": "Group all testcontainers docker digests",
             "groupName": "testcontainers docker digests",
             "groupSlug": "testcontainers-docker",

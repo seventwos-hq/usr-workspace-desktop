@@ -3,7 +3,7 @@
     "productName": "Seventwos Workspace",
     "main": "lib/electron-main.js",
     "exports": "./lib/electron-main.js",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "description": "Seventwos Workspace desktop client",
     "author": {
         "name": "Seventwos",

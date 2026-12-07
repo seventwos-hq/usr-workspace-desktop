@@ -1074,8 +1074,8 @@ importers:
         specifier: 'catalog:'
         version: 1.64.1
       '@storybook/addon-a11y':
-        specifier: 10.5.5
-        version: 10.5.5(storybook@10.6.2)
+        specifier: 11.0.2
+        version: 11.0.2(storybook@10.6.2)
       '@storybook/addon-designs':
         specifier: 11.1.4
         version: 11.1.4(@storybook/addon-docs@10.5.5)(@types/react@19.3.0)(react-dom@19.3.0)(react@19.3.0)(storybook@10.6.2)
@@ -4723,10 +4723,10 @@ packages:
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
 
-  '@storybook/addon-a11y@10.5.5':
-    resolution: {integrity: sha512-nsMnSRe7pzepXIkUUqI/rL7sp8juXOluyypU4Dz0UuYHhw/cKaxfzuO+3WJN5EtEr/gcnKYb4awxH/duPGavUw==}
+  '@storybook/addon-a11y@11.0.2':
+    resolution: {integrity: sha512-0Jk+HDYRmikMs3SpxR0zR+qhS7JwLFHnf1XjPyaPEbOt/C0wZ4uSNRtvLS/360xTYtBCtUKsOhTQfUh2gEsUTA==}
     peerDependencies:
-      storybook: ^10.5.5
+      storybook: ^11.0.2
 
   '@storybook/addon-designs@11.1.4':
     resolution: {integrity: sha512-4NWq8iiCbAODyfbMXKlOmMcz+xLcfIKzxC0UMdWq2M4W9SkTwzX7qr/m+2+a0dqddAaZvOZ9zfIrZa5suHC1ow==}
@@ -15082,9 +15082,8 @@ snapshots:
 
   '@standard-schema/spec@1.1.0': {}
 
-  '@storybook/addon-a11y@10.5.5(storybook@10.6.2)':
+  '@storybook/addon-a11y@11.0.2(storybook@10.6.2)':
     dependencies:
-      '@storybook/global': 5.0.0
       axe-core: 4.14.0
       storybook: 10.6.2(@types/react@19.3.0)(prettier@2.8.8)(react@19.3.0)
 
@@ -18297,6 +18296,12 @@ snapshots:
   fd-package-json@2.0.0:
     dependencies:
       walk-up-path: 4.0.0
+
+  fdir@6.5.0(picomatch@4.0.4):
+    dependencies:
+      '@types/picomatch': 4.0.2
+    optionalDependencies:
+      picomatch: 4.0.4
 
   fdir@6.5.0(picomatch@4.0.7):
     dependencies:
@@ -21854,8 +21859,8 @@ snapshots:
 
   tinyglobby@0.2.17:
     dependencies:
-      fdir: 6.5.0(picomatch@4.0.7)
-      picomatch: 4.0.7
+      fdir: 6.5.0(picomatch@4.0.4)
+      picomatch: 4.0.4
 
   tinypool@2.2.0: {}
 

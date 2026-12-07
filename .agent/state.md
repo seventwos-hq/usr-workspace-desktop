@@ -26,8 +26,10 @@ release checks. Al owns product-visible branding, `.seventwos/**`, and
 - Branch: `tcp-a-agpl-release-compliance`.
 - Independent purpose review: changes required; PUR-001 through PUR-005.
 - Integrated Al commit `ef254c3ed7f9422258cb261cc181ac9628acbed9` and its
-  required full product/policy parent tree. Verified 180 Al-owned full-tree
-  blobs byte-exact and removed the superseded `seventwos.org` config tree.
+  required full product/policy parent tree. The PR preserves that commit in
+  ancestry and 179/180 Al-owned blobs remain byte-exact; the sole delta is the
+  live-main update to `apps/desktop/scripts/prepare-web-bundle.test.ts`. The
+  superseded `seventwos.org` config tree was removed.
 - The shared Electron packaging config differs from Al's blob only by TCP's
   AGPL notice/resource entries.
 - Al's `.seventwos` state records complete v1.12.35 candidate evidence but
@@ -52,16 +54,16 @@ release checks. Al owns product-visible branding, `.seventwos/**`, and
   assertion, an Al IPC mock reset assumption, and a 5-second module-load
   timeout. Focused Al and compliance suites are run separately for release
   evidence.
-- Planka evidence comment: `1924900777403352265`.
-- Live `develop` rule `25233290` requires a pull request and Copilot review;
-  one protected PR is justified. No PR, merge, tag, signing, or publication
-  action has been taken.
+- Planka evidence comment: `1924900777403352265`; the card status is unchanged.
+- Live `main` rule `25233290` requires a pull request and Copilot review.
+  Exactly one protected PR is open: `#33`.
 
 ## Next
 
 - OUT-002/003 are implemented and evidenced; the bounded review ceiling
   prevents a third autonomous review loop and residual closure should be
   verified by the normal protected-PR reviewer.
-- Run the complete combined targeted suite and record the exact final commit.
+- Consume the automatic latest-head Copilot review and close directly coupled
+  blockers only, within the existing bounded review ceiling.
 - Obtain licensing/compliance acceptance, production signing evidence, and
   authorised CDN publication before production release.

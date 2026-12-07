@@ -95,7 +95,13 @@ class ComplianceFixture:
         }
         candidate = {
             **{key: selected[key] for key in ("tag", "url", "sha256")},
-            "signature": {"url": "https://example.invalid/element.tar.gz.asc", "sha256": "d" * 64},
+            "signature": {
+                "url": "https://example.invalid/element.tar.gz.asc",
+                "sha256": "d" * 64,
+                "keyUrl": "https://example.invalid/release-key.asc",
+                "keySha256": "e" * 64,
+                "status": "passed",
+            },
             "provenance": provenance,
         }
         evidence = {
@@ -125,22 +131,16 @@ class ComplianceFixture:
         self.commit()
         self.write_secret_report()
 
-    def write_secret_report(self, findings: list[object] | None = None) -> None:
-        config = self.root / self.policy["secretScanner"]["config"]
-        self.secret_report.write_text(
-            json.dumps(
-                {
-                    "schemaVersion": 1,
-                    "commit": self._git("rev-parse", "HEAD"),
-                    "scanner": self.policy["secretScanner"]["name"],
-                    "version": self.policy["secretScanner"]["version"],
-                    "scannerSha256": self.policy["secretScanner"]["sha256"],
-                    "config": self.policy["secretScanner"]["config"],
-                    "configSha256": hashlib.sha256(config.read_bytes()).hexdigest(),
-                    "findings": findings or [],
-                }
-            ),
-            encoding="utf-8",
+    def write_secret_report(self) -> None:
+        raw_report = self.secret_report.with_name("gitleaks-raw.json")
+        raw_report.write_text("[]\n", encoding="utf-8")
+        compliance.seal_secret_report(
+            argparse.Namespace(
+                root=str(self.root),
+                policy=str(self.policy_path),
+                raw_report=str(raw_report),
+                output=str(self.secret_report),
+            )
         )
 
     def _git(self, *arguments: str) -> str:
@@ -273,60 +273,61 @@ class CorrespondingSourceTests(unittest.TestCase):
     def test_archive_rejects_gitleaks_finding(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             fixture = ComplianceFixture(Path(temporary))
-            fixture.write_secret_report([{"RuleID": "generic-api-key"}])
-            result = run(
-                *fixture.arguments(),
-                "archive",
-                "--ref",
-                "refs/tags/v1.2.3",
-                "--upstream-archive",
-                fixture.upstream,
-                "--upstream-commit",
-                "a" * 40,
-                "--seshat-archive",
-                fixture.seshat,
-                "--output",
-                Path(temporary) / "source.tar.gz",
-                "--secret-report",
-                fixture.secret_report,
-                check=False,
-            )
-            self.assertEqual(result.returncode, 1)
-            self.assertIn("Gitleaks reported 1", result.stderr)
+            original_load = compliance.load_json
+            raw_report = Path(temporary) / "gitleaks-raw.json"
+            raw_report.write_text("[]\n", encoding="utf-8")
+            with mock.patch.object(
+                compliance,
+                "load_json",
+                side_effect=lambda path: (
+                    [{"RuleID": "generic-api-key"}] if Path(path) == raw_report else original_load(path)
+                ),
+            ):
+                with self.assertRaisesRegex(compliance.ComplianceError, "Gitleaks reported 1"):
+                    compliance.seal_secret_report(
+                        argparse.Namespace(
+                            root=str(fixture.root),
+                            policy=str(fixture.policy_path),
+                            raw_report=str(raw_report),
+                            output=str(fixture.secret_report),
+                        )
+                    )
 
     def test_preflight_rejects_invalid_gitleaks_report(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             fixture = ComplianceFixture(Path(temporary))
-            fixture.secret_report.write_text("{}\n", encoding="utf-8")
-            result = run(
-                *fixture.arguments(),
-                "preflight",
-                "--ref",
-                "refs/tags/v1.2.3",
-                "--secret-report",
-                fixture.secret_report,
-                check=False,
-            )
-            self.assertEqual(result.returncode, 1)
-            self.assertIn("findings array", result.stderr)
+            original_load = compliance.load_json
+            with mock.patch.object(
+                compliance,
+                "load_json",
+                side_effect=lambda path: {} if Path(path) == fixture.secret_report else original_load(path),
+            ):
+                with self.assertRaisesRegex(compliance.ComplianceError, "findings array"):
+                    compliance.validate_secret_report(
+                        fixture.root,
+                        fixture.policy,
+                        fixture._git("rev-parse", "HEAD"),
+                        fixture.secret_report,
+                    )
 
     def test_preflight_rejects_gitleaks_report_for_other_commit(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             fixture = ComplianceFixture(Path(temporary))
             report = json.loads(fixture.secret_report.read_text(encoding="utf-8"))
             report["commit"] = "f" * 40
-            fixture.secret_report.write_text(json.dumps(report), encoding="utf-8")
-            result = run(
-                *fixture.arguments(),
-                "preflight",
-                "--ref",
-                "refs/tags/v1.2.3",
-                "--secret-report",
-                fixture.secret_report,
-                check=False,
-            )
-            self.assertEqual(result.returncode, 1)
-            self.assertIn("does not match the release checkout", result.stderr)
+            original_load = compliance.load_json
+            with mock.patch.object(
+                compliance,
+                "load_json",
+                side_effect=lambda path: report if Path(path) == fixture.secret_report else original_load(path),
+            ):
+                with self.assertRaisesRegex(compliance.ComplianceError, "does not match the release checkout"):
+                    compliance.validate_secret_report(
+                        fixture.root,
+                        fixture.policy,
+                        fixture._git("rev-parse", "HEAD"),
+                        fixture.secret_report,
+                    )
 
     def test_preflight_rejects_mismatched_release_tag(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

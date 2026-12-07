@@ -58,8 +58,17 @@ async function applyWebBrandingAssets(webappDir: string): Promise<void> {
             }
             seenPackagePaths.add(relativePath);
             const destination = packagePath(webappDir, relativePath);
-            await fs.stat(destination);
-            await fs.writeFile(destination, source);
+            const destinationHandle = await fs.open(destination, "r+");
+            try {
+                const destinationStat = await destinationHandle.stat();
+                if (!destinationStat.isFile()) {
+                    throw new Error(`Branding destination is not a file: ${relativePath}`);
+                }
+                await destinationHandle.truncate(0);
+                await destinationHandle.writeFile(source);
+            } finally {
+                await destinationHandle.close();
+            }
         }
     }
 }

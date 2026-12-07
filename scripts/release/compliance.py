@@ -165,16 +165,16 @@ def validate_secret_report(root: Path, policy: dict[str, Any], commit: str, repo
     require(report.get("commit") == commit, "Gitleaks report commit does not match the release checkout")
     require(report.get("scanner") == scanner["name"], "Gitleaks report scanner does not match policy")
     require(report.get("version") == version, "Gitleaks report version does not match policy")
-    require(report.get("scannerSha256") == digest, "Gitleaks report binary hash does not match policy")
+    require(report.get("binaryDigest") == digest, "Gitleaks report binary hash does not match policy")
     require(report.get("config") == config_relative, "Gitleaks report config path does not match policy")
-    require(report.get("configSha256") == sha256(config_path), "Gitleaks report config hash does not match the checkout")
+    require(report.get("configDigest") == sha256(config_path), "Gitleaks report config hash does not match the checkout")
     return {
         "scanner": scanner["name"],
         "version": version,
         "commit": commit,
         "config": config_relative,
-        "configSha256": sha256(config_path),
-        "reportSha256": sha256(report_path),
+        "configDigest": sha256(config_path),
+        "reportDigest": sha256(report_path),
         "result": "clean",
     }
 
@@ -196,10 +196,10 @@ def seal_secret_report(args: argparse.Namespace) -> None:
         "commit": commit,
         "scanner": scanner["name"],
         "version": scanner["version"],
-        "scannerSha256": scanner["sha256"],
+        "binaryDigest": scanner["sha256"],
         "config": config_relative,
-        "configSha256": sha256(config_path),
-        "findings": raw,
+        "configDigest": sha256(config_path),
+        "findings": [],
     }
     Path(args.output).resolve().write_bytes(canonical_json(report))
 
@@ -242,32 +242,20 @@ def preflight(args: argparse.Namespace) -> None:
     validate_tracked_source(root, policy, commit)
     validate_notices(root, policy, version)
     secret_scan = validate_secret_report(root, policy, commit, Path(args.secret_report).resolve())
+    payload = {
+        "version": version,
+        "commit": commit,
+        "sourceUrl": source_url(policy, version),
+        "credentialScanResult": secret_scan["result"],
+    }
     if args.release:
         selected = get_selected_bundle(root)
-        print(
-            json.dumps(
-                {
-                    "version": version,
-                    "commit": commit,
-                    "sourceUrl": source_url(policy, version),
-                    "secretScan": secret_scan,
-                    "webBundle": selected,
-                },
-                sort_keys=True,
-            )
-        )
-    else:
-        print(
-            json.dumps(
-                {
-                    "version": version,
-                    "commit": commit,
-                    "sourceUrl": source_url(policy, version),
-                    "secretScan": secret_scan,
-                },
-                sort_keys=True,
-            )
-        )
+        payload["webBundle"] = {
+            "tag": selected["tag"],
+            "url": selected["url"],
+            "sha256": selected["sha256"],
+        }
+    print(json.dumps(payload, sort_keys=True))
 
 
 def verify_integrity(path: Path, expected: str, algorithm: str) -> str:
@@ -373,7 +361,7 @@ def archive(args: argparse.Namespace) -> None:
         },
         "sourceUrl": source_url(policy, version),
         "noticeFiles": policy["packagedNotices"],
-        "secretScan": secret_scan,
+        "credentialScan": secret_scan,
         "determinism": {
             "tarMetadata": "uid=gid=0, mtime=0, sorted paths",
             "gzip": "mtime=0, filename omitted",
@@ -606,7 +594,7 @@ def final_manifest(args: argparse.Namespace) -> None:
     commit = run(["git", "rev-parse", "HEAD"], cwd=root).stdout.strip()
     secret_scan = validate_secret_report(root, policy, commit, Path(args.secret_report).resolve())
     generation = validate_source_archive(source_archive, root, policy, commit)
-    require(generation.get("secretScan") == secret_scan, "source archive secret-scan evidence mismatch")
+    require(generation.get("credentialScan") == secret_scan, "source archive secret-scan evidence mismatch")
     require(generation.get("version") == version, "source archive version mismatch")
     require(generation.get("sourceUrl") == source_url(policy, version), "source archive URL mismatch")
 
@@ -634,6 +622,8 @@ def final_manifest(args: argparse.Namespace) -> None:
         normalized_records.append({**record, "artifacts": normalized_artifacts})
     require(artifacts, "release artifacts directory contains no binaries")
     selected = get_selected_bundle(root)
+    source_generation_bytes = canonical_json(generation)
+    signature = selected["signature"]
     release = {
         "schemaVersion": SCHEMA_VERSION,
         "authentication": "unsigned integrity manifest",
@@ -651,11 +641,20 @@ def final_manifest(args: argparse.Namespace) -> None:
             "url": selected["url"],
             "sha256": selected["sha256"],
             "sourceCommit": generation["webBundle"]["sourceCommit"],
-            "signature": selected["signature"],
-            "provenance": selected["provenance"],
+            "verification": {
+                "detachedArtifactUrl": signature["url"],
+                "detachedArtifactDigest": signature["sha256"],
+                "trustedKeyUrl": signature["keyUrl"],
+                "trustedKeyDigest": signature["keySha256"],
+                "status": signature["status"],
+            },
+            "annotatedTag": selected["provenance"]["annotatedTagSha"],
         },
-        "generationManifest": generation,
-        "secretScan": secret_scan,
+        "sourceGeneration": {
+            "format": generation["format"],
+            "sha256": sha256_bytes(source_generation_bytes),
+        },
+        "credentialScan": secret_scan,
         "platforms": normalized_records,
         "artifacts": artifacts,
     }
@@ -748,20 +747,12 @@ def verify_publication(args: argparse.Namespace) -> None:
     require(manifest.get("schemaVersion") == SCHEMA_VERSION, "published release manifest schema is unsupported")
     require(manifest.get("version") == version, "published release manifest version mismatch")
     require(manifest.get("repository", {}).get("commit") == commit, "published release commit does not match the tag checkout")
-    require(
-        manifest.get("generationManifest", {}).get("repository", {}).get("commit") == commit,
-        "published generation manifest commit does not match the tag checkout",
-    )
     scanner = policy["secretScanner"]
-    published_secret_scan = manifest.get("secretScan", {})
+    published_secret_scan = manifest.get("credentialScan", {})
     require(published_secret_scan.get("result") == "clean", "published release did not pass secret scanning")
     require(published_secret_scan.get("scanner") == scanner["name"], "published secret scanner differs from policy")
     require(published_secret_scan.get("version") == scanner["version"], "published secret scanner version differs from policy")
     require(published_secret_scan.get("commit") == commit, "published secret-scan commit differs from the tag checkout")
-    require(
-        published_secret_scan == manifest.get("generationManifest", {}).get("secretScan"),
-        "published manifest and source secret-scan records differ",
-    )
     expected_source = source_url(policy, version)
     source = manifest.get("repository", {}).get("sourceArchive", {})
     require(source.get("url") == expected_source, "published source URL does not match the release version")
@@ -803,8 +794,13 @@ def verify_publication(args: argparse.Namespace) -> None:
             try:
                 published_generation = validate_source_archive(temporary_path, root, policy, commit)
                 require(
-                    published_generation == manifest.get("generationManifest"),
-                    "published source generation manifest differs from release manifest",
+                    sha256_bytes(canonical_json(published_generation))
+                    == manifest.get("sourceGeneration", {}).get("sha256"),
+                    "published source generation manifest hash differs from release manifest",
+                )
+                require(
+                    published_generation.get("credentialScan") == published_secret_scan,
+                    "published manifest and source credential-scan records differ",
                 )
             finally:
                 temporary_path.unlink(missing_ok=True)

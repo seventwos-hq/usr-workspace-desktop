@@ -1,4 +1,4 @@
-/*
+﻿/*
 Copyright 2026 Seventwos.
 
 SPDX-License-Identifier: AGPL-3.0-only
@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { prepareWebBundle } from "./prepare-web-bundle.ts";
 
 const TEST_HOMESERVER = "https://qa.example.invalid";
-const WELCOME_LOGO_SHA256 = "19f9ca9429fd1d65125935f00002a1a0927077c57421618db7aae5815c7e79e7";
+const WELCOME_LOGO_SHA256 = "8a1e52cac6aa62ce59b866750dedcb9eff3df713b7e584bae1e783c81f310ec3";
 const temporaryPaths: string[] = [];
 
 afterEach(async () => {

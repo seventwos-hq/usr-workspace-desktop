@@ -47,6 +47,15 @@ paths = ['''^apps/web/src/Searching\.ts$''']
 regexTarget = "secret"
 regexes = ['''^ev\.forwardingCurve25519KeyChain$''']
 
+# Public SHA-256 digest of the upstream Element signing key in immutable evidence.
+# Scope this exception to the generic-api-key rule, exact evidence file, and value.
+[[rules.allowlists]]
+description = "Element signing key SHA-256 in selected release evidence"
+condition = "AND"
+paths = ['''^\.seventwos/evidence/selected-element-web-v1\.12\.35\.json$''']
+regexTarget = "secret"
+regexes = ['''^b6683a2383d6dd34ab571622c90e71fb05451af4310421ec15327a8b04347b98$''']
+
 # Self-signed TLS key used only by the upstream end-to-end test containers.
 # Exempt from the private-key rule for this one file path only.
 [[rules]]

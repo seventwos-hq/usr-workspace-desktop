@@ -103,6 +103,42 @@ describe("VaultApiClient", () => {
         });
         await expect(offline.askDocuments("launch")).rejects.toThrow(/check your connection/i);
     });
+    it.each([
+        [401, "Sign in again to access Files & Memory."],
+        [403, "You do not have permission to access this document."],
+        [413, "This file is too large to upload."],
+        [500, "Files & Memory is temporarily unavailable. Please retry."],
+        [503, "Files & Memory is temporarily unavailable. Please retry."],
+    ])("normalizes upload HTTP %s failures", async (status, message) => {
+        const client = new VaultApiClient({
+            fetcher: vi.fn().mockResolvedValue(response("{}", Number(status))),
+            accessToken: "token",
+        });
+        await expect(client.uploadDocument(new File(["body"], "brief.txt"))).rejects.toMatchObject({
+            message,
+            status: Number(status),
+        });
+    });
+    it("normalizes upload network failures", async () => {
+        const client = new VaultApiClient({
+            fetcher: vi.fn().mockRejectedValue(new TypeError("secret network detail")),
+            accessToken: "token",
+        });
+        await expect(client.uploadDocument(new File(["body"], "brief.txt"))).rejects.toMatchObject({
+            message: "Files & Memory could not connect. Check your connection and retry.",
+            status: undefined,
+        });
+    });
+    it("normalizes upload parse failures", async () => {
+        const client = new VaultApiClient({
+            fetcher: vi.fn().mockResolvedValue(response("not-json")),
+            accessToken: "token",
+        });
+        await expect(client.uploadDocument(new File(["body"], "brief.txt"))).rejects.toMatchObject({
+            message: "Files & Memory returned an unreadable response.",
+            status: undefined,
+        });
+    });
     it("serializes local Medium intake metadata with the upload", async () => {
         const fetcher = vi.fn().mockResolvedValue(response(doc));
         const client = new VaultApiClient({ fetcher, accessToken: "token" });
@@ -111,11 +147,19 @@ describe("VaultApiClient", () => {
             tags: ["receipt"],
             pipeline: ["PDFium", "PP-DocLayoutV3", "<=4B VLM", "gliner_small"] as const,
         };
+        const file = new File(["pdf"], "receipt.pdf", { type: "application/pdf" });
 
-        await client.uploadDocument(new File(["pdf"], "receipt.pdf", { type: "application/pdf" }), intake);
+        await client.uploadDocument(file, intake);
 
-        const form = fetcher.mock.calls[0][1].body as FormData;
+        const [url, init] = fetcher.mock.calls[0];
+        const form = init.body as FormData;
+        expect(url).toBe("/api/files-memory/documents");
+        expect(init.method).toBe("POST");
+        expect(form).toBeInstanceOf(FormData);
+        expect(form.get("file")).toBe(file);
         expect(JSON.parse(form.get("intake") as string)).toEqual(intake);
+        expect(new Headers(init.headers).get("Authorization")).toBe("Bearer token");
+        expect(new Headers(init.headers).has("Content-Type")).toBe(false);
     });
     it("uses typed preview, upload, patch and delete endpoints", async () => {
         const fetcher = vi

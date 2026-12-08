@@ -72,7 +72,16 @@ export default class ProtocolHandler {
     private handleDeeplink(url: string): boolean {
         if (!global.mainWindow) return false;
 
-        const parsed = new URL(url);
+        const parsed = (() => {
+            try {
+                return new URL(url);
+            } catch {
+                console.warn("Ignoring malformed deeplink URL");
+                return undefined;
+            }
+        })();
+        if (!parsed) return false;
+
         // sanity check: we only register for the one protocol, so we shouldn't
         // be getting anything else unless the user is forcing a URL to open
         // with this app.
@@ -141,7 +150,13 @@ export default class ProtocolHandler {
         // check if we are passed a profile in the SSO callback url
         const deeplinkUrl = args.find((arg) => arg.startsWith(`${this.protocol}:/`));
         if (deeplinkUrl?.includes(SEARCH_PARAM)) {
-            const parsedUrl = new URL(deeplinkUrl);
+            let parsedUrl: URL;
+            try {
+                parsedUrl = new URL(deeplinkUrl);
+            } catch {
+                console.warn("Ignoring malformed deeplink URL");
+                return undefined;
+            }
             if (parsedUrl.protocol === `${this.protocol}:`) {
                 const store = this.readStore();
                 let sessionId = parsedUrl.searchParams.get(SEARCH_PARAM);

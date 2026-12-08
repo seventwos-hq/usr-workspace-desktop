@@ -70,10 +70,31 @@ describe("FilesMemoryView", () => {
         const file = new File(["image"], "receipt.png", { type: "image/png" });
         fireEvent.change(screen.getByLabelText("Upload text-native file"), { target: { files: [file] } });
 
-        expect(await screen.findByRole("status")).toHaveTextContent("receipt.png added");
+        const notice = await screen.findByRole("status", { name: "Upload notice" });
+        expect(notice).toHaveTextContent("receipt.png added to Files & Memory.");
         expect(localIntake).toHaveBeenCalledWith(file);
         expect(uploadDocument).toHaveBeenCalledTimes(1);
-        expect(uploadDocument.mock.calls[0][1]).toMatchObject({ text: "Receipt total: $42", tags: ["receipt"] });
+        expect(uploadDocument.mock.calls[0][1]).toMatchObject({
+            text: "Receipt total: $42",
+            tags: ["receipt"],
+        });
+        expect(uploadDocument.mock.calls[0][0]).toBe(file);
+    });
+    it("reports local Medium intake failures without uploading the image", async () => {
+        const adapter = new MockMemoryAdapter();
+        adapter.uploadDocument = vi.fn();
+        const localIntake = vi.fn().mockRejectedValue(new Error("OCR could not read the image."));
+        render(<FilesMemoryView tier="medium" adapter={adapter} localIntake={localIntake} />);
+        await screen.findByText("Launch brief v2");
+
+        const file = new File(["image"], "receipt.png", { type: "image/png" });
+        fireEvent.change(screen.getByLabelText("Upload text-native file"), { target: { files: [file] } });
+
+        expect(await screen.findByRole("status", { name: "Upload notice" })).toHaveTextContent(
+            "OCR could not read the image.",
+        );
+        expect(localIntake).toHaveBeenCalledWith(file);
+        expect(adapter.uploadDocument).not.toHaveBeenCalled();
     });
     it("does not run local Medium intake for text-native uploads", async () => {
         const adapter = new MockMemoryAdapter();
@@ -87,7 +108,9 @@ describe("FilesMemoryView", () => {
         });
         fireEvent.change(screen.getByLabelText("Upload text-native file"), { target: { files: [file] } });
 
-        expect(await screen.findByRole("status")).toHaveTextContent("brief.pdf added");
+        expect(await screen.findByRole("status", { name: "Upload notice" })).toHaveTextContent(
+            "brief.pdf added to Files & Memory.",
+        );
         expect(localIntake).not.toHaveBeenCalled();
         expect(uploadDocument).toHaveBeenCalledWith(file, undefined);
     });
@@ -101,7 +124,9 @@ describe("FilesMemoryView", () => {
         const file = new File(["notes"], "notes.txt", { type: "text/plain" });
         fireEvent.change(screen.getByLabelText("Upload text-native file"), { target: { files: [file] } });
 
-        expect(await screen.findByRole("status")).toHaveTextContent("Upload service unavailable (503).");
+        expect(await screen.findByRole("status", { name: "Upload notice" })).toHaveTextContent(
+            "Upload service unavailable (503).",
+        );
         expect(localIntake).not.toHaveBeenCalled();
         expect(adapter.uploadDocument).toHaveBeenCalledOnce();
         expect(adapter.uploadDocument).toHaveBeenCalledWith(file, undefined);
@@ -116,7 +141,7 @@ describe("FilesMemoryView", () => {
             target: { files: [new File(["image"], "receipt.png", { type: "image/png" })] },
         });
 
-        expect(await screen.findByRole("status")).toHaveTextContent("Paid OCR");
+        expect(await screen.findByRole("status", { name: "Upload notice" })).toHaveTextContent("Paid OCR");
         expect(localIntake).not.toHaveBeenCalled();
     });
     it("shows upload adapter failures", async () => {
@@ -320,7 +345,9 @@ describe("FilesMemoryView", () => {
 
         fireEvent.change(screen.getByLabelText("Upload text-native file"), { target: { files: [file] } });
 
-        expect(await screen.findByRole("status")).toHaveTextContent("Files must be 10 MB or smaller.");
+        expect(await screen.findByRole("status", { name: "Upload notice" })).toHaveTextContent(
+            "Files must be 10 MB or smaller.",
+        );
         expect(adapter.uploadDocument).not.toHaveBeenCalled();
     });
 
@@ -335,7 +362,9 @@ describe("FilesMemoryView", () => {
 
         fireEvent.change(screen.getByLabelText("Upload text-native file"), { target: { files: [file] } });
 
-        expect(await screen.findByRole("status")).toHaveTextContent("Files must be 10 MB or smaller.");
+        expect(await screen.findByRole("status", { name: "Upload notice" })).toHaveTextContent(
+            "Files must be 10 MB or smaller.",
+        );
         expect(localIntake).not.toHaveBeenCalled();
         expect(adapter.uploadDocument).not.toHaveBeenCalled();
     });

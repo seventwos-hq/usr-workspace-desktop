@@ -1,4 +1,4 @@
-﻿/*
+/*
 Copyright 2026 Seventwos.
 
 SPDX-License-Identifier: AGPL-3.0-only

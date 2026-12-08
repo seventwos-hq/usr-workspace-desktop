@@ -242,7 +242,7 @@ export function FilesMemoryView({ tier = "small", adapter, localIntake, getAcces
                 {formatUsage(usedBytes, limitBytes)} used · Text-native files are searchable
             </p>
             {notice && (
-                <p className="seventwos-memory__notice" role="status">
+                <p className="seventwos-memory__notice" role="status" aria-label="Upload notice">
                     {notice}
                 </p>
             )}

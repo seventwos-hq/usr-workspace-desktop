@@ -26,6 +26,17 @@ interface BrandingManifest {
     elementFingerprints: { packagePath: string; sha256: string }[];
 }
 
+export function assertAcceptedBrandingHash(
+    actualSha256: string,
+    upstreamSha256: string,
+    replacementSha256: string,
+    packagePathValue: string,
+): void {
+    if (actualSha256 !== upstreamSha256 && actualSha256 !== replacementSha256) {
+        throw new Error(`Unexpected customer-visible branding asset: ${packagePathValue}`);
+    }
+}
+
 const BRANDING_DIR = path.join(import.meta.dirname, "..", "branding");
 const BRANDING_MANIFEST = path.join(BRANDING_DIR, "manifest.json");
 const PRODUCT_NAME = "Seventwos Workspace";
@@ -58,7 +69,15 @@ async function applyWebBrandingAssets(webappDir: string): Promise<void> {
             }
             seenPackagePaths.add(relativePath);
             const destination = packagePath(webappDir, relativePath);
-            await fs.stat(destination);
+            const upstreamFingerprint = manifest.elementFingerprints.find(
+                (fingerprint) => fingerprint.packagePath === relativePath,
+            );
+            if (!upstreamFingerprint) {
+                throw new Error(`Missing upstream branding fingerprint: ${relativePath}`);
+            }
+            const destinationContent = await fs.readFile(destination);
+            const destinationHash = createHash("sha256").update(destinationContent).digest("hex");
+            assertAcceptedBrandingHash(destinationHash, upstreamFingerprint.sha256, surface.sha256, relativePath);
             await fs.writeFile(destination, source);
         }
     }
@@ -130,13 +149,18 @@ async function applyWebBrandingMetadata(webappDir: string): Promise<void> {
         const htmlPath = packagePath(webappDir, relativePath);
         let html = await fs.readFile(htmlPath, "utf8");
         const logo = /(<span class="mx_HomePage_logo">)[\s\S]*?(<\/span>)/;
-        if (!logo.test(html) || !html.includes("#0DBD8B")) {
-            throw new Error(`Expected inline Element mark was not found in ${relativePath}`);
+        const brandedLogo =
+            '<img src="../themes/element/img/logos/element-logo.svg" alt="Seventwos Workspace" width="42" height="42">';
+        if (!logo.test(html)) {
+            throw new Error(`Expected branding slot was not found in ${relativePath}`);
         }
-        html = html.replace(
-            logo,
-            '$1<img src="../themes/element/img/logos/element-logo.svg" alt="Seventwos Workspace" width="42" height="42">$2',
-        );
+        if (!html.includes("#0DBD8B")) {
+            if (!html.includes(brandedLogo) || html.includes("Element")) {
+                throw new Error(`Unexpected customer-visible branding markup: ${relativePath}`);
+            }
+            continue;
+        }
+        html = html.replace(logo, `$1${brandedLogo}$2`);
         html = html.replaceAll("Element", PRODUCT_NAME);
         html = replaceIfPresent(html, /^\s*<meta name="apple-itunes-app"[^>]+>\s*$/m, "");
         await fs.writeFile(htmlPath, html);

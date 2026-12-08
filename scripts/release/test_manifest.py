@@ -388,9 +388,19 @@ exit 2
         fixture_commit = "f49cd8bb8cdc95765de77bd59f2d637bfa92e9e8"
         self.assertEqual(fixture_commit, commit)
         status = self.root / "gitleaks-status.json"
-        from scripts.release import source_archive
-
-        source_archive.write_scan_status(status, repo, policy, fixture_commit)
+        baseline_digest = "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+        subprocess.run(
+            [
+                "bash",
+                "-c",
+                'jq -n --arg commit "$1" --arg digest "$2" \'{schemaVersion:1,commit:$commit,scanner:"gitleaks",version:"8.30.1",baseline:"scripts/release/gitleaks-baseline.json",baselineDigest:$digest,result:"clean"}\' > "$3"',
+                "status-fixture",
+                fixture_commit,
+                baseline_digest,
+                str(status),
+            ],
+            check=True,
+        )
         outputs = [self.root / "source-one.tar.gz", self.root / "source-two.tar.gz"]
         for output in outputs:
             subprocess.run(

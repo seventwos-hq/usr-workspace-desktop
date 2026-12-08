@@ -214,24 +214,6 @@ def validate_scan_status(root: Path, policy: dict[str, Any], commit: str, status
     }
 
 
-def write_scan_status(output: Path, root: Path, policy: dict[str, Any], commit: str) -> None:
-    scanner = policy["secretScanner"]
-    baseline_content = git_blob(root, commit, scanner["baseline"])
-    output.write_bytes(
-        canonical(
-            {
-                "schemaVersion": 1,
-                "commit": commit,
-                "scanner": scanner["name"],
-                "version": scanner["version"],
-                "baseline": scanner["baseline"],
-                "baselineDigest": sha256_bytes(baseline_content),
-                "result": "clean",
-            }
-        )
-    )
-
-
 def selected_bundle(root: Path, policy: dict[str, Any], commit: str) -> tuple[dict[str, Any], dict[str, Any], str]:
     state = load_json_blob(root, commit, ".seventwos/upstream-state.json")
     selected = state.get("selectedBundle")

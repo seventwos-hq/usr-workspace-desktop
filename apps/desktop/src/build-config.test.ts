@@ -40,6 +40,25 @@ describe("getBuildConfig", () => {
         expect(config.windowsCertSubjectName).toBe("subject.name");
     });
 
+    it("uses defaults when package.json has no build fields", async () => {
+        vol.fromJSON(
+            {
+                "../package.json": JSON.stringify({}),
+            },
+            __dirname,
+        );
+        vi.resetModules();
+
+        const { getBuildConfig: getFreshBuildConfig } = await import("./build-config.js");
+
+        expect(getFreshBuildConfig()).toEqual({
+            appId: "com.seventwos.workspace.desktop",
+            protocol: "seventwos-workspace",
+            windowsCertSubjectName: undefined,
+            themeServerUrl: undefined,
+        });
+    });
+
     it.each([
         ["com.seventwos.workspace.desktop", true],
         ["com.seventwos.workspace.desktop.qa", false],

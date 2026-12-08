@@ -52,6 +52,10 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
             "--filter @seventwos/workspace-module-small-ui-contracts",
             workflow,
         )
+        self.assertIn(
+            "--filter @element-hq/element-web-playwright-common",
+            workflow,
+        )
         for command in [
             "pnpm --filter @seventwos/workspace-module-small-ui-contracts build",
             "pnpm --filter @seventwos/workspace-module-small-ui-contracts lint:types",

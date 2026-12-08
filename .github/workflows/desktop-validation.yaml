@@ -54,7 +54,7 @@ jobs:
                   package-manager-cache: false
 
             - name: Install desktop and protected module dependencies
-              run: pnpm install --frozen-lockfile --filter seventwos-workspace-desktop --filter @seventwos/seventwos-canvas --filter @seventwos/workspace-module-small-ui-contracts --filter element-web-modules
+              run: pnpm install --frozen-lockfile --filter seventwos-workspace-desktop --filter @seventwos/seventwos-canvas --filter @seventwos/workspace-module-small-ui-contracts --filter element-web-modules --filter @element-hq/element-web-playwright-common
 
             - name: Type-check desktop source
               run: |

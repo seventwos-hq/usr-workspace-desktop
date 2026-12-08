@@ -22,6 +22,7 @@ jobs:
     validate:
         name: Type, static, and unit
         runs-on: ubuntu-24.04
+        timeout-minutes: 30
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
               with:
@@ -52,8 +53,8 @@ jobs:
                   node-version-file: apps/desktop/.node-version
                   package-manager-cache: false
 
-            - name: Install desktop and canvas dependencies
-              run: pnpm install --frozen-lockfile --filter seventwos-workspace-desktop --filter @seventwos/seventwos-canvas
+            - name: Install desktop and protected module dependencies
+              run: pnpm install --frozen-lockfile --filter seventwos-workspace-desktop --filter @seventwos/seventwos-canvas --filter @seventwos/workspace-module-small-ui-contracts --filter element-web-modules
 
             - name: Type-check desktop source
               run: |
@@ -103,3 +104,29 @@ jobs:
             - name: Run canvas unit tests
               working-directory: modules/seventwos-canvas
               run: pnpm test
+
+            - name: Build Small UI contract module
+              run: pnpm --filter @seventwos/workspace-module-small-ui-contracts build
+
+            - name: Type-check Small UI contract module
+              run: pnpm --filter @seventwos/workspace-module-small-ui-contracts lint:types
+
+            - name: Run Small UI contract unit tests
+              run: pnpm --filter @seventwos/workspace-module-small-ui-contracts test:unit
+
+            - name: Verify Small UI Playwright prerequisites
+              run: |
+                  command -v docker
+                  docker info >/dev/null
+                  test -f modules/small-ui-contracts/lib/index.js
+
+            - name: Install Small UI Playwright Chromium
+              timeout-minutes: 10
+              run: pnpm exec playwright install --with-deps chromium
+
+            - name: Run live Small UI Playwright probe
+              timeout-minutes: 15
+              run: |
+                  pnpm exec nx run @element-hq/element-web-playwright-common:build:playwright
+                  pnpm exec playwright test --config modules/playwright.config.ts \
+                      --project=@seventwos/workspace-module-small-ui-contracts

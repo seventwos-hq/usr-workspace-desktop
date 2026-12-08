@@ -46,6 +46,52 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
         self.assertNotIn("--maxWorkers", workflow)
         self.assertNotIn("--no-file-parallelism", workflow)
 
+    def test_small_ui_contract_probe_is_validated_live(self) -> None:
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn(
+            "--filter @seventwos/workspace-module-small-ui-contracts",
+            workflow,
+        )
+        for command in [
+            "pnpm --filter @seventwos/workspace-module-small-ui-contracts build",
+            "pnpm --filter @seventwos/workspace-module-small-ui-contracts lint:types",
+            "pnpm --filter @seventwos/workspace-module-small-ui-contracts test:unit",
+        ]:
+            self.assertIn(command, workflow)
+
+        prerequisite = workflow.split(
+            "            - name: Verify Small UI Playwright prerequisites", 1
+        )[1].split("\n            - name:", 1)[0]
+        self.assertIn("command -v docker", prerequisite)
+        self.assertIn("docker info >/dev/null", prerequisite)
+        self.assertNotIn("if:", prerequisite)
+        self.assertNotIn("continue-on-error:", prerequisite)
+
+        chromium = workflow.split(
+            "            - name: Install Small UI Playwright Chromium", 1
+        )[1].split("\n            - name:", 1)[0]
+        self.assertIn("timeout-minutes: 10", chromium)
+        self.assertIn("pnpm exec playwright install --with-deps chromium", chromium)
+
+        live = workflow.split(
+            "            - name: Run live Small UI Playwright probe", 1
+        )[1].split("\n            - name:", 1)[0]
+        self.assertIn("timeout-minutes: 15", live)
+        self.assertIn(
+            "pnpm exec playwright test --config modules/playwright.config.ts",
+            live,
+        )
+        self.assertIn(
+            "pnpm exec nx run @element-hq/element-web-playwright-common:build:playwright",
+            live,
+        )
+        self.assertIn(
+            "--project=@seventwos/workspace-module-small-ui-contracts",
+            live,
+        )
+        self.assertNotIn("if:", live)
+        self.assertNotIn("continue-on-error:", live)
+
 
     def test_validation_runs_on_main_pull_requests(self) -> None:
         workflow = WORKFLOW.read_text(encoding="utf-8")

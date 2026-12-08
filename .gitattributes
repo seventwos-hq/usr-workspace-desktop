@@ -3,5 +3,6 @@
 .seventwos/evidence/selected-element-web-v1.12.35.json -text
 .seventwos/evidence/selected-element-web-v1.12.35/*.json -text
 
-# Al's approved SVG hash was recorded from CRLF checkout bytes.
-apps/desktop/branding/assets/*.svg text eol=crlf
+# Keep the corresponding-source blob identical on every platform. Packaging
+# normalizes this owned SVG to the approved CRLF hash below at build time.
+apps/desktop/branding/assets/*.svg -text

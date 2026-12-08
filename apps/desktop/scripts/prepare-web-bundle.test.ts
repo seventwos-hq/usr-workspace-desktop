@@ -12,7 +12,12 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { assertAcceptedBrandingHash, assertWebBranding, prepareWebBundle } from "./prepare-web-bundle.ts";
+import {
+    assertAcceptedBrandingHash,
+    assertWebBranding,
+    packageBrandingBytes,
+    prepareWebBundle,
+} from "./prepare-web-bundle.ts";
 
 const TEST_HOMESERVER = "https://qa.example.invalid";
 const WELCOME_LOGO_SHA256 = "8a1e52cac6aa62ce59b866750dedcb9eff3df713b7e584bae1e783c81f310ec3";
@@ -42,7 +47,10 @@ async function writeFixture(webappDir: string): Promise<void> {
         await fs.readFile(path.join(import.meta.dirname, "..", "branding", "manifest.json"), "utf8"),
     ) as BrandingManifest;
     for (const surface of manifest.surfaces.filter(({ target }) => target === "webapp")) {
-        const ownedAsset = await fs.readFile(path.join(import.meta.dirname, "..", "branding", surface.sourcePath));
+        const ownedAsset = packageBrandingBytes(
+            surface.sourcePath,
+            await fs.readFile(path.join(import.meta.dirname, "..", "branding", surface.sourcePath)),
+        );
         for (const relativePath of surface.packagePaths) {
             const outputPath = path.join(webappDir, relativePath);
             await fs.mkdir(path.dirname(outputPath), { recursive: true });

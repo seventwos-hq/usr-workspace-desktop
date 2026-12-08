@@ -1,0 +1,86 @@
+{
+  "approvedFindings": [
+    {
+      "EndColumn": 86,
+      "EndLine": 14,
+      "File": ".seventwos/evidence/baseline-element-web-v1.12.27.json",
+      "RuleID": "generic-api-key",
+      "StartColumn": 9,
+      "StartLine": 14,
+      "contentDigest": "ad2ea39b316d58180b63eb5c8c640ce236b9f023579b9d0188a8be5133bf036d"
+    },
+    {
+      "EndColumn": 92,
+      "EndLine": 26,
+      "File": ".seventwos/evidence/selected-element-web-v1.12.35.json",
+      "RuleID": "generic-api-key",
+      "StartColumn": 15,
+      "StartLine": 26,
+      "contentDigest": "ad2ea39b316d58180b63eb5c8c640ce236b9f023579b9d0188a8be5133bf036d"
+    },
+    {
+      "EndColumn": 103,
+      "EndLine": 2,
+      "File": "localazy.json",
+      "RuleID": "generic-api-key",
+      "StartColumn": 7,
+      "StartLine": 2,
+      "contentDigest": "5f8d72566d19a6579786d308bf79f7906a36c3d1d0f77ef3c163c5b30039ad8f"
+    },
+    {
+      "EndColumn": 95,
+      "EndLine": 37,
+      "File": "packages/playwright-common/src/index.ts",
+      "RuleID": "generic-api-key",
+      "StartColumn": 71,
+      "StartLine": 37,
+      "contentDigest": "a7d7b7d3a625240371ee75a9f706c9b7cf3c5df1f49646a0a791821e51908fed"
+    },
+    {
+      "EndColumn": 1723,
+      "EndLine": 91,
+      "File": "packages/playwright-common/src/testcontainers/mas.ts",
+      "RuleID": "private-key",
+      "StartColumn": 24,
+      "StartLine": 91,
+      "contentDigest": "39bad1789c538746720adeac37e0277b620368a1f4e2afa0f3a8667e35d42095"
+    },
+    {
+      "EndColumn": 253,
+      "EndLine": 95,
+      "File": "packages/playwright-common/src/testcontainers/mas.ts",
+      "RuleID": "private-key",
+      "StartColumn": 24,
+      "StartLine": 95,
+      "contentDigest": "31561fe52f5825193f6c565cdb48730e4ce20b00207d304a6529fbb3f7592417"
+    },
+    {
+      "EndColumn": 315,
+      "EndLine": 99,
+      "File": "packages/playwright-common/src/testcontainers/mas.ts",
+      "RuleID": "private-key",
+      "StartColumn": 24,
+      "StartLine": 99,
+      "contentDigest": "69f957a23a91dc50c902b80b0071558f833897ac9fac9a6e77c4df5eb5afb69b"
+    },
+    {
+      "EndColumn": 249,
+      "EndLine": 103,
+      "File": "packages/playwright-common/src/testcontainers/mas.ts",
+      "RuleID": "private-key",
+      "StartColumn": 24,
+      "StartLine": 103,
+      "contentDigest": "6b0fddb955354035151993edfe10bab91ce64c28aa98dfca98c3f0c1a1ef67f8"
+    },
+    {
+      "EndColumn": 88,
+      "EndLine": 46,
+      "File": "scripts/upstream/validate_policy.py",
+      "RuleID": "generic-api-key",
+      "StartColumn": 2,
+      "StartLine": 46,
+      "contentDigest": "a7aa7c22874d89ada8b551d11f832d3832c20a28e09e3438da6ed71a628fd7b2"
+    }
+  ],
+  "schemaVersion": 1
+}

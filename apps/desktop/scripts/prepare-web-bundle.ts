@@ -37,6 +37,13 @@ export function assertAcceptedBrandingHash(
     }
 }
 
+export function packageBrandingBytes(relativePath: string, source: Buffer): Buffer {
+    if (path.extname(relativePath).toLowerCase() !== ".svg") {
+        return source;
+    }
+    return Buffer.from(source.toString("utf8").replace(/\r\n|\r|\n/g, "\r\n"));
+}
+
 const BRANDING_DIR = path.join(import.meta.dirname, "..", "branding");
 const BRANDING_MANIFEST = path.join(BRANDING_DIR, "manifest.json");
 const PRODUCT_NAME = "Seventwos Workspace";
@@ -57,7 +64,7 @@ async function applyWebBrandingAssets(webappDir: string): Promise<void> {
             throw new Error(`Unresolved branding surface: ${surface.sourcePath}`);
         }
         const sourcePath = packagePath(BRANDING_DIR, surface.sourcePath);
-        const source = await fs.readFile(sourcePath);
+        const source = packageBrandingBytes(surface.sourcePath, await fs.readFile(sourcePath));
         const sourceHash = createHash("sha256").update(source).digest("hex");
         if (sourceHash !== surface.sha256) {
             throw new Error(`Branding asset hash mismatch: ${surface.sourcePath}`);

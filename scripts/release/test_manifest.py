@@ -49,6 +49,18 @@ class ReleaseManifestTest(unittest.TestCase):
                 }
             )
         )
+        import io
+        import tarfile
+
+        def write_source_archive(names: list[str]) -> None:
+            with tarfile.open(self.release / "source.tar.gz", "w:gz") as archive:
+                for name in names:
+                    content = metadata.read_bytes()
+                    member = tarfile.TarInfo(name)
+                    member.size = len(content)
+                    archive.addfile(member, io.BytesIO(content))
+
+        write_source_archive(["seventwos-desktop-2.0.0/generation-manifest.json"])
         document = json.loads(
             self.tool(
                 "generate",
@@ -70,6 +82,50 @@ class ReleaseManifestTest(unittest.TestCase):
         self.assertNotIn("findings", encoded)
         self.assertNotIn("must-not-flow", encoded)
         self.assertEqual("clean", document["correspondingSource"]["credentialScanResult"])
+
+        mismatched = self.root / "mismatched-generation.json"
+        mismatched.write_bytes(metadata.read_bytes() + b" ")
+        result = self.tool(
+            "generate",
+            "--release-dir",
+            self.release,
+            "--base-url",
+            "https://downloads.invalid",
+            "--version",
+            "2.0.0",
+            "--channel",
+            "beta",
+            "--source-metadata",
+            mismatched,
+            "--expected-commit",
+            "a" * 40,
+            success=False,
+        )
+        self.assertIn("does not match the archive generation manifest", result.stderr)
+
+        write_source_archive(
+            [
+                "seventwos-desktop-2.0.0/generation-manifest.json",
+                "duplicate/generation-manifest.json",
+            ]
+        )
+        result = self.tool(
+            "generate",
+            "--release-dir",
+            self.release,
+            "--base-url",
+            "https://downloads.invalid",
+            "--version",
+            "2.0.0",
+            "--channel",
+            "beta",
+            "--source-metadata",
+            metadata,
+            "--expected-commit",
+            "a" * 40,
+            success=False,
+        )
+        self.assertIn("exactly one generation manifest", result.stderr)
 
         result = self.tool(
             "generate",
@@ -371,7 +427,9 @@ exit 2
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("Element fixture\nSeventwos Workspace for Desktop 1.2.3\nhttps://downloads.invalid/v1.2.3/source.tar.gz\n")
         (repo / "apps/desktop/package.json").write_text('{"version":"1.2.3"}')
-        (repo / "scripts/release/gitleaks-baseline.json").write_text("[]\n")
+        (repo / "scripts/release/gitleaks-allowlist.json").write_text(
+            '{"schemaVersion":1,"approvedFindings":[]}\n'
+        )
         policy = {
             "schemaVersion": 1,
             "sourceBaseUrl": "https://downloads.invalid",
@@ -380,7 +438,7 @@ exit 2
             "secretScanner": {
                 "name": "gitleaks",
                 "version": "8.30.1",
-                "baseline": "scripts/release/gitleaks-baseline.json",
+                "allowlist": "scripts/release/gitleaks-allowlist.json",
             },
         }
         (repo / ".seventwos/release-compliance.json").write_text(json.dumps(policy))
@@ -395,18 +453,18 @@ exit 2
             env=commit_env,
         )
         commit = subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"], text=True).strip()
-        fixture_commit = "f49cd8bb8cdc95765de77bd59f2d637bfa92e9e8"
+        fixture_commit = "7119269292cca225e177239622a1319481e4c3a4"
         self.assertEqual(fixture_commit, commit)
         status = self.root / "gitleaks-status.json"
-        baseline_digest = "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+        allowlist_digest = "66235593ee7aab9d8d6adf54471c4e6cb972d6c2fed6e6e64dccb6a2a00d1a65"
         subprocess.run(
             [
                 "bash",
                 "-c",
-                'jq -n --arg commit "$1" --arg digest "$2" \'{schemaVersion:1,commit:$commit,scanner:"gitleaks",version:"8.30.1",baseline:"scripts/release/gitleaks-baseline.json",baselineDigest:$digest,result:"clean"}\' > "$3"',
+                'jq -n --arg commit "$1" --arg digest "$2" \'{schemaVersion:1,commit:$commit,scanner:"gitleaks",version:"8.30.1",allowlist:"scripts/release/gitleaks-allowlist.json",allowlistDigest:$digest,result:"clean"}\' > "$3"',
                 "status-fixture",
                 fixture_commit,
-                baseline_digest,
+                allowlist_digest,
                 str(status),
             ],
             check=True,

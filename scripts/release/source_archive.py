@@ -193,23 +193,23 @@ def validate_scan_status(root: Path, policy: dict[str, Any], commit: str, status
     require(status_path is not None, "clean scanner status is required")
     status = load_json(status_path)
     scanner = policy["secretScanner"]
-    baseline_content = git_blob(root, commit, scanner["baseline"])
+    allowlist_content = git_blob(root, commit, scanner["allowlist"])
     require(isinstance(status, dict) and status.get("schemaVersion") == 1, "unsupported scanner status")
     require(status.get("result") == "clean", "secret scanner did not report a clean release tree")
     require(status.get("commit") == commit, "secret scanner status commit mismatch")
     require(status.get("scanner") == scanner["name"], "secret scanner mismatch")
     require(status.get("version") == scanner["version"], "secret scanner version mismatch")
-    require(status.get("baseline") == scanner["baseline"], "secret scanner baseline mismatch")
+    require(status.get("allowlist") == scanner["allowlist"], "secret scanner allowlist mismatch")
     require(
-        status.get("baselineDigest") == sha256_bytes(baseline_content),
-        "secret scanner baseline hash mismatch",
+        status.get("allowlistDigest") == sha256_bytes(allowlist_content),
+        "secret scanner allowlist hash mismatch",
     )
     return {
         "scanner": scanner["name"],
         "version": scanner["version"],
         "commit": commit,
-        "baseline": scanner["baseline"],
-        "baselineDigest": sha256_bytes(baseline_content),
+        "allowlist": scanner["allowlist"],
+        "allowlistDigest": sha256_bytes(allowlist_content),
         "result": "clean",
     }
 

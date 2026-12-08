@@ -7,7 +7,7 @@ policy="$root/.seventwos/release-compliance.json"
 version="$(jq -r .secretScanner.version "$policy")"
 url="$(jq -r .secretScanner.url "$policy")"
 expected_sha256="$(jq -r .secretScanner.sha256 "$policy")"
-baseline="$(jq -r .secretScanner.baseline "$policy")"
+allowlist="$(jq -r .secretScanner.allowlist "$policy")"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/source"
@@ -24,31 +24,34 @@ test "$("$work/gitleaks" version 2>&1)" = "$version"
 
 (
     cd "$work/source"
+    # The raw report is private to this temporary directory. Exact values are
+    # verified by digest there; no secret or report body is emitted.
     "$work/gitleaks" dir . \
         --no-banner \
-        --redact=100 \
-        --baseline-path "$baseline" \
+        --redact=0 \
         --report-format json \
         --report-path "gitleaks-report.json" \
-        --exit-code 1
+        --exit-code 0 > "$work/gitleaks-output.log" 2>&1
 )
-test "$(jq length "$work/source/gitleaks-report.json")" = "0"
+python3 "$root/scripts/release/verify_gitleaks.py" \
+    "$work/source/gitleaks-report.json" \
+    "$root/$allowlist"
 
 commit="$(git -C "$root" rev-parse HEAD)"
-baseline_digest="$(sha256sum "$root/$baseline" | awk '{print $1}')"
+allowlist_digest="$(sha256sum "$root/$allowlist" | awk '{print $1}')"
 mkdir -p "$(dirname "$output")"
 jq -n \
     --arg commit "$commit" \
     --arg scanner "gitleaks" \
     --arg version "$version" \
-    --arg baseline "$baseline" \
-    --arg baselineDigest "$baseline_digest" \
+    --arg allowlist "$allowlist" \
+    --arg allowlistDigest "$allowlist_digest" \
     '{
         schemaVersion: 1,
         commit: $commit,
         scanner: $scanner,
         version: $version,
-        baseline: $baseline,
-        baselineDigest: $baselineDigest,
+        allowlist: $allowlist,
+        allowlistDigest: $allowlistDigest,
         result: "clean"
     }' > "$output"

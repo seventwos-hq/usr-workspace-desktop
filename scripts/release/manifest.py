@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate and verify deterministic, signed desktop release manifests."""
 from __future__ import annotations
-import argparse, base64, hashlib, ipaddress, json, os, re, subprocess, sys, tempfile
+import argparse, base64, hashlib, ipaddress, json, os, re, subprocess, sys, tarfile, tempfile
 from urllib.parse import urlsplit
 from pathlib import Path
 
@@ -57,7 +57,8 @@ def source_provenance(args: argparse.Namespace, version: str) -> dict | None:
     if not args.source_metadata:
         return None
     metadata_path = Path(args.source_metadata).resolve()
-    metadata = json.loads(metadata_path.read_text())
+    metadata_bytes = metadata_path.read_bytes()
+    metadata = json.loads(metadata_bytes)
     if not isinstance(metadata, dict) or metadata.get("schemaVersion") != 1:
         fail("invalid source generation metadata")
     repository_commit = metadata.get("repository", {}).get("commit")
@@ -73,6 +74,24 @@ def source_provenance(args: argparse.Namespace, version: str) -> dict | None:
     source_url = metadata.get("sourceUrl")
     if source_url != f"{args.base_url.rstrip(chr(47))}/v{version}/source.tar.gz":
         fail("source generation URL mismatch")
+    source_archive = Path(args.release_dir).resolve() / "source.tar.gz"
+    try:
+        with tarfile.open(source_archive, "r:gz") as archive:
+            candidates = [
+                member
+                for member in archive.getmembers()
+                if member.isfile() and member.name.endswith("/generation-manifest.json")
+            ]
+            if len(candidates) != 1:
+                fail("source archive must contain exactly one generation manifest")
+            embedded = archive.extractfile(candidates[0])
+            if embedded is None:
+                fail("source generation manifest is not readable")
+            embedded_bytes = embedded.read()
+    except (OSError, tarfile.TarError) as error:
+        fail(f"invalid source archive: {error}")
+    if embedded_bytes != metadata_bytes:
+        fail("source metadata does not match the archive generation manifest")
     return {
         "repositoryCommit": repository_commit,
         "generationMetadataDigest": sha256(metadata_path),

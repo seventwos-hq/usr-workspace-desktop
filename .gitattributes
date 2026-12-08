@@ -2,3 +2,6 @@
 # across platforms so Git checkout normalization cannot invalidate its digests.
 .seventwos/evidence/selected-element-web-v1.12.35.json -text
 .seventwos/evidence/selected-element-web-v1.12.35/*.json -text
+
+# Al's approved SVG hash was recorded from CRLF checkout bytes.
+apps/desktop/branding/assets/*.svg text eol=crlf

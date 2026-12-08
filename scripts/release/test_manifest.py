@@ -285,9 +285,6 @@ exit 2
         subprocess.run(["git", "-C", repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture"], check=True)
         commit = subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"], text=True).strip()
         status = self.root / "gitleaks-status.json"
-        import hashlib
-
-        baseline_digest = hashlib.sha256((repo / policy["secretScanner"]["baseline"]).read_bytes()).hexdigest()
         status.write_text(
             json.dumps(
                 {
@@ -296,7 +293,7 @@ exit 2
                     "scanner": "gitleaks",
                     "version": "8.30.1",
                     "baseline": policy["secretScanner"]["baseline"],
-                    "baselineDigest": baseline_digest,
+                    "baselineDigest": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
                     "result": "clean",
                 }
             )

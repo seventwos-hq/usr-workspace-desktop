@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { assertWebBranding, prepareWebBundle } from "./prepare-web-bundle.ts";
+import { assertAcceptedBrandingHash, assertWebBranding, prepareWebBundle } from "./prepare-web-bundle.ts";
 
 const TEST_HOMESERVER = "https://qa.example.invalid";
 const WELCOME_LOGO_SHA256 = "8a1e52cac6aa62ce59b866750dedcb9eff3df713b7e584bae1e783c81f310ec3";
@@ -21,7 +21,12 @@ const temporaryPaths: string[] = [];
 interface BrandingManifest {
     surfaces: {
         target: "native" | "webapp";
+        sourcePath: string;
         packagePaths: string[];
+        sha256: string;
+    }[];
+    elementFingerprints: {
+        packagePath: string;
         sha256: string;
     }[];
 }
@@ -37,10 +42,11 @@ async function writeFixture(webappDir: string): Promise<void> {
         await fs.readFile(path.join(import.meta.dirname, "..", "branding", "manifest.json"), "utf8"),
     ) as BrandingManifest;
     for (const surface of manifest.surfaces.filter(({ target }) => target === "webapp")) {
+        const ownedAsset = await fs.readFile(path.join(import.meta.dirname, "..", "branding", surface.sourcePath));
         for (const relativePath of surface.packagePaths) {
             const outputPath = path.join(webappDir, relativePath);
             await fs.mkdir(path.dirname(outputPath), { recursive: true });
-            await fs.writeFile(outputPath, "unbranded-element-fixture");
+            await fs.writeFile(outputPath, ownedAsset);
         }
     }
 
@@ -194,5 +200,66 @@ describe("prepareWebBundle", () => {
         await fs.writeFile(path.join(webappDir, "vector-icons", "24.png"), "element-mark-restored");
 
         await expect(assertWebBranding(webappDir)).rejects.toThrow("Branded web package hash mismatch");
+        await expect(
+            prepareWebBundle(
+                webappDir,
+                path.join(import.meta.dirname, "..", "seventwos.com", "release", "config.json"),
+                path.join(webappDir, "repackaged.asar"),
+            ),
+        ).rejects.toThrow("Unexpected customer-visible branding asset: vector-icons/24.png");
+    });
+
+    it("accepts an original Element package asset and replaces it through prepareWebBundle", async () => {
+        const { webappDir } = await packageConfig("release");
+        const relativePath = "vector-icons/24.png";
+        const fixture = await fs.readFile(
+            path.join(import.meta.dirname, "fixtures", "element-v1.12.35", "vector-icons-24.png"),
+        );
+        const manifest = JSON.parse(
+            await fs.readFile(path.join(import.meta.dirname, "..", "branding", "manifest.json"), "utf8"),
+        ) as BrandingManifest;
+        const fingerprint = manifest.elementFingerprints.find((candidate) => candidate.packagePath === relativePath);
+        const replacement = manifest.surfaces
+            .filter(({ target }) => target === "webapp")
+            .find(({ packagePaths }) => packagePaths.includes(relativePath));
+
+        expect(createHash("sha256").update(fixture).digest("hex")).toBe(fingerprint?.sha256);
+        expect(replacement).toBeDefined();
+        await fs.writeFile(path.join(webappDir, relativePath), fixture);
+        await prepareWebBundle(
+            webappDir,
+            path.join(import.meta.dirname, "..", "seventwos.com", "release", "config.json"),
+            path.join(webappDir, "original-to-seventwos.asar"),
+        );
+
+        expect(
+            createHash("sha256")
+                .update(await fs.readFile(path.join(webappDir, relativePath)))
+                .digest("hex"),
+        ).toBe(replacement!.sha256);
+    });
+
+    it("rejects an unexpected third branding asset", () => {
+        const upstreamHash = createHash("sha256").update("original-element-mark").digest("hex");
+        const replacementHash = createHash("sha256").update("seventwos-mark").digest("hex");
+        const unexpectedHash = createHash("sha256").update("unexpected-third-mark").digest("hex");
+
+        expect(() => assertAcceptedBrandingHash(unexpectedHash, upstreamHash, replacementHash, "logo.png")).toThrow(
+            "Unexpected customer-visible branding asset: logo.png",
+        );
+    });
+
+    it("accepts an already-Seventwos deployment on a repeat packaging pass", async () => {
+        const { webappDir } = await packageConfig("release");
+        const outputPath = path.join(webappDir, "repeat.asar");
+
+        await expect(
+            prepareWebBundle(
+                webappDir,
+                path.join(import.meta.dirname, "..", "seventwos.com", "release", "config.json"),
+                outputPath,
+            ),
+        ).resolves.toBeUndefined();
+        await expect(assertWebBranding(webappDir)).resolves.toBeUndefined();
     });
 });

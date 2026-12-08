@@ -35,20 +35,20 @@ test "$("$work/gitleaks" version 2>&1)" = "$version"
 test "$(jq length "$work/source/gitleaks-report.json")" = "0"
 
 commit="$(git -C "$root" rev-parse HEAD)"
-baseline_sha256="$(sha256sum "$root/$baseline" | awk '{print $1}')"
+baseline_digest="$(sha256sum "$root/$baseline" | awk '{print $1}')"
 mkdir -p "$(dirname "$output")"
 jq -n \
     --arg commit "$commit" \
     --arg scanner "gitleaks" \
     --arg version "$version" \
     --arg baseline "$baseline" \
-    --arg baselineSha256 "$baseline_sha256" \
+    --arg baselineDigest "$baseline_digest" \
     '{
         schemaVersion: 1,
         commit: $commit,
         scanner: $scanner,
         version: $version,
         baseline: $baseline,
-        baselineSha256: $baselineSha256,
+        baselineDigest: $baselineDigest,
         result: "clean"
     }' > "$output"

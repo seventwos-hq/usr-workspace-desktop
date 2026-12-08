@@ -105,7 +105,7 @@ def validate_scan_status(root: Path, policy: dict[str, Any], commit: str, status
     require(status.get("version") == scanner["version"], "secret scanner version mismatch")
     require(status.get("baseline") == scanner["baseline"], "secret scanner baseline mismatch")
     require(baseline.is_file(), "secret scanner baseline is missing")
-    require(status.get("baselineSha256") == sha256(baseline), "secret scanner baseline hash mismatch")
+    require(status.get("baselineDigest") == sha256(baseline), "secret scanner baseline hash mismatch")
     return {
         "scanner": scanner["name"],
         "version": scanner["version"],

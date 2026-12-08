@@ -287,7 +287,7 @@ exit 2
         status = self.root / "gitleaks-status.json"
         import hashlib
 
-        baseline_sha256 = hashlib.sha256((repo / policy["secretScanner"]["baseline"]).read_bytes()).hexdigest()
+        baseline_digest = hashlib.sha256((repo / policy["secretScanner"]["baseline"]).read_bytes()).hexdigest()
         status.write_text(
             json.dumps(
                 {
@@ -296,7 +296,7 @@ exit 2
                     "scanner": "gitleaks",
                     "version": "8.30.1",
                     "baseline": policy["secretScanner"]["baseline"],
-                    "baselineSha256": baseline_sha256,
+                    "baselineDigest": baseline_digest,
                     "result": "clean",
                 }
             )

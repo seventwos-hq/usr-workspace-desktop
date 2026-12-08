@@ -346,6 +346,8 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
         self.assertIn("--source-metadata compliance-generation.json", workflow)
         self.assertIn("NATIVE_INTEGRITY=$(jq -r .nativeSource.integrity", workflow)
         self.assertIn("openssl dgst -sha512 -binary compliance-inputs/matrix-seshat.tgz", workflow)
+        validation = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("python3 -m unittest discover -s scripts/release -p 'test_*.py' -v", validation)
         self.assertIn("cmp release/source.tar.gz release/source-replay.tar.gz", workflow)
         self.assertIn("sha256sum source.tar.gz *.msi *.dmg *.deb release-manifest.json > SHA256SUMS", workflow)
         self.assertIn("Publish versioned download manifest", workflow)

@@ -265,6 +265,18 @@ def sri_sha512(path: Path) -> str:
     return "sha512-" + base64.b64encode(digest).decode()
 
 
+def validate_native_policy(root: Path, commit: str, policy: dict[str, Any]) -> dict[str, Any]:
+    package = load_json_blob(root, commit, "apps/desktop/package.json")
+    hak_dependencies = package.get("hakDependencies")
+    require(isinstance(hak_dependencies, dict), "desktop package hakDependencies are missing")
+    native = policy["nativeSource"]
+    require(
+        hak_dependencies.get(native["package"]) == native["version"],
+        f"native source policy does not match committed hakDependencies for {native['package']}",
+    )
+    return native
+
+
 def add_file(tar: tarfile.TarFile, name: str, content: bytes) -> None:
     info = tarfile.TarInfo(name)
     info.size = len(content)
@@ -311,7 +323,7 @@ def generation_manifest(
     require(sha256(web_bundle) == selected["sha256"], "web bundle digest does not match approved evidence")
     source_evidence = candidate.get("provenance", {}).get("sourceArchive", {})
     require(sha256(upstream_source) == source_evidence.get("sha256"), "upstream source archive digest does not match evidence")
-    native = policy["nativeSource"]
+    native = validate_native_policy(root, commit, policy)
     require(sri_sha512(native_source) == native["integrity"], "matrix-seshat source integrity mismatch")
     manifest["webBundle"] = {
         "tag": selected["tag"],

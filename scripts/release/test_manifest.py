@@ -155,6 +155,38 @@ class ReleaseManifestTest(unittest.TestCase):
             source_archive.sri_sha512(native),
         )
 
+    def test_native_source_policy_must_match_committed_hak_dependency(self):
+        from scripts.release import source_archive
+
+        repo = self.root / "native-policy"
+        (repo / "apps/desktop").mkdir(parents=True)
+        package = repo / "apps/desktop/package.json"
+        package.write_text('{"hakDependencies":{"matrix-seshat":"5.0.0"}}')
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        subprocess.run(["git", "-C", repo, "add", "."], check=True)
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                repo,
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-qm",
+                "native policy",
+            ],
+            check=True,
+        )
+        commit = subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"], text=True).strip()
+        policy = {"nativeSource": {"package": "matrix-seshat", "version": "5.0.0"}}
+        self.assertEqual("5.0.0", source_archive.validate_native_policy(repo, commit, policy)["version"])
+
+        policy["nativeSource"]["version"] = "6.0.0"
+        with self.assertRaisesRegex(source_archive.ArchiveError, "does not match committed hakDependencies"):
+            source_archive.validate_native_policy(repo, commit, policy)
+
     def test_approved_candidate_evidence_can_supply_release_selection(self):
         from scripts.release import source_archive
         import hashlib

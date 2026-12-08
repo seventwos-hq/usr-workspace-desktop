@@ -1,6 +1,14 @@
 {
   "schemaVersion": 1,
   "sourceBaseUrl": "https://downloads.seventwos.com",
+  "approvedUpstream": {
+    "evidenceCommit": "0fcb5aaaf3b9036e204024d9707ae2641aa71702",
+    "evidenceId": "selected-element-web-v1.12.35",
+    "tag": "v1.12.35",
+    "url": "https://github.com/element-hq/element-web/releases/download/v1.12.35/element-v1.12.35.tar.gz",
+    "sha256": "5aaff32e348eba976aea8da11cd50f9ca7f824f235aa66e24d1176f829e6bba5",
+    "status": "approved-for-selection-only"
+  },
   "notices": [
     "LICENSE-AGPL-3.0",
     "NOTICE",

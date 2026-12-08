@@ -88,6 +88,54 @@ class ReleaseManifestTest(unittest.TestCase):
             success=False,
         )
         self.assertIn("source generation commit mismatch", result.stderr)
+
+    def test_approved_candidate_evidence_can_supply_release_selection(self):
+        from scripts.release import source_archive
+
+        (self.root / ".seventwos/evidence").mkdir(parents=True)
+        approval = {
+            "evidenceCommit": "f" * 40,
+            "evidenceId": "selected-element-web-v1.12.35",
+            "tag": "v1.12.35",
+            "url": "https://example.invalid/element.tar.gz",
+            "sha256": "a" * 64,
+            "status": "approved-for-selection-only",
+        }
+        policy = {"approvedUpstream": approval}
+        state = {
+            "candidateBundleEvidence": {
+                "evidenceId": approval["evidenceId"],
+                "tag": approval["tag"],
+                "url": approval["url"],
+                "sha256": approval["sha256"],
+            },
+            "selectedBundle": None,
+            "humanReview": {"status": "pending-release-approval"},
+        }
+        evidence = {
+            "evidenceId": approval["evidenceId"],
+            "candidate": {
+                "tag": approval["tag"],
+                "url": approval["url"],
+                "sha256": approval["sha256"],
+            },
+            "evidence": {
+                category: {"status": "passed"}
+                for category in ("capabilityDenial", "networkDestinations", "visual", "existingProfileMigration")
+            },
+            "productIntent": {"status": "approved"},
+        }
+        (self.root / ".seventwos/upstream-state.json").write_text(json.dumps(state))
+        evidence_path = self.root / f".seventwos/evidence/{approval['evidenceId']}.json"
+        evidence_path.write_text(json.dumps(evidence))
+        selected, candidate, resolved_path = source_archive.selected_bundle(self.root, policy)
+        self.assertEqual(approval["sha256"], selected["sha256"])
+        self.assertEqual(approval["tag"], candidate["tag"])
+        self.assertEqual(evidence_path, resolved_path)
+
+        approval["sha256"] = "b" * 64
+        with self.assertRaisesRegex(source_archive.ArchiveError, "digest differs from TCP approval"):
+            source_archive.selected_bundle(self.root, policy)
     def test_invalid_base_url_components_fail(self):
         invalid = (
             "https://user@example.invalid",

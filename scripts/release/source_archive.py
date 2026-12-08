@@ -116,13 +116,29 @@ def validate_scan_status(root: Path, policy: dict[str, Any], commit: str, status
     }
 
 
-def selected_bundle(root: Path) -> tuple[dict[str, Any], dict[str, Any], Path]:
+def selected_bundle(root: Path, policy: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], Path]:
     state = load_json(root / ".seventwos/upstream-state.json")
-    require(state.get("humanReview", {}).get("status") == "approved", "upstream bundle approval is required for a release")
     selected = state.get("selectedBundle")
-    require(isinstance(selected, dict), "no approved upstream bundle is selected")
+    approval = policy.get("approvedUpstream")
+    require(isinstance(approval, dict), "TCP release selection approval is missing")
+    require(approval.get("status") == "approved-for-selection-only", "TCP release selection is not approved")
+    if isinstance(selected, dict):
+        require(state.get("humanReview", {}).get("status") == "approved", "Al selected bundle requires approved human review")
+    else:
+        candidate = state.get("candidateBundleEvidence")
+        require(isinstance(candidate, dict), "Al candidate bundle evidence is missing")
+        require(candidate.get("evidenceId") == approval.get("evidenceId"), "Al candidate evidence does not match approved selection")
+        selected = {
+            "evidenceId": candidate["evidenceId"],
+            "tag": candidate["tag"],
+            "url": candidate["url"],
+            "sha256": candidate["sha256"],
+        }
     evidence_id = selected.get("evidenceId")
-    require(isinstance(evidence_id, str) and evidence_id, "selected bundle evidence ID is missing")
+    require(evidence_id == approval.get("evidenceId"), "selected bundle evidence ID differs from TCP approval")
+    require(selected.get("tag") == approval.get("tag"), "selected bundle tag differs from TCP approval")
+    require(selected.get("url") == approval.get("url"), "selected bundle URL differs from TCP approval")
+    require(selected.get("sha256") == approval.get("sha256"), "selected bundle digest differs from TCP approval")
     evidence_path = root / ".seventwos/evidence" / f"{evidence_id}.json"
     evidence = load_json(evidence_path)
     require(evidence.get("evidenceId") == evidence_id, "selected bundle evidence ID mismatch")
@@ -130,6 +146,12 @@ def selected_bundle(root: Path) -> tuple[dict[str, Any], dict[str, Any], Path]:
     require(isinstance(candidate, dict), "selected bundle candidate evidence is missing")
     for field in ("tag", "url", "sha256"):
         require(selected.get(field) == candidate.get(field), f"selected bundle {field} differs from evidence")
+    for category in ("capabilityDenial", "networkDestinations", "visual", "existingProfileMigration"):
+        require(
+            evidence.get("evidence", {}).get(category, {}).get("status") == "passed",
+            f"selected bundle {category} evidence has not passed",
+        )
+    require(evidence.get("productIntent", {}).get("status") in {"approved", "release-approved"}, "selected bundle product intent is not approved")
     return selected, candidate, evidence_path
 
 
@@ -177,7 +199,7 @@ def generation_manifest(
     if upstream_source is None and web_bundle is None and native_source is None:
         return manifest
 
-    selected, candidate, evidence_path = selected_bundle(root)
+    selected, candidate, evidence_path = selected_bundle(root, policy)
     require(upstream_source is not None and upstream_source.is_file(), "approved upstream source archive is required")
     require(web_bundle is not None and web_bundle.is_file(), "pinned web bundle is required")
     require(native_source is not None and native_source.is_file(), "native dependency source archive is required")

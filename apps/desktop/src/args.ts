@@ -118,7 +118,7 @@ function getUserDataPath(
 ): string {
     // check if we are passed a profile in the SSO callback url
     const userDataPathInProtocol = protocolHandler.getProfileFromDeeplink(argv["_"]);
-    if (userDataPathInProtocol) {
+    if (typeof userDataPathInProtocol === "string" && userDataPathInProtocol.length > 0) {
         return userDataPathInProtocol;
     }
 

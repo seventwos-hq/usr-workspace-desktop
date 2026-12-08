@@ -215,6 +215,43 @@ describe("getArgs", () => {
             });
         });
 
+        it("should prefer deeplink over '--profile-dir' and '--profile'", () => {
+            vi.spyOn(process, "argv", "get").mockReturnValue([
+                "/path/to/app",
+                "protocol:/#state=foo&code=bar",
+                "--profile-dir",
+                "/path/to/explicit-profile",
+                "--profile",
+                "work",
+            ]);
+            const mockProtocolHandler = {
+                getProfileFromDeeplink: vi.fn().mockReturnValue("/path/to/deeplinked-profile"),
+            } as unknown as ProtocolHandler;
+
+            const args = getArgs(mockProtocolHandler, RELEASE_APP_ID);
+
+            expect(args.userDataPath).toBe("/path/to/deeplinked-profile");
+        });
+
+        it.each([Object.constructor, ""])(
+            "should ignore an invalid profile returned from a deeplink %#",
+            (profilePath) => {
+                vi.spyOn(process, "argv", "get").mockReturnValue(["/path/to/app", "protocol:/#state=constructor"]);
+                const mockProtocolHandler = {
+                    getProfileFromDeeplink: vi.fn().mockReturnValue(profilePath),
+                } as unknown as ProtocolHandler;
+
+                const args = getArgs(mockProtocolHandler, RELEASE_APP_ID);
+
+                expect(args.userDataPath).toBe("/Users/name/Library/Application Support/Element");
+            },
+        );
+
+        it("should prefer '--profile-dir' over '--profile'", () => {
+            const args = run("--profile-dir", "/path/to/explicit-profile", "--profile", "work");
+
+            expect(args.userDataPath).toBe("/path/to/explicit-profile");
+        });
         it("should handle '--profile-dir'", () => {
             const args = run("--profile-dir", "/path/to/profile");
             expect(args).toEqual({

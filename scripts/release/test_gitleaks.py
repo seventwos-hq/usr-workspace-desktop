@@ -1,3 +1,4 @@
+from pathlib import Path
 import unittest
 
 from scripts.release.verify_gitleaks import VerificationError, content_digest, verify
@@ -36,6 +37,13 @@ class GitleaksAllowlistTest(unittest.TestCase):
         with self.assertRaisesRegex(VerificationError, "approved Gitleaks content changed"):
             verify([changed], self.allowlist)
 
+
+    def test_scan_script_writes_report_outside_exported_source(self):
+        script = (Path(__file__).resolve().parent / "scan-secrets.sh").read_text(encoding="utf-8")
+        self.assertIn('--report-path "$work/gitleaks-report.json"', script)
+        self.assertIn('"$work/gitleaks-report.json"', script)
+        self.assertNotIn('--report-path "gitleaks-report.json"', script)
+        self.assertNotIn('$work/source/gitleaks-report.json', script)
 
 if __name__ == "__main__":
     unittest.main()

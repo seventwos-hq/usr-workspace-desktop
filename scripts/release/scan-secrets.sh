@@ -30,11 +30,11 @@ test "$("$work/gitleaks" version 2>&1)" = "$version"
         --no-banner \
         --redact=0 \
         --report-format json \
-        --report-path "gitleaks-report.json" \
+        --report-path "$work/gitleaks-report.json" \
         --exit-code 0 > "$work/gitleaks-output.log" 2>&1
 )
 python3 "$root/scripts/release/verify_gitleaks.py" \
-    "$work/source/gitleaks-report.json" \
+    "$work/gitleaks-report.json" \
     "$root/$allowlist"
 
 commit="$(git -C "$root" rev-parse HEAD)"

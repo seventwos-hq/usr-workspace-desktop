@@ -27,57 +27,85 @@ describe("CanvasTabRegistry", () => {
         expect(registry.list("small").map(({ id }) => id)).not.toContain("calendar");
     });
 
-    it("normalizes tabs and preserves unique normalized ids", () => {
+    it("normalizes tabs and makes identical registrations idempotent", () => {
         const registry = new CanvasTabRegistry();
         const notify = vi.spyOn(window, "dispatchEvent");
-        registry.register({
+        const tab = {
             id: " calendar ",
             source: " test ",
             label: " Calendar ",
-            tierGate: "medium",
+            tierGate: "medium" as const,
             icon: " calendar ",
             component,
-        });
-        registry.register({
-            id: "calendar",
-            source: "other",
-            label: "Other",
-            tierGate: "large",
-            icon: "other",
-            component,
-        });
+        };
+        registry.register(tab);
+        registry.register({ ...tab, id: "calendar", source: "test", label: "Calendar", icon: "calendar" });
+        expect(() =>
+            registry.register({
+                id: "calendar",
+                source: "other",
+                label: "Other",
+                tierGate: "large",
+                icon: "other",
+                component,
+            }),
+        ).toThrow("Canvas tab id already registered: calendar");
+        expect(() =>
+            registry.register({
+                ...tab,
+                id: "calendar",
+                source: "test",
+                label: "Calendar",
+                icon: "calendar",
+                component: (): ReactNode => "different",
+            }),
+        ).not.toThrow();
 
         expect(registry.list("large").filter(({ id }) => id === "calendar")).toHaveLength(1);
         expect(registry.list("medium")).toContainEqual(
             expect.objectContaining({ id: "calendar", source: "test", label: "Calendar", icon: "calendar" }),
         );
-        expect(notify).toHaveBeenCalledTimes(1);
+        expect(notify).toHaveBeenCalledTimes(2);
     });
 
-    it("buffers repeated normalized registrations only once", () => {
-        registerCanvasTab({
-            id: " calendar ",
-            source: "test",
-            label: " Calendar ",
-            tierGate: "medium",
-            icon: "calendar",
+    it("rejects a conflicting duplicate registration while allowing an identical buffered registration", () => {
+        const tab = {
+            id: " buffered ",
+            source: " test ",
+            label: " Buffered ",
+            tierGate: "medium" as const,
+            icon: " buffered ",
             component,
-        });
-        registerCanvasTab({
-            id: "calendar",
-            source: "test",
-            label: "Other",
-            tierGate: "large",
-            icon: "other",
-            component,
-        });
-
-        expect(getCanvasTabRegistry().list("large")).toContainEqual(
-            expect.objectContaining({ id: "calendar", source: "test", label: "Calendar", icon: "calendar" }),
+        };
+        registerCanvasTab(tab);
+        expect(() => registerCanvasTab({ ...tab, id: "buffered", source: "test", label: "Buffered", icon: "buffered" })).not.toThrow();
+        expect(() => registerCanvasTab({ ...tab, id: "buffered", tierGate: "large" })).toThrow(
+            "Canvas tab id already registered: buffered",
         );
     });
 
-    it("does not throw on a default-id collision", () => {
+    it("allows a same-source bundle to re-register with a new component identity", () => {
+        const registry = new CanvasTabRegistry();
+        const first = (): ReactNode => null;
+        const second = (): ReactNode => null;
+        const tab = {
+            id: "same-source",
+            source: "test",
+            label: "Same source",
+            tierGate: "medium" as const,
+            icon: "calendar",
+            component: first,
+        };
+
+        registry.register(tab);
+        expect(() => registry.register({ ...tab, component: second })).not.toThrow();
+        expect(registry.list("medium")).toContainEqual(expect.objectContaining({ component: second }));
+        expect(() => registry.register({ ...tab, component: second, label: "Conflicting label" })).toThrow(
+            "Canvas tab id already registered: same-source",
+        );
+    });
+
+    it("rejects a default-id collision", () => {
         const registry = getCanvasTabRegistry();
         expect(() =>
             registerCanvasTab({
@@ -88,7 +116,7 @@ describe("CanvasTabRegistry", () => {
                 icon: "foreign",
                 component,
             }),
-        ).not.toThrow();
+        ).toThrow("Canvas tab id already registered: kanban");
         expect(registry.list("small").filter(({ id }) => id === "kanban")).toHaveLength(1);
     });
 
@@ -121,6 +149,8 @@ describe("CanvasTabRegistry", () => {
         { id: " ", source: "test", label: "Calendar", tierGate: "small", icon: "calendar", component },
         { id: "calendar", source: "test", label: " ", tierGate: "small", icon: "calendar", component },
         { id: "calendar", source: " ", label: "Calendar", tierGate: "small", icon: "calendar", component },
+        { id: "invalid-tier", source: "test", label: "Calendar", tierGate: "invalid", icon: "calendar", component },
+        { id: "calendar", source: "test", label: "Calendar", tierGate: "small", icon: " ", component },
         { id: "calendar", source: "test", label: "Calendar", tierGate: "small", icon: "calendar", component: {} },
     ])("rejects malformed external tabs: %j", (tab) => {
         expect(() => registerCanvasTab(tab as never)).toThrow();

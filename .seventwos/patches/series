@@ -18,3 +18,4 @@
 0013-seventwos-mobile-promotions.patch  Route mobile promotion and error-page footers to the approved Seventwos site
 0014-seventwos-mobile-runtime-promotions.patch  Keep runtime mobile metadata on approved Seventwos promotion destinations
 0015-carry-rounded-duration-seconds.patch  Carry rounded seconds into duration minutes and hours
+0016-format-bytes-boundaries.patch  Cover byte-format unit boundaries and decimal precision

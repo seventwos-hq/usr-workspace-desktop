@@ -14,13 +14,13 @@ set -ex
 # for the primary repo (element-web in this case).
 
 # Install dependencies
-pnpm install --frozen-lockfile $@
+pnpm install --frozen-lockfile "$@"
 
 # Pass appropriate repo to fetchdep.sh
 export PR_ORG=element-hq
 export PR_REPO=element-web
 
-js_sdk_dep=$(jq -r '.dependencies["matrix-js-sdk"]' < $(pnpm -w root)/../apps/web/package.json)
+js_sdk_dep=$(jq -r '.dependencies["matrix-js-sdk"]' < "$(pnpm -w root)/../apps/web/package.json")
 
 # Set up the js-sdk (unless package.json pins a specific version)
 if [ "$js_sdk_dep" = "github:matrix-org/matrix-js-sdk#develop" ]; then
@@ -29,8 +29,8 @@ if [ "$js_sdk_dep" = "github:matrix-org/matrix-js-sdk#develop" ]; then
 
     if [ -n "$JS_SDK_GITHUB_BASE_REF" ]; then
         echo "layered.sh: Switching js-sdk to $JS_SDK_GITHUB_BASE_REF"
-        git -C matrix-js-sdk fetch --depth 1 origin $JS_SDK_GITHUB_BASE_REF
-        git -C matrix-js-sdk -c advice.detachedHead=false checkout $JS_SDK_GITHUB_BASE_REF
+        git -C matrix-js-sdk fetch --depth 1 origin -- "$JS_SDK_GITHUB_BASE_REF"
+        git -C matrix-js-sdk -c advice.detachedHead=false checkout -- "$JS_SDK_GITHUB_BASE_REF"
     fi
 
     # Install matrix-js-sdk's build dependencies
@@ -44,7 +44,7 @@ if [ "$js_sdk_dep" = "github:matrix-org/matrix-js-sdk#develop" ]; then
     # `pnpm install` in a checkout of element-web: for example, js-sdk dependencies may
     # be hoisted and shared with element-web, and there is no tsconfig.json.
     pnpm -C matrix-js-sdk pack --out matrix-js-sdk.tgz
-    pnpm -C apps/web install $(pwd)/matrix-js-sdk/matrix-js-sdk.tgz
+    pnpm -C apps/web install "$(pwd)/matrix-js-sdk/matrix-js-sdk.tgz"
 else
     echo "layered.sh: Skipping matrix-js-sdk fetch and install as package.json pins $js_sdk_dep"
 fi

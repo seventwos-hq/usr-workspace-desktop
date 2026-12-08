@@ -377,12 +377,20 @@ exit 2
         (repo / "run.sh").chmod(0o755)
         subprocess.run(["git", "init", "-q", repo], check=True)
         subprocess.run(["git", "-C", repo, "add", "."], check=True)
-        subprocess.run(["git", "-C", repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture"], check=True)
+        commit_env = dict(__import__("os").environ)
+        commit_env.update(GIT_AUTHOR_DATE="2000-01-01T00:00:00Z", GIT_COMMITTER_DATE="2000-01-01T00:00:00Z")
+        subprocess.run(
+            ["git", "-C", repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture"],
+            check=True,
+            env=commit_env,
+        )
         commit = subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"], text=True).strip()
+        fixture_commit = "f49cd8bb8cdc95765de77bd59f2d637bfa92e9e8"
+        self.assertEqual(fixture_commit, commit)
         status = self.root / "gitleaks-status.json"
         from scripts.release import source_archive
 
-        source_archive.write_scan_status(status, repo, policy, commit)
+        source_archive.write_scan_status(status, repo, policy, fixture_commit)
         outputs = [self.root / "source-one.tar.gz", self.root / "source-two.tar.gz"]
         for output in outputs:
             subprocess.run(

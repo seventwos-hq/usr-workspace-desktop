@@ -81,16 +81,25 @@ if [[ "$GITHUB_EVENT_NAME" == "merge_group" ]]; then
 fi
 
 # Try the target branch of the push or PR, or the branch that was pushed to
-# (ie. the 'master' branch should use matching 'master' dependencies)
+# (ie. the 'master' branch should use matching 'master' dependencies).
 base_or_branch=$GITHUB_BASE_REF
 if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
-    base_or_branch=${GITHUB_REF}
+    case "$GITHUB_REF" in
+        refs/heads/*) base_or_branch=${GITHUB_REF#refs/heads/} ;;
+        "") base_or_branch= ;;
+        *)
+            # Pushes to tags and any future ref namespaces must not be passed to
+            # --branch as-is. Preserve the explicit/default fallback paths below.
+            base_or_branch=
+            ;;
+    esac
 fi
 if [ -n "$base_or_branch" ]; then
     clone "$deforg" "$defrepo" "$base_or_branch"
 fi
 
 # Try HEAD which is the branch name in Netlify (not BRANCH which is pull/xxxx/head for PR builds)
+# shellcheck disable=SC2153
 clone "$deforg" "$defrepo" "$HEAD"
 # Use the default branch as the last resort.
 clone "$deforg" "$defrepo" "$defbranch"

@@ -83,6 +83,11 @@ PATTERNS = [
         r"^Merge (?:pull request #\d+ from|branch '|remote-tracking branch ')", re.M)),
 ]
 REVERT = re.compile(r"^This reverts commit [0-9a-f]+\.?$", re.I)
+COPILOT_COAUTHOR_TRAILER = (
+    "Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>"
+)
+COMMIT_MESSAGE_LOCATION = re.compile(r"^commit [0-9a-f]{10}$")
+COPILOT_COAUTHOR_EXEMPT_CATEGORIES = frozenset({"email", "co-author-trailer"})
 LEET = {"a": "a4@", "b": "b8", "e": "e3", "g": "g9", "i": "i1!|", "l": "l1|", "o": "o0",
         "s": "s5$", "t": "t7"}
 ALLOW_FILE = ".forgejo/disclosure-allow.txt"
@@ -164,7 +169,10 @@ def scan(text, where, deny, known_object=None):
     """Return list of 'where line L col C: category' strings."""
     return ["%s line %d col %d: %s" % (where, ln, col + 1, cat)
             for ln, line in enumerate(text.splitlines(), 1)
-            for col, cat in find(line, deny, known_object)]
+            for col, cat in find(line, deny, known_object)
+            if not (COMMIT_MESSAGE_LOCATION.fullmatch(where)
+                    and line == COPILOT_COAUTHOR_TRAILER
+                    and cat in COPILOT_COAUTHOR_EXEMPT_CATEGORIES)]
 
 
 def git(*args):

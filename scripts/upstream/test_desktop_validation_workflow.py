@@ -4,6 +4,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github/workflows/desktop-validation.yaml"
+PR_CHECK_WORKFLOW = ROOT / ".forgejo/workflows/pr-check.yml"
 PREPARE_WORKFLOW = ROOT / ".github/workflows/build_desktop_prepare.yaml"
 RELEASE_WORKFLOW = ROOT / ".github/workflows/seventwos-desktop-release.yml"
 MANUAL_WORKFLOW = ROOT / ".github/workflows/build_desktop_and_deploy.yaml"
@@ -52,6 +53,30 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
         self.assertIn("- main", pull_request)
         self.assertNotIn("- develop", pull_request)
 
+    def test_workflow_yaml_is_linted_in_validation(self) -> None:
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("pnpm lint:workflows", workflow)
+        self.assertNotIn("action-validator --no", workflow)
+
+    def test_pnpm_cache_key_is_lockfile_stable(self) -> None:
+        workflow = PR_CHECK_WORKFLOW.read_text(encoding="utf-8")
+        cache = workflow.split("      - uses: actions/cache@v4", 1)[1].split(
+            "      - name: Report pnpm cache status", 1
+        )[0]
+        self.assertIn("path: /tmp/pnpm-store", cache)
+        self.assertIn("key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}", cache)
+        self.assertIn("restore-keys: pnpm-${{ runner.os }}-", cache)
+        self.assertEqual(cache.count("hashFiles('pnpm-lock.yaml')"), 1)
+
+    def test_validation_trigger_scopes_are_explicit(self) -> None:
+        triggers = WORKFLOW.read_text(encoding="utf-8").split("\non:\n", 1)[1].split(
+            "\nconcurrency:", 1
+        )[0]
+        self.assertIn('    push:\n        branches:\n            - "release/**"', triggers)
+        self.assertIn("    pull_request:\n        branches:\n            - main", triggers)
+        self.assertIn("    merge_group:\n        types:\n            - checks_requested", triggers)
+        self.assertEqual(triggers.count("    merge_group:"), 1)
+
     def test_prepare_fails_closed_and_verifies_the_head_tree(self) -> None:
         workflow = PREPARE_WORKFLOW.read_text(encoding="utf-8")
         validate = workflow.index("            - name: Validate inputs")
@@ -64,6 +89,8 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
         self.assertNotIn("${{ github.ref_type }}", run)
         self.assertIn("BASE=\"$PR_BASE_SHA\"", step)
         self.assertIn("BASE=\"$MERGE_GROUP_BASE_SHA\"", step)
+        self.assertIn("git merge-base --is-ancestor HEAD origin/main", step)
+        self.assertNotIn("git merge-base --is-ancestor origin/main HEAD", step)
         self.assertIn("git fetch --no-tags origin \"$BASE\"", step)
         self.assertIn("git rev-parse --verify \"${BASE}^{commit}\"", step)
         self.assertIn("upstream_verify.py --base \"$BASE\" --head HEAD --verify-head", step)
@@ -311,6 +338,18 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
         self.assertIn('printf \'prerelease=%s\\n\' "$PRERELEASE" >> "$GITHUB_OUTPUT"', workflow)
         self.assertIn('VERSION="${TAG#desktop-v}"', workflow)
         self.assertIn('git merge-base --is-ancestor "$TAG_SHA" origin/main', workflow)
+        self.assertIn("--resolve-selection", workflow)
+        self.assertNotIn(".selectedBundle.evidenceId", workflow)
+        self.assertNotIn(".humanReview.status", workflow)
+        self.assertIn("scripts/release/scan-secrets.sh", workflow)
+        self.assertIn("--release", workflow)
+        self.assertIn("--source-metadata compliance-generation.json", workflow)
+        self.assertIn("NATIVE_INTEGRITY=$(jq -r .nativeSource.integrity", workflow)
+        self.assertIn("openssl dgst -sha512 -binary compliance-inputs/matrix-seshat.tgz", workflow)
+        validation = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("python3 -m unittest discover -s scripts/release -p 'test_*.py' -v", validation)
+        self.assertIn("cmp release/source.tar.gz release/source-replay.tar.gz", workflow)
+        self.assertIn("sha256sum source.tar.gz *.msi *.dmg *.deb release-manifest.json > SHA256SUMS", workflow)
         self.assertIn("Publish versioned download manifest", workflow)
         self.assertIn('--name "v$VERSION/manifest-${{ steps.manifest.outputs.channel }}.json"', workflow)
         self.assertGreaterEqual(workflow.count("--overwrite false"), 2)

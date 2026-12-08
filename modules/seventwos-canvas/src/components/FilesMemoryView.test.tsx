@@ -56,6 +56,69 @@ describe("FilesMemoryView", () => {
         render(<FilesMemoryView tier="small" adapter={adapter} />);
         expect(await screen.findByRole("alert")).toHaveTextContent("Files service unavailable (503).");
     });
+    it("runs local Medium intake for OCR-gated image uploads", async () => {
+        const adapter = new MockMemoryAdapter();
+        const uploadDocument = vi.spyOn(adapter, "uploadDocument");
+        const localIntake = vi.fn().mockResolvedValue({
+            text: "Receipt total: $42",
+            tags: ["receipt"],
+            pipeline: ["PDFium", "PP-DocLayoutV3", "<=4B VLM", "gliner_small"],
+        });
+        render(<FilesMemoryView tier="medium" adapter={adapter} localIntake={localIntake} />);
+        await screen.findByText("Launch brief v2");
+
+        const file = new File(["image"], "receipt.png", { type: "image/png" });
+        fireEvent.change(screen.getByLabelText("Upload text-native file"), { target: { files: [file] } });
+
+        expect(await screen.findByRole("status")).toHaveTextContent("receipt.png added");
+        expect(localIntake).toHaveBeenCalledWith(file);
+        expect(uploadDocument).toHaveBeenCalledTimes(1);
+        expect(uploadDocument.mock.calls[0][1]).toMatchObject({ text: "Receipt total: $42", tags: ["receipt"] });
+    });
+    it("does not run local Medium intake for text-native uploads", async () => {
+        const adapter = new MockMemoryAdapter();
+        const uploadDocument = vi.spyOn(adapter, "uploadDocument");
+        const localIntake = vi.fn();
+        render(<FilesMemoryView tier="medium" adapter={adapter} localIntake={localIntake} />);
+        await screen.findByText("Launch brief v2");
+
+        const file = new File(["%PDF-1.7\nBT approved launch plan Tj"], "brief.pdf", {
+            type: "application/pdf",
+        });
+        fireEvent.change(screen.getByLabelText("Upload text-native file"), { target: { files: [file] } });
+
+        expect(await screen.findByRole("status")).toHaveTextContent("brief.pdf added");
+        expect(localIntake).not.toHaveBeenCalled();
+        expect(uploadDocument).toHaveBeenCalledWith(file, undefined);
+    });
+    it("does not run local Medium intake for non-OCR upload errors", async () => {
+        const adapter = new MockMemoryAdapter();
+        adapter.uploadDocument = vi.fn().mockRejectedValue(new Error("Upload service unavailable (503)."));
+        const localIntake = vi.fn();
+        render(<FilesMemoryView tier="medium" adapter={adapter} localIntake={localIntake} />);
+        await screen.findByText("Launch brief v2");
+
+        const file = new File(["notes"], "notes.txt", { type: "text/plain" });
+        fireEvent.change(screen.getByLabelText("Upload text-native file"), { target: { files: [file] } });
+
+        expect(await screen.findByRole("status")).toHaveTextContent("Upload service unavailable (503).");
+        expect(localIntake).not.toHaveBeenCalled();
+        expect(adapter.uploadDocument).toHaveBeenCalledOnce();
+        expect(adapter.uploadDocument).toHaveBeenCalledWith(file, undefined);
+    });
+    it("does not run local intake on Small", async () => {
+        const adapter = new MockMemoryAdapter();
+        const localIntake = vi.fn();
+        render(<FilesMemoryView tier="small" adapter={adapter} localIntake={localIntake} />);
+        await screen.findByText("Launch brief v2");
+
+        fireEvent.change(screen.getByLabelText("Upload text-native file"), {
+            target: { files: [new File(["image"], "receipt.png", { type: "image/png" })] },
+        });
+
+        expect(await screen.findByRole("status")).toHaveTextContent("Paid OCR");
+        expect(localIntake).not.toHaveBeenCalled();
+    });
     it("shows upload adapter failures", async () => {
         const adapter = new MockMemoryAdapter();
         adapter.uploadDocument = async () => {
@@ -258,6 +321,22 @@ describe("FilesMemoryView", () => {
         fireEvent.change(screen.getByLabelText("Upload text-native file"), { target: { files: [file] } });
 
         expect(await screen.findByRole("status")).toHaveTextContent("Files must be 10 MB or smaller.");
+        expect(adapter.uploadDocument).not.toHaveBeenCalled();
+    });
+
+    it("rejects oversized Medium image uploads before local intake", async () => {
+        const adapter = new MockMemoryAdapter();
+        adapter.uploadDocument = vi.fn();
+        const localIntake = vi.fn();
+        render(<FilesMemoryView tier="medium" adapter={adapter} localIntake={localIntake} />);
+        await screen.findByText("Launch brief v2");
+        const file = new File(["oversized image"], "receipt.png", { type: "image/png" });
+        Object.defineProperty(file, "size", { value: 10 * 1024 * 1024 + 1 });
+
+        fireEvent.change(screen.getByLabelText("Upload text-native file"), { target: { files: [file] } });
+
+        expect(await screen.findByRole("status")).toHaveTextContent("Files must be 10 MB or smaller.");
+        expect(localIntake).not.toHaveBeenCalled();
         expect(adapter.uploadDocument).not.toHaveBeenCalled();
     });
 

@@ -10,7 +10,7 @@ import sys
 import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
 POLICY_DIR = ROOT / ".seventwos"
@@ -212,11 +212,22 @@ def sha256(path: Path) -> str:
 
 def download(url: str, destination: Path) -> None:
     try:
-        with urlopen(url, timeout=60) as response, destination.open("wb") as output:
+        request = Request(url, headers={"User-Agent": "seventwos-upstream-policy"})
+        with urlopen(request, timeout=60) as response, destination.open("wb") as output:
             while chunk := response.read(1024 * 1024):
                 output.write(chunk)
     except OSError as error:
         raise ValidationError(f"failed to download cryptographic verification input: {url}: {error}") from error
+
+
+def gpg_home(path: Path) -> str:
+    value = str(path)
+    if os.name != "nt":
+        return value
+    drive, suffix = os.path.splitdrive(value)
+    if drive:
+        return f"/{drive[0].lower()}{suffix.replace(os.sep, '/')}"
+    return value.replace(os.sep, "/")
 
 
 def run_checked(command: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -250,7 +261,7 @@ def verify_selection_cryptography(selected: dict, evidence: dict) -> None:
         require(sha256(detached_signature) == signature["sha256"], "downloaded signature digest does not match evidence")
         require(sha256(trusted_key) == TRUSTED_KEY_SHA256, "downloaded trusted key digest does not match pin")
 
-        environment = os.environ | {"GNUPGHOME": str(keyring)}
+        environment = os.environ | {"GNUPGHOME": gpg_home(keyring)}
         key_details = run_checked(["gpg", "--batch", "--with-colons", "--show-keys", "--fingerprint", str(trusted_key)], env=environment)
         fingerprints = {line.split(":")[9] for line in key_details.stdout.splitlines() if line.startswith("fpr:")}
         require(TRUSTED_PRIMARY_FINGERPRINT in fingerprints, "trusted key primary fingerprint does not match pin")
@@ -274,13 +285,26 @@ def verify_selection_cryptography(selected: dict, evidence: dict) -> None:
         run_checked(["git", "init", "--bare", str(repository)])
         tag = selected["tag"]
         run_checked(
-            ["git", "fetch", "--no-tags", UPSTREAM_URL, f"refs/tags/{tag}:refs/tags/{tag}"],
-            cwd=repository,
+            [
+                "git",
+                "--git-dir",
+                str(repository),
+                "fetch",
+                "--depth",
+                "1",
+                "--no-tags",
+                UPSTREAM_URL,
+                f"refs/tags/{tag}:refs/tags/{tag}",
+            ],
             env=environment,
         )
-        run_checked(["git", "verify-tag", tag], cwd=repository, env=environment)
-        tag_sha = run_checked(["git", "rev-parse", f"{tag}^{{tag}}"], cwd=repository, env=environment).stdout.strip()
-        commit_sha = run_checked(["git", "rev-parse", f"{tag}^{{commit}}"], cwd=repository, env=environment).stdout.strip()
+        run_checked(["git", "--git-dir", str(repository), "verify-tag", tag], env=environment)
+        tag_sha = run_checked(
+            ["git", "--git-dir", str(repository), "rev-parse", f"{tag}^{{tag}}"], env=environment
+        ).stdout.strip()
+        commit_sha = run_checked(
+            ["git", "--git-dir", str(repository), "rev-parse", f"{tag}^{{commit}}"], env=environment
+        ).stdout.strip()
         require(tag_sha == provenance["annotatedTagSha"], "verified upstream tag object SHA does not match evidence")
         require(commit_sha == provenance["commitSha"], "verified upstream tag commit SHA does not match evidence")
 
@@ -310,9 +334,70 @@ def validate_ledger() -> None:
         require(isinstance(entry, dict), f"ledger line {line_number} must be an object")
         require(entry.get("sequence") == line_number, f"ledger line {line_number} has a non-contiguous sequence")
         require(entry.get("schemaVersion") == 1 and entry.get("eventId"), f"ledger line {line_number} is missing required identity")
+        validate_ledger_evidence_binding(entry, line_number)
         entries.append(entry)
     require(entries, "upstream ledger must contain at least one entry")
     require(len({entry["eventId"] for entry in entries}) == len(entries), "ledger event IDs must be unique")
+
+
+def validate_ledger_evidence_binding(entry: dict, line_number: int = 0) -> None:
+    binding = entry.get("evidencePath"), entry.get("evidenceSha256")
+    if binding == (None, None):
+        return
+    evidence_path_value, expected_evidence_sha = binding
+    require(
+        isinstance(evidence_path_value, str) and HEX_64.fullmatch(str(expected_evidence_sha)) is not None,
+        f"ledger line {line_number} evidence binding must include a path and SHA-256",
+    )
+    evidence_path = (ROOT / evidence_path_value).resolve()
+    require(
+        evidence_path.is_relative_to((POLICY_DIR / "evidence").resolve()) and evidence_path.is_file(),
+        f"ledger line {line_number} evidence path must be a file under .seventwos/evidence",
+    )
+    require(
+        sha256(evidence_path) == expected_evidence_sha,
+        f"ledger line {line_number} evidence SHA-256 mismatch: {evidence_path_value}",
+    )
+
+    manifest_path_value = entry.get("artifactManifestPath")
+    expected_manifest_sha = entry.get("artifactManifestSha256")
+    if manifest_path_value is None and expected_manifest_sha is None:
+        return
+    require(
+        isinstance(manifest_path_value, str) and HEX_64.fullmatch(str(expected_manifest_sha)) is not None,
+        f"ledger line {line_number} artifact binding must include a manifest path and SHA-256",
+    )
+    manifest_path = (ROOT / manifest_path_value).resolve()
+    require(
+        manifest_path.is_relative_to(evidence_path.parent) and manifest_path.is_file(),
+        f"ledger line {line_number} artifact manifest must stay beside its evidence",
+    )
+    require(
+        sha256(manifest_path) == expected_manifest_sha,
+        f"ledger line {line_number} artifact manifest SHA-256 mismatch: {manifest_path_value}",
+    )
+    manifest = load_json(manifest_path)
+    require(manifest.get("schemaVersion") == 1, f"ledger line {line_number} artifact manifest schema is unsupported")
+    require(manifest.get("evidenceId") == entry.get("evidenceId"), f"ledger line {line_number} artifact evidence ID mismatch")
+    artifacts = manifest.get("artifacts")
+    require(isinstance(artifacts, list) and artifacts, f"ledger line {line_number} artifact manifest is empty")
+    for artifact in artifacts:
+        require(isinstance(artifact, dict), f"ledger line {line_number} artifact entry must be an object")
+        artifact_path_value = artifact.get("path")
+        artifact_sha = artifact.get("sha256")
+        require(
+            isinstance(artifact_path_value, str) and HEX_64.fullmatch(str(artifact_sha)) is not None,
+            f"ledger line {line_number} artifact entry must include a path and SHA-256",
+        )
+        artifact_path = (ROOT / artifact_path_value).resolve()
+        require(
+            artifact_path.is_relative_to(evidence_path.parent) and artifact_path.is_file(),
+            f"ledger line {line_number} artifact path must stay in the evidence directory",
+        )
+        require(
+            sha256(artifact_path) == artifact_sha,
+            f"ledger line {line_number} artifact SHA-256 mismatch: {artifact_path_value}",
+        )
 
 
 def validate_append_only(base_ref: str | None, allow_ledger_introduction: bool = False) -> None:

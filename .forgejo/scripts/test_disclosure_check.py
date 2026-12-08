@@ -28,16 +28,66 @@ class RepoCase(unittest.TestCase):
     def git(self, *args):
         return subprocess.run(("git",) + args, check=True, capture_output=True, env=GIT_ENV).stdout
 
-    def commit(self, files):
+    def commit(self, files, message="c"):
         for name, data in files.items():
             with open(name, "wb") as f:
                 f.write(data)
         self.git("add", "-A")
-        self.git("commit", "-q", "-m", "c")
+        self.git("commit", "-q", "-m", message)
         return self.git("rev-parse", "HEAD").decode().strip()
 
     def scan(self, base):
         return dc.scan_content(base, self.deny)
+
+
+class CommitMessageTrailers(unittest.TestCase):
+    trailer = "Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>"
+
+    def scan(self, text, where="commit 0123456789"):
+        return dc.scan(text, where, None)
+
+    def test_required_copilot_trailer_is_allowed(self):
+        self.assertEqual([], self.scan("subject\n\n%s\n" % self.trailer))
+        self.assertEqual([], self.scan("subject\r\n\r\n%s\r\n" % self.trailer))
+
+    def test_other_message_hits_are_still_checked(self):
+        hits = self.scan("%s\nContact person@example.net" % self.trailer)
+        self.assertEqual(["email"], [h.rsplit(": ", 1)[1] for h in hits])
+
+    def test_other_detectors_still_check_the_exact_trailer(self):
+        hits = dc.scan(self.trailer, "commit 0123456789",
+                       dc.compile_terms(["Copilot App"]))
+        self.assertEqual(["denylist"], [h.rsplit(": ", 1)[1] for h in hits])
+
+    def test_required_trailer_is_not_allowed_outside_commit_messages(self):
+        for where in ("title", "body", "text file", "commit 0123456789 author"):
+            with self.subTest(where):
+                hits = self.scan(self.trailer, where)
+                self.assertTrue(hits)
+                self.assertIn("co-author-trailer", hits[0])
+
+    def test_nearby_variants_are_rejected(self):
+        variants = (
+            "Co-authored-by: Copilot App <223556218+Copilot@users.noreply.github.com>",
+            "Co-authored-by: Another Person <person@example.net>",
+            "co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>",
+            " Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>",
+            "%s " % self.trailer,
+            "Prefix %s" % self.trailer,
+            "Contact person@example.net",
+        )
+        for variant in variants:
+            with self.subTest(variant):
+                self.assertTrue(self.scan(variant))
+
+
+class CommitMessageTrailerRange(RepoCase):
+    def test_required_trailer_is_allowed_through_commit_range(self):
+        base = self.commit({"a.txt": b"x\n"})
+        self.commit({"b.txt": b"y\n"},
+                    "subject\n\nCo-authored-by: Copilot App "
+                    "<223556219+Copilot@users.noreply.github.com>")
+        self.assertEqual(0, dc.main(["--range", "%s..HEAD" % base]))
 
 
 class WideContent(RepoCase):

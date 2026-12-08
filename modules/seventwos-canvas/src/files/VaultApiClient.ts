@@ -6,7 +6,7 @@ Please see LICENSE files in the repository root for full details.
 */
 
 import { z } from "zod";
-import type { MemoryAdapter, MemoryDocument, VaultAnswer } from "./MemoryAdapter";
+import type { MemoryAdapter, MemoryDocument, MediumIntakeResult, VaultAnswer } from "./MemoryAdapter";
 
 const documentSchema = z.object({
     id: z.string().min(1),
@@ -75,9 +75,10 @@ export class VaultApiClient implements MemoryAdapter {
         if (!parsed.success) throw new VaultApiError("The document preview could not be loaded.");
         return parsed.data;
     }
-    public async uploadDocument(file: File): Promise<MemoryDocument> {
+    public async uploadDocument(file: File, intake?: string | MediumIntakeResult): Promise<MemoryDocument> {
         const form = new FormData();
         form.set("file", file);
+        if (intake && typeof intake !== "string") form.set("intake", JSON.stringify(intake));
         const parsed = documentSchema.safeParse(await this.request("/documents", { method: "POST", body: form }));
         if (!parsed.success) throw new VaultApiError("The uploaded document could not be confirmed.");
         return parsed.data;

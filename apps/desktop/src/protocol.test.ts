@@ -74,6 +74,26 @@ describe("ProtocolHandler", () => {
             ).toBe(USER_DATA_DIR);
         });
 
+        it.each(["constructor", "__proto__", "toString"])("should ignore inherited store property %s", (sessionId) => {
+            expect(
+                handler.getProfileFromDeeplink([
+                    "Element.app",
+                    `${TEST_PROTOCOL}:/vector/webapp/?element-desktop-ssoid=${sessionId}`,
+                ]),
+            ).toBeUndefined();
+        });
+
+        it.each(["", 42, null, true, {}, []])("should ignore an invalid stored profile path %#", (profilePath) => {
+            vol.writeFileSync(`${USER_DATA_DIR}/sso-sessions.json`, JSON.stringify({ [TEST_SESSION_ID]: profilePath }));
+
+            expect(
+                handler.getProfileFromDeeplink([
+                    "Element.app",
+                    `${TEST_PROTOCOL}:/vector/webapp/?element-desktop-ssoid=${TEST_SESSION_ID}`,
+                ]),
+            ).toBeUndefined();
+        });
+
         it("should handle malformed OIDC URIs gracefully", () => {
             expect(
                 handler.getProfileFromDeeplink([

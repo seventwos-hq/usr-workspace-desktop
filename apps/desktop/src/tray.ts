@@ -89,9 +89,12 @@ export async function create(): Promise<void> {
             try {
                 const icoPath = path.join(app.getPath("temp"), "seventwos_workspace_tray_icon.ico");
                 await writeFile(icoPath, await pngToIco(newFavicon.toPNG()));
-                newFavicon = nativeImage.createFromPath(icoPath);
-            } catch (e) {
-                console.error("Failed to make win32 ico", e);
+                const icoImage = nativeImage.createFromPath(icoPath);
+                if (icoImage.isEmpty()) throw new Error("Empty ICO image");
+                newFavicon = icoImage;
+            } catch (error) {
+                const reason = error instanceof Error ? error.message : String(error);
+                console.error("Failed to make win32 ico; using PNG fallback", reason.slice(0, 200));
             }
             // Always update the tray icon for Windows.
             trayIcon?.setImage(newFavicon);

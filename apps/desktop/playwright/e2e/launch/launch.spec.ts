@@ -31,15 +31,16 @@ test.describe("App launch", () => {
 
     test.beforeEach(async ({ page }) => {
         await page.locator("#matrixchat").waitFor();
-        await page.locator(".mx_Welcome").waitFor();
     });
 
     test("should launch and render the welcome view successfully", async ({ page }) => {
+        await page.locator(".mx_Welcome").waitFor();
         await expect(page).toHaveURL("vector://vector/webapp/#/welcome");
         await expect(page).toHaveScreenshot();
     });
 
     test("should launch and render the welcome view successfully and support seshat", async ({ page }) => {
+        await page.locator(".mx_Welcome").waitFor();
         await expect(
             page.evaluate<boolean>(async () => {
                 return window.mxPlatformPeg.get().getEventIndexingManager()?.supportsEventIndexing();
@@ -66,9 +67,8 @@ test.describe("App launch", () => {
             extraArgs: ["--no-update"],
         });
 
-        // XXX: this test works fine locally but in CI the app start races with the test plumbing up the stdout/stderr pipes
-        // which means the logs are missed, disabling for now.
-        test.skip("should respect option", async ({ page, stdout }) => {
+        test("should respect option", async ({ stdout }) => {
+            await stdout.waitFor("Auto update disabled via command line flag");
             expect(stdout.data.toString()).toContain("Auto update disabled via command line flag");
         });
     });

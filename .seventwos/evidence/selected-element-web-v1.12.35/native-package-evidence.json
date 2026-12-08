@@ -1,0 +1,15 @@
+{
+    "appAsar": {
+        "sha256": "22b0cc2d4491cfe5b65a22316dcfa23c70ae03b63ee35365f2ac3f8a44fe9903"
+    },
+    "webappAsar": {
+        "sha256": "520c9bac41222f1ad4d4648bdca4b3b39123366ec13b7392b59b33fe76075077"
+    },
+    "nativeWindowsIcon": {
+        "sha256": "5b6ed09e5cf3126790956ff8043712c578eb3ee5596e530f5d26c534ff151fba"
+    },
+    "nativeCrossPlatformIcon": {
+        "sha256": "276c113471f3d6550c2dd1bbba5da5644296df769a99305c0e09a63b76a4e897"
+    },
+    "sourceOffer": "https://downloads.seventwos.com/v${version}/source.tar.gz"
+}

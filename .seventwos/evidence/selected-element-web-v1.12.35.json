@@ -1,0 +1,103 @@
+{
+    "schemaVersion": 1,
+    "evidenceId": "selected-element-web-v1.12.35",
+    "immutable": true,
+    "recordedAt": "2026-12-07T13:32:43.750Z",
+    "actor": "al",
+    "candidate": {
+        "repository": "element-hq/element-web",
+        "tag": "v1.12.35",
+        "url": "https://github.com/element-hq/element-web/releases/download/v1.12.35/element-v1.12.35.tar.gz",
+        "sha256": "5aaff32e348eba976aea8da11cd50f9ca7f824f235aa66e24d1176f829e6bba5",
+        "annotatedTagSha": "0abdaa918990093fcc74546264bf25c033da3d3b",
+        "commitSha": "7001d81efc9ff634e29494d714a986cd514aff74",
+        "releaseUrl": "https://github.com/element-hq/element-web/releases/tag/v1.12.35",
+        "bundle": {
+            "url": "https://github.com/element-hq/element-web/releases/download/v1.12.35/element-v1.12.35.tar.gz",
+            "size": 58398485,
+            "sha256": "5aaff32e348eba976aea8da11cd50f9ca7f824f235aa66e24d1176f829e6bba5",
+            "githubApiDigest": "sha256:5aaff32e348eba976aea8da11cd50f9ca7f824f235aa66e24d1176f829e6bba5"
+        },
+        "signature": {
+            "url": "https://github.com/element-hq/element-web/releases/download/v1.12.35/element-v1.12.35.tar.gz.asc",
+            "size": 833,
+            "sha256": "51809bf9e9f62ac8fb10d1be443911d357183b686caa088b0f0316faac93b240",
+            "keyUrl": "https://packages.riot.im/element-release-key.asc",
+            "keySha256": "b6683a2383d6dd34ab571622c90e71fb05451af4310421ec15327a8b04347b98",
+            "keyFingerprint": "E95B7699E80B68A9EAD9A19A2BAA9B8552BD9047",
+            "verifiedBy": "gpgv 2.4.9 using the detached release signature and isolated keyring",
+            "status": "passed"
+        },
+        "provenance": {
+            "annotatedTagVerification": "passed (GitHub reason=valid, verified=true)",
+            "annotatedTagSha": "0abdaa918990093fcc74546264bf25c033da3d3b",
+            "commitSha": "7001d81efc9ff634e29494d714a986cd514aff74",
+            "sourceArchive": {
+                "url": "https://github.com/element-hq/element-web/archive/refs/tags/v1.12.35.tar.gz",
+                "sha256": "5f153456e91075881a74ecd595600d28624d9c3c7e931f0a63ca8a6df894e945",
+                "pinPath": ".seventwos/upstream-pin.json"
+            },
+            "patchSeriesSha256": "50e4095dd417ae9728915406ec86ecb540865a9f76e0820f3dbe82b449ae8b6a",
+            "status": "passed"
+        },
+        "rollback": {
+            "strategy": "Revert this integration commit and rebuild the exact known-good desktop-v0.1.1 tag; never retarget, replace, or mutate v1.12.35 or its detached signature.",
+            "knownGoodTag": "desktop-v0.1.1",
+            "knownGoodCommit": "3ef04a5045565b85233c2193e66740ac517cd106",
+            "knownGoodEvidenceId": "desktop-v0.1.1-3ef04a5045565b85233c2193e66740ac517cd106",
+            "bundleTag": "v1.12.35",
+            "status": "passed"
+        }
+    },
+    "evidence": {
+        "capabilityDenial": {
+            "status": "passed",
+            "artifacts": [
+                "apps/desktop/seventwos.com/release/config.json",
+                "apps/desktop/seventwos.com/preview/config.json",
+                ".seventwos/patches/series",
+                "apps/desktop/src/branding-config.test.ts"
+            ],
+            "requiredClaim": "No unapproved calling, widgets, integrations, telemetry, rageshake, maps, update capability, or third-party product endpoint is enabled.",
+            "result": "Focused branding/package tests passed; release and preview deny calls, integrations, default servers and automatic update while the twelve-patch series applied cleanly to the pinned source tree."
+        },
+        "networkDestinations": {
+            "status": "passed",
+            "artifacts": [
+                "apps/desktop/seventwos.com/release/config.json",
+                "apps/desktop/seventwos.com/preview/config.json",
+                ".seventwos/patches/series",
+                ".seventwos/evidence/selected-element-web-v1.12.35/network-evidence.json#0f73749d7ec740e05c0b8e43e30861e081bfcaa604a4bf7567409e2e3bd62749"
+            ],
+            "requiredClaim": "Runtime defaults expose only reviewed Seventwos destinations, with no implicit Element endpoint.",
+            "result": "Release and preview source values resolve only to seventwos.com or workspace.seventwos.com. Five-second Electron captures for both variants made zero HTTP(S) requests; runtime requests were vector:// assets only."
+        },
+        "visual": {
+            "status": "passed",
+            "artifacts": [
+                ".seventwos/evidence/selected-element-web-v1.12.35/desktop-welcome-after.png#e5fbc400bbf167d57bea4b04ced68ea9c361085e7089db553c92221b3f64e81e",
+                ".seventwos/evidence/selected-element-web-v1.12.35/desktop-error-after.png#92be9b35741090bc8cd8f57f32051a710146a6a176f65b86d9981e3c41ca5c64",
+                ".seventwos/evidence/selected-element-web-v1.12.35/packaged-brand-assets.png#1876525dcb2a9f4ff18a1b6405f91da6f248b279ec86cbc4718c881c3c8aee8b",
+                ".seventwos/evidence/selected-element-web-v1.12.35/package-evidence.json",
+                ".seventwos/evidence/selected-element-web-v1.12.35/native-package-evidence.json"
+            ],
+            "requiredClaim": "Release and preview package evidence show Seventwos identity on the native icon, favicon, welcome/auth, splash/error, and ASAR logo allowlist.",
+            "result": "Actual pinned-source release webapp and derived preview ASAR passed the owned allowlist with hashes 520c9bac41222f1ad4d4648bdca4b3b39123366ec13b7392b59b33fe76075077 and ab28549c4d2a7687def165dcbd259771b1403234e8fc2108d8c9e3da6fcd27f8. The unpacked native package app ASAR hash is 22b0cc2d4491cfe5b65a22316dcfa23c70ae03b63ee35365f2ac3f8a44fe9903 and contains the versioned source-offer action."
+        },
+        "existingProfileMigration": {
+            "status": "passed",
+            "artifacts": ["apps/desktop/src/args.test.ts"],
+            "requiredClaim": "Existing Element and Riot profile directories remain discoverable and migratable.",
+            "result": "All 32 desktop argument/profile migration tests passed, including old Element, older Riot, preference ordering, and non-release isolation cases."
+        }
+    },
+    "productIntent": {
+        "status": "approved",
+        "releaseApproval": "withheld",
+        "notes": "The immutable upstream bundle is authorized for the product branding integration. Selection proof, independent outcome review, and release gates remain separate."
+    },
+    "selection": {
+        "status": "evidence-ready-for-policy-integration",
+        "blockers": []
+    }
+}

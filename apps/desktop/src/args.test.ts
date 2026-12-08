@@ -8,11 +8,13 @@ Please see LICENSE files in the repository root for full details.
 import { expect, describe, it, beforeEach, vi } from "vitest";
 import { fs as memfs, vol } from "memfs";
 import { app } from "electron";
+import path from "node:path";
 
 import { type Args, getArgs, getArgsForProtocolRegistration } from "./args.js";
 import type ProtocolHandler from "./protocol.js";
 
 const RELEASE_APP_ID = "com.seventwos.workspace.desktop";
+const legacyProfilePath = (brand: "Element" | "Riot"): string => path.join(mockDefaultAppPaths("appData"), brand);
 const mockDefaultAppPaths = (dirName: string): string => {
     if (dirName === "userData") return "/Users/name/Library/Application Support/Element";
     if (dirName === "appData") return "/Users/name/Library/Application Support";
@@ -213,6 +215,43 @@ describe("getArgs", () => {
             });
         });
 
+        it("should prefer deeplink over '--profile-dir' and '--profile'", () => {
+            vi.spyOn(process, "argv", "get").mockReturnValue([
+                "/path/to/app",
+                "protocol:/#state=foo&code=bar",
+                "--profile-dir",
+                "/path/to/explicit-profile",
+                "--profile",
+                "work",
+            ]);
+            const mockProtocolHandler = {
+                getProfileFromDeeplink: vi.fn().mockReturnValue("/path/to/deeplinked-profile"),
+            } as unknown as ProtocolHandler;
+
+            const args = getArgs(mockProtocolHandler, RELEASE_APP_ID);
+
+            expect(args.userDataPath).toBe("/path/to/deeplinked-profile");
+        });
+
+        it.each([Object.constructor, ""])(
+            "should ignore an invalid profile returned from a deeplink %#",
+            (profilePath) => {
+                vi.spyOn(process, "argv", "get").mockReturnValue(["/path/to/app", "protocol:/#state=constructor"]);
+                const mockProtocolHandler = {
+                    getProfileFromDeeplink: vi.fn().mockReturnValue(profilePath),
+                } as unknown as ProtocolHandler;
+
+                const args = getArgs(mockProtocolHandler, RELEASE_APP_ID);
+
+                expect(args.userDataPath).toBe("/Users/name/Library/Application Support/Element");
+            },
+        );
+
+        it("should prefer '--profile-dir' over '--profile'", () => {
+            const args = run("--profile-dir", "/path/to/explicit-profile", "--profile", "work");
+
+            expect(args.userDataPath).toBe("/path/to/explicit-profile");
+        });
         it("should handle '--profile-dir'", () => {
             const args = run("--profile-dir", "/path/to/profile");
             expect(args).toEqual({
@@ -224,6 +263,13 @@ describe("getArgs", () => {
             });
         });
 
+        it("should accept an explicit nonexistent '--profile-dir' unchanged", () => {
+            const args = run("--profile-dir", "/path/to/nonexistent-profile");
+
+            expect(memfs.existsSync("/path/to/nonexistent-profile")).toBe(false);
+            expect(args.userDataPath).toBe("/path/to/nonexistent-profile");
+        });
+
         it("should isolate an explicit QA profile for the release app ID", () => {
             vol.fromJSON({
                 "/Users/name/Library/Application Support/Element/IndexedDB": "Production data.",
@@ -232,6 +278,60 @@ describe("getArgs", () => {
             const args = run("--profile-dir", "/qa/isolated-profile");
 
             expect(args.userDataPath).toBe("/qa/isolated-profile");
+        });
+
+        it("should handle '--profile-dir' without appending '--profile'", () => {
+            const args = run("--profile-dir", "/path/to/profile", "--profile", "work");
+
+            expect(args.userDataPath).toBe("/path/to/profile");
+            expect(args.userDataPath).not.toBe("/Users/name/Library/Application Support/Element-work");
+        });
+
+        it("should prefer '--profile-dir' over profile directory environment variables", () => {
+            vi.spyOn(process, "env", "get").mockReturnValue({
+                SEVENTWOS_WORKSPACE_PROFILE_DIR: "/mnt/new/profile",
+                ELEMENT_PROFILE_DIR: "/mnt/legacy/profile",
+            });
+
+            const args = run("--profile-dir", "/path/to/profile", "--profile", "work");
+
+            expect(args.userDataPath).toBe("/path/to/profile");
+        });
+
+        it("should prefer an SSO deeplink profile over '--profile-dir' and '--profile'", () => {
+            vi.spyOn(process, "argv", "get").mockReturnValue([
+                "/path/to/app",
+                "--profile-dir",
+                "/path/to/profile",
+                "--profile",
+                "work",
+                "protocol:/#state=foo:element-desktop-ssoid:XXYYZZ&code=bar",
+            ]);
+            const mockProtocolHandler = {
+                getProfileFromDeeplink: vi
+                    .fn()
+                    .mockReturnValueOnce("/path/to/sso-profile")
+                    .mockReturnValueOnce(undefined),
+            } as unknown as ProtocolHandler;
+
+            const ssoArgs = getArgs(mockProtocolHandler, RELEASE_APP_ID);
+
+            expect(mockProtocolHandler.getProfileFromDeeplink).toHaveBeenCalledWith([
+                "/path/to/app",
+                "protocol:/#state=foo:element-desktop-ssoid:XXYYZZ&code=bar",
+            ]);
+            expect(ssoArgs).toEqual({
+                userDataPath: "/path/to/sso-profile",
+                devtools: false,
+                update: true,
+                hidden: false,
+                positional: ["/path/to/app", "protocol:/#state=foo:element-desktop-ssoid:XXYYZZ&code=bar"],
+            });
+
+            const explicitArgs = getArgs(mockProtocolHandler, RELEASE_APP_ID);
+
+            expect(explicitArgs.userDataPath).toBe("/path/to/profile");
+            expect(explicitArgs.userDataPath).not.toBe("/path/to/profile-work");
         });
 
         it("should handle '--profile'", () => {
@@ -346,7 +446,7 @@ describe("getArgs", () => {
 
             const args = run();
             expect(args).toEqual({
-                userDataPath: "/Users/name/Library/Application Support/Riot",
+                userDataPath: legacyProfilePath("Riot"),
                 devtools: false,
                 update: true,
                 hidden: false,

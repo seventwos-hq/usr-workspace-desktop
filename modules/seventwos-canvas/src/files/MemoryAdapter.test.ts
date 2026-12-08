@@ -25,6 +25,11 @@ describe("MemoryStore", () => {
     it("gates scanned files to the Paid OCR add-on", () => {
         expect(validateUpload({ name: "receipt.png", type: "image/png", size: 12 }, 0)).toContain("Paid OCR");
     });
+    it("preserves hard file limits ahead of the OCR gate", () => {
+        const file = { name: "receipt.png", type: "image/png", size: 12 };
+        expect(validateUpload({ ...file, size: MAX_UPLOAD_FILE_BYTES + 1 }, 0)).toContain("10 MB");
+        expect(validateUpload(file, 100, 100)).toContain("capacity");
+    });
     it("enforces the selected tier limit", () => {
         const mediumLimit = 1024 ** 4;
         expect(validateUpload({ name: "brief.txt", type: "text/plain", size: 2 }, SMALL_LIMIT_BYTES - 1)).toContain(
@@ -34,17 +39,58 @@ describe("MemoryStore", () => {
             validateUpload({ name: "brief.txt", type: "text/plain", size: 2 }, SMALL_LIMIT_BYTES - 1, mediumLimit),
         ).toBeUndefined();
     });
-    it("rejects files larger than the per-file limit before reading them", async () => {
-        const file = new File(["oversized"], "oversized.txt", { type: "text/plain" });
+    it("rejects oversized medium intake images before the OCR gate", async () => {
+        const file = new File(["oversized"], "oversized.png", { type: "image/png" });
         Object.defineProperty(file, "size", { value: MAX_UPLOAD_FILE_BYTES + 1 });
-        file.text = async () => {
-            throw new Error("file.text() must not be called");
-        };
-        await expect(new MockMemoryAdapter().uploadDocument(file)).rejects.toThrow("10 MB or smaller");
+
+        await expect(
+            new MockMemoryAdapter().uploadDocument(file, {
+                text: "Extracted text",
+                tags: [],
+                pipeline: [],
+            }),
+        ).rejects.toThrow("10 MB or smaller");
+    });
+    it("rejects scanned PDFs without a text layer", async () => {
+        const file = new File(["%PDF-1.7\nstream\n<image bytes>\nendstream"], "scan.pdf", { type: "application/pdf" });
+        await expect(new MockMemoryAdapter().uploadDocument(file)).rejects.toThrow("Paid OCR add-on");
+    });
+    it("accepts PDFs when extracted text is provided", async () => {
+        const file = new File(["%PDF-1.7\nstream\n<image bytes>\nendstream"], "brief.pdf", { type: "application/pdf" });
+        await expect(new MockMemoryAdapter().uploadDocument(file, "Approved launch brief.")).resolves.toMatchObject({
+            title: "brief",
+            body: "Approved launch brief.",
+        });
     });
     it("rejects NUL-byte binary payloads", async () => {
-        const file = new File(["hidden\0payload"], "binary.pdf", { type: "application/pdf" });
+        const file = new File(["hidden\0payload"], "binary.txt", { type: "text/plain" });
         await expect(new MockMemoryAdapter().uploadDocument(file)).rejects.toThrow("Binary files cannot be uploaded");
+    });
+    it("preserves Medium intake text and ephemeral tags", async () => {
+        const file = new File(["%PDF-1.7"], "receipt.pdf", { type: "application/pdf" });
+        const intake = {
+            text: "Receipt total: $42",
+            tags: ["receipt", "finance"],
+            pipeline: ["PDFium", "PP-DocLayoutV3", "<=4B VLM", "gliner_small"],
+        };
+        await expect(new MockMemoryAdapter().uploadDocument(file, intake)).resolves.toMatchObject({
+            body: intake.text,
+            tags: intake.tags,
+            textNative: false,
+        });
+    });
+    it("accepts OCR-gated images when Medium intake is present", async () => {
+        const file = new File(["image bytes"], "receipt.png", { type: "image/png" });
+        const intake = {
+            text: "Receipt total: $42",
+            tags: ["receipt"],
+            pipeline: ["<=4B VLM"],
+        };
+        await expect(new MockMemoryAdapter().uploadDocument(file, intake)).resolves.toMatchObject({
+            kind: "image",
+            body: intake.text,
+            textNative: false,
+        });
     });
     it("cites current sources and excludes outdated documents", async () => {
         const store = new MemoryStore(new MockMemoryAdapter());

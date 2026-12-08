@@ -21,10 +21,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
+        id: pnpm-cache
         with:
           path: /tmp/pnpm-store
           key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: pnpm-${{ runner.os }}-
+      - name: Report pnpm cache status
+        run: echo "pnpm_cache_hit=${{ steps.pnpm-cache.outputs.cache-hit }}"
       - run: |
           corepack enable
           pnpm config set --location=global store-dir /tmp/pnpm-store
@@ -52,10 +55,19 @@ jobs:
     steps:
       - run: apt-get update && apt-get install -y --no-install-recommends nodejs git || true
       - uses: actions/checkout@v4
+      - name: Cache Semgrep venv
+        id: semgrep-cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/sg
+          key: ${{ runner.os }}-semgrep-${{ env.SEMGREP_VERSION }}
+      - name: Install Semgrep
+        if: steps.semgrep-cache.outputs.cache-hit != 'true'
+        run: |
+          rm -rf /tmp/sg && python3 -m venv --clear /tmp/sg
+          /tmp/sg/bin/pip install --quiet "semgrep==${SEMGREP_VERSION}"
       - name: Semgrep CE scan (report-only)
         run: |
-          python3 -m venv /tmp/sg
-          /tmp/sg/bin/pip install --quiet "semgrep==${SEMGREP_VERSION}"
           /tmp/sg/bin/semgrep --version
           /tmp/sg/bin/semgrep scan --config p/default --metrics=off --disable-version-check \
             --jobs 1 --max-memory 1500 --timeout 20 --quiet --text --output /tmp/semgrep.txt || true

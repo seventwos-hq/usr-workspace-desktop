@@ -13,6 +13,10 @@ import { getConfig } from "./config.js";
 
 const isMac = process.platform === "darwin";
 
+export function getSourceOfferUrl(version: string): string {
+    return `https://downloads.seventwos.com/v${version}/source.tar.gz`;
+}
+
 export function buildMenuTemplate(): Menu {
     // Menu template from http://electron.atom.io/docs/api/menu/, edited
     const template: Array<MenuItemConstructorOptions | MenuItem> = [
@@ -133,6 +137,12 @@ export function buildMenuTemplate(): Menu {
                     label: _t("common|brand_help", { brand: getConfig().brand }),
                     click(): void {
                         void shell.openExternal(getConfig().help_url);
+                    },
+                },
+                {
+                    label: _t("common|licenses_and_source"),
+                    click(): void {
+                        void shell.openExternal(getSourceOfferUrl(app.getVersion()));
                     },
                 },
             ],

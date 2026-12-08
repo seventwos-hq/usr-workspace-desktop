@@ -1,0 +1,8 @@
+# Evidence JSON is hash-bound in the append-only upstream ledger. Keep exact bytes
+# across platforms so Git checkout normalization cannot invalidate its digests.
+.seventwos/evidence/selected-element-web-v1.12.35.json -text
+.seventwos/evidence/selected-element-web-v1.12.35/*.json -text
+
+# Keep the corresponding-source blob identical on every platform. Packaging
+# normalizes this owned SVG to the approved CRLF hash below at build time.
+apps/desktop/branding/assets/*.svg -text

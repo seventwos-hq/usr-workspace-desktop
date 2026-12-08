@@ -38,14 +38,21 @@ export class AutoLaunch extends BaseAutoLaunch {
     }
 
     public async setState(state: AutoLaunchState): Promise<void> {
+        const previousOpenAtLoginMinimised = Store.instance?.get("openAtLoginMinimised");
+        const previousIsHiddenOnLaunch = this.opts.isHiddenOnLaunch;
         const openAtLoginMinimised = state === "minimised";
         Store.instance?.set("openAtLoginMinimised", openAtLoginMinimised);
         this.opts.isHiddenOnLaunch = openAtLoginMinimised;
 
-        if (state !== "disabled") {
-            return this.enable();
-        } else {
-            return this.disable();
+        try {
+            if (state !== "disabled") {
+                return await this.enable();
+            }
+            return await this.disable();
+        } catch (error) {
+            Store.instance?.set("openAtLoginMinimised", previousOpenAtLoginMinimised);
+            this.opts.isHiddenOnLaunch = previousIsHiddenOnLaunch;
+            throw error;
         }
     }
 }

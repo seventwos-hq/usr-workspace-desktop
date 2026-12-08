@@ -41,6 +41,7 @@ describe("loadJsonFile", () => {
             "./file.json": JSON.stringify({ file1: true }),
             "./nested/deep/file.json": JSON.stringify({ file2: true }),
             "./bom.json": "\uFEFF" + JSON.stringify({ file3: true }),
+            "./malformed.json": '{ "file4": true,',
         });
     });
 
@@ -54,6 +55,19 @@ describe("loadJsonFile", () => {
 
     it("should return an empty object when file does not exist", () => {
         expect(loadJsonFile("unknown-file.json")).toStrictEqual({});
+    });
+
+    it("should propagate syntax errors for malformed JSON files", () => {
+        const parseError = new SyntaxError("malformed JSON");
+        const parse = vi.spyOn(JSON, "parse").mockImplementationOnce(() => {
+            throw parseError;
+        });
+
+        try {
+            expect(() => loadJsonFile("malformed.json")).toThrow(parseError);
+        } finally {
+            parse.mockRestore();
+        }
     });
 
     it("should parse a file saved with a UTF-8 byte order mark", () => {

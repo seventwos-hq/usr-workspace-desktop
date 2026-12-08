@@ -22,6 +22,7 @@
         "about": "About",
         "brand_help": "%(brand)s Help",
         "help": "Help",
+        "licenses_and_source": "Licenses and source",
         "no": "No",
         "preferences": "Preferences",
         "yes": "Yes"

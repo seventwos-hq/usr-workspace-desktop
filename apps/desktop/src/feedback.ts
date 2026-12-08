@@ -136,8 +136,20 @@ export class FeedbackBroker {
             if (!res.ok) {
                 return { ok: false, error: "failed", message: `GitHub rejected the request (${res.status}).` };
             }
-            const data = (await res.json()) as { html_url?: unknown; number?: unknown };
-            if (typeof data.html_url !== "string" || typeof data.number !== "number") {
+            let data: unknown;
+            try {
+                data = await res.json();
+            } catch {
+                return { ok: false, error: "failed", message: "Unexpected response from GitHub." };
+            }
+            if (
+                typeof data !== "object" ||
+                data === null ||
+                !("html_url" in data) ||
+                !("number" in data) ||
+                typeof data.html_url !== "string" ||
+                typeof data.number !== "number"
+            ) {
                 return { ok: false, error: "failed", message: "Unexpected response from GitHub." };
             }
             return { ok: true, url: data.html_url, number: data.number };

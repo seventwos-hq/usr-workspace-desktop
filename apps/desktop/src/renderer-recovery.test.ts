@@ -203,6 +203,22 @@ describe("RendererRecovery", () => {
         expect(reload).toHaveBeenCalledTimes(1);
     });
 
+    it("re-arms unresponsive recovery after the recovery window expires", () => {
+        const { win, handlers, reload } = buildFakeWin();
+        new RendererRecovery({ win, clock, isQuitting: (): boolean => false, showDialog }).register();
+
+        handlers["unresponsive"]();
+        expect(reload).toHaveBeenCalledTimes(1);
+
+        now += RECOVERY_WINDOW_MS + 1;
+        handlers["unresponsive"]();
+        expect(reload).toHaveBeenCalledTimes(2);
+
+        handlers["unresponsive"]();
+        expect(reload).toHaveBeenCalledTimes(2);
+        expect(showDialog).not.toHaveBeenCalled();
+    });
+
     it("does NOT reload on 'unresponsive' while quitting", () => {
         const { win, handlers, reload } = buildFakeWin();
         new RendererRecovery({ win, clock, isQuitting: (): boolean => true, showDialog }).register();

@@ -166,8 +166,17 @@ export default class ProtocolHandler {
                     return undefined;
                 }
 
-                console.log("Forwarding to profile:", store[sessionId]);
-                return store[sessionId];
+                if (!Object.prototype.hasOwnProperty.call(store, sessionId)) {
+                    return undefined;
+                }
+
+                const profilePath = store[sessionId];
+                if (typeof profilePath !== "string" || profilePath.length === 0) {
+                    return undefined;
+                }
+
+                console.log("Forwarding to profile:", profilePath);
+                return profilePath;
             }
         }
     }

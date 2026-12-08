@@ -52,13 +52,30 @@ function normalizeCanvasTab(tab: unknown): CanvasTab {
     };
 }
 
+function isSameCanvasTab(left: CanvasTab, right: CanvasTab): boolean {
+    return (
+        left.id === right.id &&
+        left.label === right.label &&
+        left.source === right.source &&
+        left.tierGate === right.tierGate &&
+        left.icon === right.icon
+    );
+}
+
+function assertNoConflict(existing: CanvasTab | undefined, tab: CanvasTab): boolean {
+    if (!existing) return false;
+    if (isSameCanvasTab(existing, tab)) return existing.component === tab.component;
+    throw new Error(`Canvas tab id already registered: ${tab.id}`);
+}
+
 export function registerCanvasTab(tab: CanvasTab): void {
     const normalized = normalizeCanvasTab(tab);
     if (localRegistry) {
         localRegistry.register(normalized);
         return;
     }
-    if (!localPending.has(normalized.id)) localPending.set(normalized.id, normalized);
+    if (assertNoConflict(localPending.get(normalized.id), normalized)) return;
+    localPending.set(normalized.id, normalized);
 }
 
 export function getCanvasTabRegistry(): CanvasTabRegistry {
@@ -114,7 +131,7 @@ export class CanvasTabRegistry {
     }
     public register(tab: CanvasTab, notify = true): this {
         const normalized = normalizeCanvasTab(tab);
-        if (this.tabs.has(normalized.id)) return this;
+        if (assertNoConflict(this.tabs.get(normalized.id), normalized)) return this;
         this.tabs.set(normalized.id, normalized);
         if (notify) window.dispatchEvent(new CustomEvent("seventwos:canvas-tab-registered"));
         return this;

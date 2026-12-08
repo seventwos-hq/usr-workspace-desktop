@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+PROTECTED_PATHS = (".agent/", ".agent/state.md")
 
 
 def run_git(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -29,7 +30,7 @@ def main() -> int:
             print("\n".join(f"  {path}" for path in tracked), file=sys.stderr)
             return 1
 
-        for path in (".agent/", ".agent/state.md"):
+        for path in PROTECTED_PATHS:
             ignored = run_git("check-ignore", "-v", "--", path, check=False)
             source = ignored.stdout.split(":", 2)
             if (

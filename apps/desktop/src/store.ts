@@ -183,16 +183,18 @@ class SafeStorageWriter extends StorageWriter {
 
         let asyncError: unknown;
         try {
-            // TODO: honour `shouldReEncrypt` by writing the secret back under safeStorage's new key.
-            // This will be enabled in a follow-up change.
-            const { result } = await safeStorage.decryptStringAsync(ciphertextBuffer);
+            const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(ciphertextBuffer);
+            if (shouldReEncrypt) await this.tryReEncrypt(key, ciphertext, result);
             return result;
         } catch (e) {
             asyncError = e;
         }
 
         const legacySecret = this.decryptLegacy(ciphertextBuffer);
-        if (legacySecret !== undefined) return legacySecret;
+        if (legacySecret !== undefined) {
+            await this.tryReEncrypt(key, ciphertext, legacySecret);
+            return legacySecret;
+        }
 
         // The secret exists but cannot be decrypted in this session. Returning undefined here (as
         // we used to) is indistinguishable from "no secret stored", which makes callers create or
@@ -204,13 +206,27 @@ class SafeStorageWriter extends StorageWriter {
     }
 
     /**
+     * Best-effort rewrite using async safeStorage ciphertext. A failed migration must not hide the
+     * successfully decrypted secret or replace its still-readable ciphertext.
+     */
+    private async tryReEncrypt(key: string, originalCiphertext: string, secret: string): Promise<void> {
+        try {
+            const replacement = await this.encrypt(secret);
+            if (this.store.get(this.getKey(key)) === originalCiphertext) this.store.set(this.getKey(key), replacement);
+        } catch (e) {
+            console.warn("Failed to migrate secret to asynchronous safeStorage ciphertext", e);
+        }
+    }
+
+    /**
      * Decrypt a secret with the synchronous safeStorage API, for ciphertext the asynchronous API cannot read.
      *
      * On Linux the asynchronous API can fetch its key from a different keyring entry than the synchronous API
      * did (on KDE, "<app> Keys" rather than "Chromium Keys"), so it cannot decrypt secrets written by versions
      * of the app which used the synchronous API. See element-web#35802.
      *
-     * The stored ciphertext is left as it is, so earlier versions of the app can still read it.
+     * The stored ciphertext is migrated to the asynchronous API once it can be read. If migration
+     * fails, the original ciphertext is retained for recovery.
      *
      * @param ciphertext - The encrypted secret.
      * @returns The secret, or undefined if not on Linux or the synchronous API cannot decrypt it either.
@@ -355,11 +371,11 @@ class Store extends ElectronStore<StoreData> {
         // TODO: `isEncryptionAvailable` is removed in Electron 45/46. Before upgrading, find another way to spot a
         // Mac with no usable keychain (e.g. a test `encryptStringAsync`), since `isAsyncEncryptionAvailable` still
         // reports true there and every secret would become unstorable.
-        if (!safeStorage.isEncryptionAvailable()) return false;
         try {
+            if (!safeStorage.isEncryptionAvailable()) return false;
             return await safeStorage.isAsyncEncryptionAvailable();
         } catch (e) {
-            console.error("Failed to initialise the async safeStorage encryptor", e);
+            console.error("Failed to probe safeStorage encryption capability", e);
             return false;
         }
     }

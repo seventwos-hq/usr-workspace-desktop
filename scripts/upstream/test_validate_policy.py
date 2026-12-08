@@ -257,6 +257,51 @@ class ValidatePolicyTests(unittest.TestCase):
         with self.assertRaisesRegex(VALIDATOR.ValidationError, "immutable release tag"):
             VALIDATOR.validate_evidence(evidence, VALIDATOR.load_json(VALIDATOR.REQUIRED_FILES["policy"]))
 
+    def test_patch_series_delta_requires_ledger_reconciliation(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            policy_dir = Path(directory) / ".seventwos"
+            patches = policy_dir / "patches"
+            patches.mkdir(parents=True)
+            (patches / "series").write_text("0001-test.patch  test\n", encoding="utf-8")
+            (patches / "0001-test.patch").write_bytes(b"patch")
+            ledger = policy_dir / "upstream-ledger.jsonl"
+            active = VALIDATOR.patch_series_digest
+            evidence = copy.deepcopy(self.evidence)
+            baseline = evidence["candidate"]["provenance"]["patchSeriesSha256"]
+            with mock.patch.object(VALIDATOR, "POLICY_DIR", policy_dir), mock.patch.dict(
+                VALIDATOR.REQUIRED_FILES, {"ledger": ledger}
+            ), mock.patch.object(VALIDATOR, "patch_series_digest", side_effect=active):
+                with self.assertRaisesRegex(VALIDATOR.ValidationError, "not reconciled"):
+                    VALIDATOR.validate_patch_series(evidence)
+                reconciled = {
+                    "event": "patch-series-reconciled",
+                    "evidenceId": evidence["evidenceId"],
+                    "baselinePatchSeriesSha256": baseline,
+                    "patchSeriesSha256": active(),
+                    "result": "reviewed-and-authorized",
+                }
+                ledger.write_text(json.dumps(reconciled) + "\n", encoding="utf-8")
+                VALIDATOR.validate_patch_series(evidence)
+
+    def test_policy_validates_ledger_before_patch_series_reconciliation(self) -> None:
+        order = []
+        original = {"schemaVersion": 1}
+        state = {"schemaVersion": 1, "baselineCandidateEvidence": ".seventwos/evidence/test.json"}
+        path_map = {"schemaVersion": 1}
+        invariants = {"schemaVersion": 1}
+        with (
+            mock.patch.object(VALIDATOR, "validate_web_import"),
+            mock.patch.object(VALIDATOR.Path, "is_file", return_value=True),
+            mock.patch.object(VALIDATOR.Path, "is_relative_to", return_value=True),
+            mock.patch.object(VALIDATOR, "load_json", side_effect=[original, state, path_map, invariants, self.evidence]),
+            mock.patch.object(VALIDATOR, "validate_policy_semantics"),
+            mock.patch.object(VALIDATOR, "validate_evidence"),
+            mock.patch.object(VALIDATOR, "validate_ledger", side_effect=lambda: order.append("ledger")),
+            mock.patch.object(VALIDATOR, "validate_patch_series", side_effect=lambda evidence: order.append("patches")),
+        ):
+            VALIDATOR.validate_policy_files()
+        self.assertEqual(order, ["ledger", "patches"])
+
     def test_empty_required_evidence_policy_is_rejected(self) -> None:
         policy = VALIDATOR.load_json(VALIDATOR.REQUIRED_FILES["policy"])
         state = VALIDATOR.load_json(VALIDATOR.REQUIRED_FILES["state"])
@@ -288,7 +333,7 @@ class ValidatePolicyTests(unittest.TestCase):
 
     def test_requested_bundle_requires_selection(self) -> None:
         state = copy.deepcopy(self.state)
-        state.pop("selectedBundle")
+        state.pop("selectedBundle", None)
         with self.assertRaisesRegex(VALIDATOR.ValidationError, "no upstream bundle is selected"):
             VALIDATOR.validate_requested_selection(
                 self.evidence["candidate"]["url"],

@@ -5,7 +5,7 @@ index 68d8493..18b82ae 100644
 @@ -10,6 +10,7 @@ import React, { type JSX } from "react";
  import { logger } from "matrix-js-sdk/src/logger";
  import NotificationsIcon from "@vector-im/compound-design-tokens/assets/web/icons/notifications";
-
+ 
 +import { ThemeIcon } from "../../theme";
  import { _t } from "../../languageHandler";
  import { MatrixClientPeg } from "../../MatrixClientPeg";
@@ -25,16 +25,16 @@ index 35d35bc..cd91826 100644
 +++ b/apps/web/src/components/views/auth/AuthHeaderLogo.tsx
 @@ -9,15 +9,17 @@ Please see LICENSE files in the repository root for full details.
  import React from "react";
-
+ 
  import SdkConfig from "../../../SdkConfig";
 +import { getThemeIcon } from "../../../theme";
-
+ 
  export default class AuthHeaderLogo extends React.PureComponent {
      public render(): React.ReactElement {
          const brandingConfig = SdkConfig.getObject("branding");
 +        const brandIcon = getThemeIcon("brand");
          const logoUrl = brandingConfig?.get("auth_header_logo_url") ?? "themes/element/img/logos/element-logo.svg";
-
+ 
          return (
              <aside className="mx_AuthHeaderLogo">
 -                <img src={logoUrl} alt="Element" />
@@ -49,7 +49,7 @@ index 8d3df20..8ca61e2 100644
 @@ -41,6 +41,7 @@ import {
      LinkIcon,
  } from "@vector-im/compound-design-tokens/assets/web/icons";
-
+ 
 +import { ThemeIcon } from "../../../../theme";
  import { KeyBindingAction } from "../../../../accessibility/KeyboardShortcuts";
  import {
@@ -65,14 +65,14 @@ index 8d3df20..8ca61e2 100644
 +            return <ThemeIcon slot="space" fallback={SpaceIcon} />;
      }
  }
-
+ 
 diff --git a/apps/web/src/components/views/right_panel/RoomSummaryCardView.tsx b/apps/web/src/components/views/right_panel/RoomSummaryCardView.tsx
 index d53f6ff..b4ced47 100644
 --- a/apps/web/src/components/views/right_panel/RoomSummaryCardView.tsx
 +++ b/apps/web/src/components/views/right_panel/RoomSummaryCardView.tsx
 @@ -42,6 +42,7 @@ import { JoinRule, type Room } from "matrix-js-sdk/src/matrix";
  import { Box, Flex, HistoryVisibilityBadge, LinkedText, StatusTextView } from "@element-hq/web-shared-components";
-
+ 
  import BaseCard from "./BaseCard.tsx";
 +import { ThemeIcon } from "../../../theme";
  import { _t } from "../../../languageHandler";
@@ -81,10 +81,10 @@ index d53f6ff..b4ced47 100644
 @@ -297,7 +298,7 @@ const RoomSummaryCardView: React.FC<IProps> = ({
                      </>
                  )}
-
+ 
 -                <MenuItem Icon={SettingsIcon} label={_t("common|settings")} onSelect={vm.onRoomSettingsClick} />
 +                <MenuItem Icon={(props) => <ThemeIcon slot="settings" fallback={SettingsIcon} {...props} />} label={_t("common|settings")} onSelect={vm.onRoomSettingsClick} />
-
+ 
                  <Separator />
                  <div className="mx_RoomSummaryCard_bottomOptions">
 diff --git a/apps/web/src/components/views/rooms/MessageComposer.tsx b/apps/web/src/components/views/rooms/MessageComposer.tsx
@@ -94,7 +94,7 @@ index 44fe239..c3e7c5a 100644
 @@ -21,6 +21,7 @@ import { logger } from "matrix-js-sdk/src/logger";
  import { LockOffIcon, SendSolidIcon } from "@vector-im/compound-design-tokens/assets/web/icons";
  import { useCreateAutoDisposedViewModel } from "@element-hq/web-shared-components";
-
+ 
 +import { ThemeIcon } from "../../../theme";
  import { _t } from "../../../languageHandler";
  import { MatrixClientPeg } from "../../../MatrixClientPeg";
@@ -114,7 +114,7 @@ index b2a7119..fefe9c7 100644
 +++ b/apps/web/src/components/views/rooms/RoomSearchAuxPanel.tsx
 @@ -7,6 +7,7 @@ Please see LICENSE files in the repository root for full details.
  */
-
+ 
  import React from "react";
 +import { ThemeIcon } from "../../../theme";
  import SearchIcon from "@vector-im/compound-design-tokens/assets/web/icons/search";
@@ -136,7 +136,7 @@ index 5458e23..f1e1cc3 100644
 @@ -33,6 +33,7 @@ import {
  } from "@vector-im/compound-design-tokens/assets/web/icons";
  import { useCreateAutoDisposedViewModel, UserMenu } from "@element-hq/web-shared-components";
-
+ 
 +import { ThemeIcon } from "../../../theme";
  import { _t } from "../../../languageHandler";
  import { useContextMenu } from "../../structures/ContextMenu";
@@ -148,7 +148,7 @@ index 5458e23..f1e1cc3 100644
 -                icon={<PlusIcon />}
 +                icon={<ThemeIcon slot="compose" fallback={PlusIcon} />}
              />
-
+ 
              {contextMenu}
 diff --git a/apps/web/src/theme.ts b/apps/web/src/theme.ts
 index 393a36e..3b3a3b2 100644
@@ -156,16 +156,16 @@ index 393a36e..3b3a3b2 100644
 +++ b/apps/web/src/theme.ts
 @@ -22,6 +22,7 @@ import "@fontsource/fira-code/latin-ext-700.css";
  import "@fontsource/fira-code/latin-700.css";
-
+ 
  import { logger } from "matrix-js-sdk/src/logger";
 +import React, { type ComponentType, type SVGProps } from "react";
-
+ 
  import { _t } from "./languageHandler";
  import SettingsStore from "./settings/SettingsStore";
 @@ -56,6 +57,25 @@ interface CompoundTheme {
      [token: string]: string;
  }
-
+ 
 +
 +export const ICON_SLOTS = ["brand", "search", "compose", "send", "notifications", "settings", "space", "room"] as const;
 +export type IconSlot = (typeof ICON_SLOTS)[number];
@@ -187,11 +187,11 @@ index 393a36e..3b3a3b2 100644
 +
  let verifiedThemes: CustomTheme[] | undefined;
  let verifiedThemesHydration: Promise<void> | undefined;
-
+ 
 @@ -65,14 +85,34 @@ export function hasVerifiedThemeAuthority(): boolean {
-
+ 
  const allowedThemeNames = ["Seventwos Light", "Seventwos Dark"] as const;
-
+ 
 +function iconPayload(value: unknown): Partial<Record<IconSlot, ThemeIconDefinition>> | undefined {
 +    if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
 +    const result: Partial<Record<IconSlot, ThemeIconDefinition>> = {};
@@ -230,7 +230,7 @@ index 393a36e..3b3a3b2 100644
      verifiedThemesHydration = undefined;
 +    verifiedIcons = undefined;
  }
-
+ 
  export function hydrateVerifiedThemes(): Promise<void> {
 @@ -94,8 +130,10 @@ async function hydrateVerifiedThemesOnce(): Promise<void> {
      try {

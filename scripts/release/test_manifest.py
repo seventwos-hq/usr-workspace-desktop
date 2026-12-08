@@ -35,6 +35,300 @@ class ReleaseManifestTest(unittest.TestCase):
             {"windows", "win-x64", "windows-x64", "win-arm64", "windows-arm64", "macos", "linux", "linux-amd64", "linux-arm64", "source"},
             set(manifest["release"]),
         )
+
+    def test_manifest_binds_only_clean_source_metadata(self):
+        metadata = self.root / "source-generation.json"
+        metadata.write_text(
+            json.dumps(
+                {
+                    "schemaVersion": 1,
+                    "version": "2.0.0",
+                    "sourceUrl": "https://downloads.invalid/v2.0.0/source.tar.gz",
+                    "repository": {"commit": "a" * 40},
+                    "credentialScan": {"result": "clean", "commit": "a" * 40, "findings": ["must-not-flow"]},
+                }
+            )
+        )
+        import io
+        import tarfile
+
+        def write_source_archive(names: list[str]) -> None:
+            with tarfile.open(self.release / "source.tar.gz", "w:gz") as archive:
+                for name in names:
+                    content = metadata.read_bytes()
+                    member = tarfile.TarInfo(name)
+                    member.size = len(content)
+                    archive.addfile(member, io.BytesIO(content))
+
+        write_source_archive(["seventwos-desktop-2.0.0/generation-manifest.json"])
+        document = json.loads(
+            self.tool(
+                "generate",
+                "--release-dir",
+                self.release,
+                "--base-url",
+                "https://downloads.invalid",
+                "--version",
+                "2.0.0",
+                "--channel",
+                "beta",
+                "--source-metadata",
+                metadata,
+                "--expected-commit",
+                "a" * 40,
+            ).stdout
+        )
+        encoded = json.dumps(document)
+        self.assertNotIn("findings", encoded)
+        self.assertNotIn("must-not-flow", encoded)
+        self.assertEqual("clean", document["correspondingSource"]["credentialScanResult"])
+
+        mismatched = self.root / "mismatched-generation.json"
+        mismatched.write_bytes(metadata.read_bytes() + b" ")
+        result = self.tool(
+            "generate",
+            "--release-dir",
+            self.release,
+            "--base-url",
+            "https://downloads.invalid",
+            "--version",
+            "2.0.0",
+            "--channel",
+            "beta",
+            "--source-metadata",
+            mismatched,
+            "--expected-commit",
+            "a" * 40,
+            success=False,
+        )
+        self.assertIn("does not match the archive generation manifest", result.stderr)
+
+        write_source_archive(
+            [
+                "seventwos-desktop-2.0.0/generation-manifest.json",
+                "duplicate/generation-manifest.json",
+            ]
+        )
+        result = self.tool(
+            "generate",
+            "--release-dir",
+            self.release,
+            "--base-url",
+            "https://downloads.invalid",
+            "--version",
+            "2.0.0",
+            "--channel",
+            "beta",
+            "--source-metadata",
+            metadata,
+            "--expected-commit",
+            "a" * 40,
+            success=False,
+        )
+        self.assertIn("exactly one generation manifest", result.stderr)
+
+        result = self.tool(
+            "generate",
+            "--release-dir",
+            self.release,
+            "--base-url",
+            "https://downloads.invalid",
+            "--version",
+            "2.0.0",
+            "--channel",
+            "beta",
+            "--source-metadata",
+            metadata,
+            "--expected-commit",
+            "b" * 40,
+            success=False,
+        )
+        self.assertIn("source generation commit mismatch", result.stderr)
+
+    def test_native_source_integrity_uses_sha512_sri(self):
+        from scripts.release import source_archive
+
+        native = self.root / "matrix-seshat.tgz"
+        native.write_bytes(b"native source fixture\n")
+        self.assertEqual(
+            "sha512-ksiO8Bh8oF6SaRlh5X09EX+/6Eqwn4bhHeA+S7rX4X7I1HntS8cKhLhuxLGgTxG/sVgK4vB/CkMcHEv+Lf0mfg==",
+            source_archive.sri_sha512(native),
+        )
+
+    def test_native_source_policy_must_match_committed_hak_dependency(self):
+        from scripts.release import source_archive
+
+        repo = self.root / "native-policy"
+        (repo / "apps/desktop").mkdir(parents=True)
+        package = repo / "apps/desktop/package.json"
+        package.write_text('{"hakDependencies":{"matrix-seshat":"5.0.0"}}')
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        subprocess.run(["git", "-C", repo, "add", "."], check=True)
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                repo,
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-qm",
+                "native policy",
+            ],
+            check=True,
+        )
+        commit = subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"], text=True).strip()
+        policy = {"nativeSource": {"package": "matrix-seshat", "version": "5.0.0"}}
+        self.assertEqual("5.0.0", source_archive.validate_native_policy(repo, commit, policy)["version"])
+
+        policy["nativeSource"]["version"] = "6.0.0"
+        with self.assertRaisesRegex(source_archive.ArchiveError, "does not match committed hakDependencies"):
+            source_archive.validate_native_policy(repo, commit, policy)
+
+    def test_approved_candidate_evidence_can_supply_release_selection(self):
+        from scripts.release import source_archive
+        import hashlib
+
+        evidence_dir = self.root / ".seventwos/evidence/selected-element-web-v1.12.35"
+        evidence_dir.mkdir(parents=True)
+        approval = {
+            "evidenceCommit": "",
+            "evidenceId": "selected-element-web-v1.12.35",
+            "tag": "v1.12.35",
+            "url": "https://example.invalid/element.tar.gz",
+            "sha256": "a" * 64,
+            "status": "approved-for-selection-only",
+        }
+        policy = {"approvedUpstream": approval}
+        state = {
+            "candidateBundleEvidence": {
+                "evidenceId": approval["evidenceId"],
+                "tag": approval["tag"],
+                "url": approval["url"],
+                "sha256": approval["sha256"],
+            },
+            "selectedBundle": None,
+            "humanReview": {"status": "pending-release-approval"},
+        }
+        evidence = {
+            "evidenceId": approval["evidenceId"],
+            "candidate": {
+                "repository": "element-hq/element-web",
+                "tag": approval["tag"],
+                "url": approval["url"],
+                "sha256": approval["sha256"],
+                "provenance": {
+                    "commitSha": "c" * 40,
+                    "sourceArchive": {
+                        "url": "https://example.invalid/element-web.tar.gz",
+                        "sha256": "d" * 64,
+                    },
+                },
+            },
+            "evidence": {
+                category: {"status": "passed"}
+                for category in ("capabilityDenial", "networkDestinations", "visual", "existingProfileMigration")
+            },
+            "productIntent": {"status": "approved"},
+        }
+        (self.root / ".seventwos/upstream-state.json").write_text(json.dumps(state))
+        evidence_path = self.root / f".seventwos/evidence/{approval['evidenceId']}.json"
+        evidence_path.write_text(json.dumps(evidence))
+        artifact = evidence_dir / "artifact.txt"
+        artifact.write_bytes(b"verified")
+        artifact_manifest = evidence_dir / "artifact-manifest.json"
+        artifact_manifest.write_text(
+            json.dumps(
+                {
+                    "evidenceId": approval["evidenceId"],
+                    "artifacts": [
+                        {
+                            "path": str(artifact.relative_to(self.root)),
+                            "sha256": hashlib.sha256(artifact.read_bytes()).hexdigest(),
+                        }
+                    ],
+                }
+            )
+        )
+        (self.root / ".seventwos/upstream-pin.json").write_text(
+            json.dumps(
+                {
+                    "repository": "element-hq/element-web",
+                    "tag": approval["tag"],
+                    "url": "https://example.invalid/element-web.tar.gz",
+                    "sha256": "d" * 64,
+                }
+            )
+        )
+        binding = {
+            "event": "evidence-integrity-reconciled",
+            "evidenceId": approval["evidenceId"],
+            "evidenceSha256": hashlib.sha256(evidence_path.read_bytes()).hexdigest(),
+            "artifactManifestPath": str(artifact_manifest.relative_to(self.root)),
+            "artifactManifestSha256": hashlib.sha256(artifact_manifest.read_bytes()).hexdigest(),
+        }
+        (self.root / ".seventwos/upstream-ledger.jsonl").write_text(json.dumps(binding) + "\n")
+        subprocess.run(["git", "init", "-q", self.root], check=True)
+        subprocess.run(["git", "-C", self.root, "add", ".seventwos"], check=True)
+        subprocess.run(
+            ["git", "-C", self.root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "evidence"],
+            check=True,
+        )
+        approval["evidenceCommit"] = subprocess.check_output(
+            ["git", "-C", self.root, "rev-parse", "HEAD"],
+            text=True,
+        ).strip()
+        current_commit = approval["evidenceCommit"]
+        selected, candidate, resolved_path = source_archive.selected_bundle(self.root, policy, current_commit)
+        self.assertEqual(approval["sha256"], selected["sha256"])
+        self.assertEqual(approval["tag"], candidate["tag"])
+        self.assertEqual(".seventwos/evidence/selected-element-web-v1.12.35.json", resolved_path)
+
+        pin_path = self.root / ".seventwos/upstream-pin.json"
+        pin = json.loads(pin_path.read_text())
+        pin["sha256"] = "e" * 64
+        pin_path.write_text(json.dumps(pin))
+        subprocess.run(["git", "-C", self.root, "add", ".seventwos/upstream-pin.json"], check=True)
+        subprocess.run(
+            ["git", "-C", self.root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "pin drift"],
+            check=True,
+        )
+        current_commit = subprocess.check_output(
+            ["git", "-C", self.root, "rev-parse", "HEAD"],
+            text=True,
+        ).strip()
+        with self.assertRaisesRegex(source_archive.ArchiveError, "web build pin"):
+            source_archive.selected_bundle(self.root, policy, current_commit)
+        pin["sha256"] = "d" * 64
+        pin_path.write_text(json.dumps(pin))
+        subprocess.run(["git", "-C", self.root, "add", ".seventwos/upstream-pin.json"], check=True)
+        subprocess.run(
+            ["git", "-C", self.root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "restore pin"],
+            check=True,
+        )
+        current_commit = subprocess.check_output(
+            ["git", "-C", self.root, "rev-parse", "HEAD"],
+            text=True,
+        ).strip()
+
+        artifact.write_bytes(b"tampered")
+        subprocess.run(["git", "-C", self.root, "add", str(artifact.relative_to(self.root))], check=True)
+        subprocess.run(
+            ["git", "-C", self.root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "tamper artifact"],
+            check=True,
+        )
+        current_commit = subprocess.check_output(
+            ["git", "-C", self.root, "rev-parse", "HEAD"],
+            text=True,
+        ).strip()
+        with self.assertRaisesRegex(source_archive.ArchiveError, "artifact hash mismatch"):
+            source_archive.selected_bundle(self.root, policy, current_commit)
+
+        approval["sha256"] = "b" * 64
+        with self.assertRaisesRegex(source_archive.ArchiveError, "digest differs from TCP approval"):
+            source_archive.selected_bundle(self.root, policy, current_commit)
     def test_invalid_base_url_components_fail(self):
         invalid = (
             "https://user@example.invalid",
@@ -151,23 +445,130 @@ exit 2
     def test_source_archive_is_reproducible_and_preserves_executable_bits(self):
         repo = self.root / "repo"
         (repo / "apps/desktop/src").mkdir(parents=True)
-        for name in ("LICENSE-AGPL-3.0", "apps/desktop/package.json", "apps/desktop/src/updater.ts", "run.sh"):
+        (repo / ".seventwos").mkdir(parents=True)
+        (repo / "scripts/release").mkdir(parents=True)
+        for name in (
+            "LICENSE-AGPL-3.0",
+            "NOTICE",
+            "THIRD_PARTY_NOTICES.md",
+            "SOURCE_OFFER.md",
+            "apps/desktop/src/updater.ts",
+            "run.sh",
+        ):
             path = repo / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("fixture\n")
+            path.write_text("Element fixture\nSeventwos Workspace for Desktop 1.2.3\nhttps://downloads.invalid/v1.2.3/source.tar.gz\n")
+        (repo / "apps/desktop/package.json").write_text('{"version":"1.2.3"}')
+        (repo / "scripts/release/gitleaks-allowlist.json").write_text(
+            '{"schemaVersion":1,"approvedFindings":[]}\n'
+        )
+        policy = {
+            "schemaVersion": 1,
+            "sourceBaseUrl": "https://downloads.invalid",
+            "notices": ["LICENSE-AGPL-3.0", "NOTICE", "THIRD_PARTY_NOTICES.md", "SOURCE_OFFER.md"],
+            "requiredPaths": ["LICENSE-AGPL-3.0", "apps/desktop/package.json", "apps/desktop/src/updater.ts"],
+            "secretScanner": {
+                "name": "gitleaks",
+                "version": "8.30.1",
+                "allowlist": "scripts/release/gitleaks-allowlist.json",
+            },
+        }
+        (repo / ".seventwos/release-compliance.json").write_text(json.dumps(policy))
         (repo / "run.sh").chmod(0o755)
         subprocess.run(["git", "init", "-q", repo], check=True)
         subprocess.run(["git", "-C", repo, "add", "."], check=True)
-        subprocess.run(["git", "-C", repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture"], check=True)
+        commit_env = dict(__import__("os").environ)
+        commit_env.update(GIT_AUTHOR_DATE="2000-01-01T00:00:00Z", GIT_COMMITTER_DATE="2000-01-01T00:00:00Z")
+        subprocess.run(
+            ["git", "-C", repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture"],
+            check=True,
+            env=commit_env,
+        )
+        commit = subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"], text=True).strip()
+        fixture_commit = "7119269292cca225e177239622a1319481e4c3a4"
+        self.assertEqual(fixture_commit, commit)
+        status = self.root / "gitleaks-status.json"
+        allowlist_digest = "66235593ee7aab9d8d6adf54471c4e6cb972d6c2fed6e6e64dccb6a2a00d1a65"
+        subprocess.run(
+            [
+                "bash",
+                "-c",
+                'jq -n --arg commit "$1" --arg digest "$2" \'{schemaVersion:1,commit:$commit,scanner:"gitleaks",version:"8.30.1",allowlist:"scripts/release/gitleaks-allowlist.json",allowlistDigest:$digest,result:"clean"}\' > "$3"',
+                "status-fixture",
+                fixture_commit,
+                allowlist_digest,
+                str(status),
+            ],
+            check=True,
+        )
         outputs = [self.root / "source-one.tar.gz", self.root / "source-two.tar.gz"]
         for output in outputs:
             subprocess.run(
-                [sys.executable, Path(__file__).with_name("source_archive.py"), "--root", repo, "--output", output, "--check"],
+                [
+                    sys.executable,
+                    Path(__file__).with_name("source_archive.py"),
+                    "--root",
+                    repo,
+                    "--output",
+                    output,
+                    "--scan-status",
+                    status,
+                    "--check",
+                ],
                 check=True, capture_output=True, text=True, timeout=15,
             )
         self.assertEqual(outputs[0].read_bytes(), outputs[1].read_bytes())
         import tarfile
         with tarfile.open(outputs[0], "r:gz") as archive:
-            self.assertEqual(0o755, archive.getmember("run.sh").mode)
-            self.assertEqual(0o644, archive.getmember("LICENSE-AGPL-3.0").mode)
+            repository_member = next(member for member in archive.getmembers() if member.name.endswith("/repository.tar"))
+            with tarfile.open(fileobj=archive.extractfile(repository_member), mode="r:") as repository:
+                self.assertTrue(repository.getmember("repository/run.sh").mode & 0o111)
+                self.assertFalse(repository.getmember("repository/LICENSE-AGPL-3.0").mode & 0o111)
+        dirty_status = json.loads(status.read_text())
+        dirty_status["result"] = "findings"
+        status.write_text(json.dumps(dirty_status))
+        result = subprocess.run(
+            [
+                sys.executable,
+                Path(__file__).with_name("source_archive.py"),
+                "--root",
+                repo,
+                "--output",
+                self.root / "dirty-source.tar.gz",
+                "--scan-status",
+                status,
+                "--check",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertNotEqual(0, result.returncode)
+        status.write_text(json.dumps({**dirty_status, "result": "clean"}))
+
+        for staged in (False, True):
+            notice_path = repo / "NOTICE"
+            original_notice = subprocess.check_output(["git", "-C", repo, "show", "HEAD:NOTICE"])
+            notice_path.write_bytes(original_notice + b"\nunscanned change\n")
+            if staged:
+                subprocess.run(["git", "-C", repo, "add", "NOTICE"], check=True)
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    Path(__file__).with_name("source_archive.py"),
+                    "--root",
+                    repo,
+                    "--output",
+                    self.root / f"dirty-{'staged' if staged else 'working'}.tar.gz",
+                    "--scan-status",
+                    status,
+                    "--check",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            self.assertNotEqual(0, result.returncode)
+            self.assertIn("tracked working tree and index must be clean", result.stdout + result.stderr)
+            subprocess.run(["git", "-C", repo, "reset", "--hard", "HEAD"], check=True, capture_output=True)
 if __name__ == "__main__": unittest.main()

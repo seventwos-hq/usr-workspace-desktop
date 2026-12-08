@@ -8,11 +8,13 @@ Please see LICENSE files in the repository root for full details.
 import { expect, describe, it, beforeEach, vi } from "vitest";
 import { fs as memfs, vol } from "memfs";
 import { app } from "electron";
+import path from "node:path";
 
 import { type Args, getArgs, getArgsForProtocolRegistration } from "./args.js";
 import type ProtocolHandler from "./protocol.js";
 
 const RELEASE_APP_ID = "com.seventwos.workspace.desktop";
+const legacyProfilePath = (brand: "Element" | "Riot"): string => path.join(mockDefaultAppPaths("appData"), brand);
 const mockDefaultAppPaths = (dirName: string): string => {
     if (dirName === "userData") return "/Users/name/Library/Application Support/Element";
     if (dirName === "appData") return "/Users/name/Library/Application Support";
@@ -346,7 +348,7 @@ describe("getArgs", () => {
 
             const args = run();
             expect(args).toEqual({
-                userDataPath: "/Users/name/Library/Application Support/Riot",
+                userDataPath: legacyProfilePath("Riot"),
                 devtools: false,
                 update: true,
                 hidden: false,

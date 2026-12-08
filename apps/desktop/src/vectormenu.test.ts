@@ -14,6 +14,7 @@ import { type ConfigOptions } from "./config.js";
 vi.mock("electron", () => ({
     app: {
         name: "ChatApp",
+        getVersion: vi.fn().mockReturnValue("0.1.1"),
     },
     shell: {
         openExternal: vi.fn(),
@@ -60,6 +61,13 @@ describe("buildMenuTemplate", () => {
                 new Event("click") as Parameters<NonNullable<MenuItemConstructorOptions["click"]>>[2],
             );
             expect(shell.openExternal).toHaveBeenCalledWith("https://i.need.help");
+            expect(helpSubmenu[1].label).toBe("common|licenses_and_source");
+            helpSubmenu[1].click!(
+                menu.items.at(-1)!,
+                undefined,
+                new Event("click") as Parameters<NonNullable<MenuItemConstructorOptions["click"]>>[2],
+            );
+            expect(shell.openExternal).toHaveBeenCalledWith("https://downloads.seventwos.com/v0.1.1/source.tar.gz");
         });
     });
 });

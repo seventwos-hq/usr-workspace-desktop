@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "sourceBaseUrl": "https://downloads.seventwos.com",
+  "approvedUpstream": {
+    "evidenceCommit": "0fcb5aaaf3b9036e204024d9707ae2641aa71702",
+    "evidenceId": "selected-element-web-v1.12.35",
+    "tag": "v1.12.35",
+    "url": "https://github.com/element-hq/element-web/releases/download/v1.12.35/element-v1.12.35.tar.gz",
+    "sha256": "5aaff32e348eba976aea8da11cd50f9ca7f824f235aa66e24d1176f829e6bba5",
+    "status": "approved-for-selection-only"
+  },
+  "notices": [
+    "LICENSE-AGPL-3.0",
+    "NOTICE",
+    "THIRD_PARTY_NOTICES.md",
+    "SOURCE_OFFER.md"
+  ],
+  "requiredPaths": [
+    "LICENSE-AGPL-3.0",
+    "NOTICE",
+    "THIRD_PARTY_NOTICES.md",
+    "SOURCE_OFFER.md",
+    "package.json",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    "apps/desktop/package.json",
+    "apps/desktop/electron-builder.ts",
+    "apps/desktop/hak",
+    "apps/desktop/scripts",
+    "scripts/release",
+    ".github/workflows",
+    ".seventwos",
+    "patches"
+  ],
+  "secretScanner": {
+    "name": "gitleaks",
+    "version": "8.30.1",
+    "url": "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz",
+    "sha256": "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb",
+    "allowlist": "scripts/release/gitleaks-allowlist.json"
+  },
+  "nativeSource": {
+    "package": "matrix-seshat",
+    "version": "5.0.0",
+    "url": "https://registry.npmjs.org/matrix-seshat/-/matrix-seshat-5.0.0.tgz",
+    "integrity": "sha512-ANkOoAVI5LDREip7KewNs0i9laB2WvMgNS7TzED+WtFqf0m8k2I7/tyuEl1zqNWfeIV3lbUablRbChjaaTH9dA=="
+  }
+}

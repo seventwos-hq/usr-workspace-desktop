@@ -27,6 +27,11 @@ function readWelcomeLogo(variant: "preview" | "release"): Buffer {
     return Buffer.from(config.branding!.auth_header_logo_url!.slice(WELCOME_LOGO_PREFIX.length), "base64");
 }
 
+function readConfig(variant: "preview" | "release"): Record<string, unknown> {
+    const configPath = path.join(import.meta.dirname, "..", "seventwos.com", variant, "config.json");
+    return JSON.parse(readFileSync(configPath, "utf8")) as Record<string, unknown>;
+}
+
 function assertVerifiedWelcomeLogo(logo: Buffer): void {
     expect(logo.subarray(1, 4).toString("ascii")).toBe("PNG");
     expect(logo.readUInt32BE(16)).toBe(192);
@@ -52,5 +57,31 @@ describe("Seventwos welcome branding", () => {
         tampered[tampered.length - 1] ^= 1;
 
         expect(() => assertVerifiedWelcomeLogo(tampered)).toThrow();
+    });
+
+    it.each(["preview", "release"] as const)("denies unapproved capabilities in %s", (variant) => {
+        const config = readConfig(variant);
+
+        expect(config.enable_auto_update).toBe(false);
+        expect(config.integrations_widgets_urls).toEqual([]);
+        expect(config.features).toMatchObject({
+            feature_video_rooms: false,
+            feature_element_call_video_rooms: false,
+        });
+        expect(config).not.toHaveProperty("default_hs_url");
+        expect(config).not.toHaveProperty("default_is_url");
+        expect(config).not.toHaveProperty("default_server_name");
+        expect(config).not.toHaveProperty("default_server_config");
+        expect(JSON.stringify(config)).not.toMatch(/element\.io|meet\.element|scalar\.vector|packages\.element/);
+    });
+
+    it.each(["preview", "release"] as const)("limits %s network defaults to owned Seventwos hosts", (variant) => {
+        const config = readConfig(variant);
+        const urls = [...JSON.stringify(config).matchAll(/https?:\/\/[^"\\\s]+/g)].map(([url]) => new URL(url));
+
+        expect(urls.length).toBeGreaterThan(0);
+        for (const url of urls) {
+            expect(["seventwos.com", "workspace.seventwos.com"]).toContain(url.hostname);
+        }
     });
 });

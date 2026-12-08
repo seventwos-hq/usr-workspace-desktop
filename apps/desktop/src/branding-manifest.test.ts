@@ -40,7 +40,12 @@ describe("Seventwos branding manifest", () => {
     it("keeps the approved SVG checkout bytes identical to the committed source blob", async () => {
         const relativePath = "apps/desktop/branding/assets/seventwos-2-7.svg";
         const checkout = await fs.readFile(path.join(desktopDir, "branding", "assets", "seventwos-2-7.svg"));
-        const committed = execFileSync("git", ["-C", path.join(desktopDir, "..", ".."), "show", `HEAD:${relativePath}`]);
+        const committed = execFileSync("git", [
+            "-C",
+            path.join(desktopDir, "..", ".."),
+            "show",
+            `HEAD:${relativePath}`,
+        ]);
 
         expect(checkout).toEqual(committed);
     });
@@ -57,13 +62,19 @@ describe("Seventwos branding manifest", () => {
             expect(surface.rights).not.toHaveLength(0);
             const source = await fs.readFile(path.join(brandingDir, surface.sourcePath));
             const packaged = packageBrandingBytes(surface.sourcePath, source);
-            expect(createHash("sha256").update(packaged).digest("hex")).toBe(surface.sha256);
+            expect({ id: surface.id, hash: createHash("sha256").update(packaged).digest("hex") }).toEqual({
+                id: surface.id,
+                hash: surface.sha256,
+            });
 
             if (surface.target === "native") {
                 for (const packagePath of surface.packagePaths) {
                     const output = await fs.readFile(path.join(desktopDir, packagePath));
                     const outputHash = createHash("sha256").update(output).digest("hex");
-                    expect(outputHash).toBe(surface.sha256);
+                    expect({ path: packagePath, hash: outputHash }).toEqual({
+                        path: packagePath,
+                        hash: surface.sha256,
+                    });
                     expect(
                         manifest.elementFingerprints.some(
                             (fingerprint) =>

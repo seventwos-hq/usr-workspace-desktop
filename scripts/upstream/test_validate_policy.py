@@ -288,7 +288,7 @@ class ValidatePolicyTests(unittest.TestCase):
 
     def test_requested_bundle_requires_selection(self) -> None:
         state = copy.deepcopy(self.state)
-        del state["selectedBundle"]
+        state.pop("selectedBundle")
         with self.assertRaisesRegex(VALIDATOR.ValidationError, "no upstream bundle is selected"):
             VALIDATOR.validate_requested_selection(
                 self.evidence["candidate"]["url"],

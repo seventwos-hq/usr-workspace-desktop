@@ -103,6 +103,19 @@ describe("ProtocolHandler", () => {
             ).toBeUndefined();
         });
 
+        it("should return undefined for malformed SSO deeplinks", () => {
+            const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+            expect(
+                handler.getProfileFromDeeplink([
+                    "Element.app",
+                    `${TEST_PROTOCOL}://[?element-desktop-ssoid=${TEST_SESSION_ID}`,
+                ]),
+            ).toBeUndefined();
+            expect(warn).toHaveBeenCalledWith("Ignoring malformed deeplink URL");
+            expect(warn.mock.calls[0]).toHaveLength(1);
+        });
+
         it("should handle unrelated URIs gracefully", () => {
             expect(handler.getProfileFromDeeplink(["Element.app", `${TEST_PROTOCOL}:/vector/webapp/`])).toBeUndefined();
             expect(handler.getProfileFromDeeplink(["Element.app", `test.unrelated:/vector/webapp/`])).toBeUndefined();
@@ -142,6 +155,22 @@ describe("ProtocolHandler", () => {
         app.emit("open-url", new Event("test"), "random.proto:/#/room/#matrix:matrix.org");
 
         expect(global.mainWindow!.loadURL).not.toHaveBeenCalled();
+    });
+
+    it("should ignore malformed protocol deeplinks without navigating", () => {
+        vi.spyOn(process, "platform", "get").mockReturnValue("darwin");
+        vi.stubGlobal("mainWindow", {
+            loadURL: vi.fn(),
+        });
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+        const handler = new ProtocolHandler(TEST_PROTOCOL);
+        expect(handler).toBeTruthy();
+
+        expect(() => app.emit("open-url", new Event("test"), `${TEST_PROTOCOL}://[`)).not.toThrow();
+        expect(global.mainWindow!.loadURL).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledWith("Ignoring malformed deeplink URL");
+        expect(warn.mock.calls[0]).toHaveLength(1);
     });
 
     describe("initialise", () => {

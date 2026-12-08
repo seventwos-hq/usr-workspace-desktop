@@ -1,0 +1,63 @@
+From 599ba37eface89cadd2282ceedb546db76df9cfb Mon Sep 17 00:00:00 2001
+From: Seventwos Dev <dev@seventwos.app>
+Date: Tue, 8 Dec 2026 01:02:46 +0000
+Subject: [PATCH] fix: carry rounded seconds in duration formatting
+
+---
+ .../src/core/utils/DateUtils.test.ts           | 18 ++++++++++++++++++
+ .../src/core/utils/DateUtils.ts                |  4 ++--
+ 2 files changed, 20 insertions(+), 2 deletions(-)
+
+diff --git a/packages/shared-components/src/core/utils/DateUtils.test.ts b/packages/shared-components/src/core/utils/DateUtils.test.ts
+index cd67255eae..334750aca8 100644
+--- a/packages/shared-components/src/core/utils/DateUtils.test.ts
++++ b/packages/shared-components/src/core/utils/DateUtils.test.ts
+@@ -25,6 +25,24 @@ describe("formatSeconds", () => {
+         expect(formatSeconds(60 * 60 * 1 + 60 * 3 + 0, { hoursMinLength: 1, minutesMinLength: 1 })).toBe("1:03:00");
+     });
+
++    it("carries rounded seconds into minutes and hours", () => {
++        expect(formatSeconds(59.499)).toBe("00:59");
++        expect(formatSeconds(59.5)).toBe("01:00");
++        expect(formatSeconds(59.999)).toBe("01:00");
++        expect(formatSeconds(3599.499)).toBe("59:59");
++        expect(formatSeconds(3599.5)).toBe("01:00:00");
++        expect(formatSeconds(3599.999)).toBe("01:00:00");
++        expect(formatSeconds(-59.999)).toBe("-01:00");
++        expect(formatSeconds(-3599.999)).toBe("-01:00:00");
++    });
++
++    it("does not carry rounded seconds below the boundary", () => {
++        expect(formatSeconds(58.5)).toBe("00:59");
++        expect(formatSeconds(3598.5)).toBe("59:59");
++        expect(formatSeconds(-58.5)).toBe("-00:59");
++        expect(formatSeconds(-3598.5)).toBe("-59:59");
++    });
++
+     it("correctly formats time without hours", () => {
+         expect(formatSeconds(60 * 60 * 0 + 60 * 31 + 55)).toBe("31:55");
+         expect(formatSeconds(60 * 60 * 0 + 60 * 0 + 55)).toBe("00:55");
+diff --git a/packages/shared-components/src/core/utils/DateUtils.ts b/packages/shared-components/src/core/utils/DateUtils.ts
+index 91211285af..ad0e45181f 100644
+--- a/packages/shared-components/src/core/utils/DateUtils.ts
++++ b/packages/shared-components/src/core/utils/DateUtils.ts
+@@ -14,7 +14,7 @@ export function formatSeconds(
+     opts?: { hoursMinLength?: number; minutesMinLength?: number },
+ ): string {
+     const isNegative = inSeconds < 0;
+-    inSeconds = Math.abs(inSeconds);
++    inSeconds = Math.round(Math.abs(inSeconds));
+
+     const hoursMinLength = opts?.hoursMinLength ?? 2;
+     const hours = Math.floor(inSeconds / (60 * 60));
+@@ -24,7 +24,7 @@ export function formatSeconds(
+     const minutes = Math.floor((inSeconds % (60 * 60)) / 60);
+     const minutesText = minutes.toFixed(0).padStart(minutesMinLength, "0");
+
+-    const seconds = Math.round((inSeconds % (60 * 60)) % 60);
++    const seconds = inSeconds % 60;
+     const secondsText = seconds.toFixed(0).padStart(2, "0");
+
+     let output = "";
+--
+2.53.0

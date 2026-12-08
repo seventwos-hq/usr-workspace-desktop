@@ -40,6 +40,17 @@ export function assertAcceptedBrandingHash(
 const BRANDING_DIR = path.join(import.meta.dirname, "..", "branding");
 const BRANDING_MANIFEST = path.join(BRANDING_DIR, "manifest.json");
 const PRODUCT_NAME = "Seventwos Workspace";
+const PRODUCT_URL = "https://seventwos.com/";
+const ELEMENT_PROMOTION_URLS = [
+    "https://apps.apple.com/app/vector/id1083446067",
+    "https://play.google.com/store/apps/details?id=im.vector.app",
+    "https://f-droid.org/repository/browse/?fdid=im.vector.app",
+    "https://apps.apple.com/app/element-x-secure-chat-call/id1631335820",
+    "https://play.google.com/store/apps/details?id=io.element.android.x",
+    "https://f-droid.org/packages/io.element.android.x",
+    "https://workspace.seventwos.org",
+    "https://element.io",
+] as const;
 
 function packagePath(root: string, relativePath: string): string {
     const result = path.resolve(root, relativePath);
@@ -99,6 +110,13 @@ function replaceIfPresent(source: string, search: string | RegExp, replacement: 
     return source.replace(search, replacement);
 }
 
+function replaceElementPromotionLinks(source: string): string {
+    return ELEMENT_PROMOTION_URLS.reduce(
+        (result, url) => result.replaceAll(`href="${url}"`, `href="${PRODUCT_URL}"`),
+        source,
+    );
+}
+
 async function applyWebBrandingMetadata(webappDir: string): Promise<void> {
     const indexPath = path.join(webappDir, "index.html");
     let index = await fs.readFile(indexPath, "utf8");
@@ -143,6 +161,10 @@ async function applyWebBrandingMetadata(webappDir: string): Promise<void> {
         'src="./assets/element-logo.svg" alt="Element Logo"',
         'src="./assets/element-logo.svg" alt="Seventwos Workspace"',
     );
+    mobileGuide = replaceElementPromotionLinks(mobileGuide);
+    if (ELEMENT_PROMOTION_URLS.some((url) => mobileGuide.includes(`href="${url}"`))) {
+        throw new Error("Element promotion destination remained in mobile_guide/index.html");
+    }
     await fs.writeFile(mobileGuidePath, mobileGuide);
 
     for (const relativePath of ["static/incompatible-browser.html", "static/unable-to-load.html"]) {
@@ -158,11 +180,12 @@ async function applyWebBrandingMetadata(webappDir: string): Promise<void> {
             if (!html.includes(brandedLogo) || html.includes("Element")) {
                 throw new Error(`Unexpected customer-visible branding markup: ${relativePath}`);
             }
-            continue;
+        } else {
+            html = html.replace(logo, `$1${brandedLogo}$2`);
+            html = html.replaceAll("Element", PRODUCT_NAME);
+            html = replaceIfPresent(html, /^\s*<meta name="apple-itunes-app"[^>]+>\s*$/m, "");
         }
-        html = html.replace(logo, `$1${brandedLogo}$2`);
-        html = html.replaceAll("Element", PRODUCT_NAME);
-        html = replaceIfPresent(html, /^\s*<meta name="apple-itunes-app"[^>]+>\s*$/m, "");
+        html = replaceElementPromotionLinks(html);
         await fs.writeFile(htmlPath, html);
     }
 
@@ -227,9 +250,13 @@ export async function assertWebBranding(webappDir: string): Promise<void> {
     }
     for (const relativePath of ["static/incompatible-browser.html", "static/unable-to-load.html"]) {
         const html = await fs.readFile(packagePath(webappDir, relativePath), "utf8");
-        if (/#0DBD8B|\bElement\b/.test(html)) {
+        if (/#0DBD8B|\bElement\b/.test(html) || ELEMENT_PROMOTION_URLS.some((url) => html.includes(`href="${url}"`))) {
             throw new Error(`Element branding remained in ${relativePath}`);
         }
+    }
+    const verifiedMobileGuide = await fs.readFile(path.join(webappDir, "mobile_guide", "index.html"), "utf8");
+    if (ELEMENT_PROMOTION_URLS.some((url) => verifiedMobileGuide.includes(`href="${url}"`))) {
+        throw new Error("Element promotion destination remained in mobile_guide/index.html");
     }
     const i18nDir = path.join(webappDir, "i18n");
     for (const filename of (await fs.readdir(i18nDir)).filter(

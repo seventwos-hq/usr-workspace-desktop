@@ -119,13 +119,14 @@ def validate_policy_files() -> tuple[dict, dict, dict]:
     require(evidence_path.is_file() and evidence_path.is_relative_to(POLICY_DIR / "evidence"), "baseline candidate evidence must be under .seventwos/evidence")
     evidence = load_json(evidence_path)
     validate_evidence(evidence, policy)
+    validate_ledger()
+    validate_patch_series(evidence)
 
     selected = state.get("selectedBundle")
     if selected is not None:
         validate_selection(selected, evidence)
         require(state.get("humanReview", {}).get("status") == "approved", "selected bundle requires approved human review")
 
-    validate_ledger()
     return policy, state, evidence
 
 
@@ -200,6 +201,17 @@ def validate_evidence(evidence: dict, policy: dict) -> None:
     require(product_intent.get("status") in {"unknown", "approved", "rejected"}, "invalid product intent status")
     if product_intent.get("status") == "unknown":
         require(product_intent.get("humanReviewRequired") is True, "unknown product intent must require human review")
+
+
+def patch_series_digest() -> str:
+    patches = POLICY_DIR / "patches"
+    digest = hashlib.sha256()
+    digest.update((patches / "series").read_bytes())
+    for line in (patches / "series").read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            digest.update((patches / line.split(maxsplit=1)[0]).read_bytes())
+    return digest.hexdigest()
 
 
 def sha256(path: Path) -> str:
@@ -321,6 +333,33 @@ def validate_selection(selected: dict, evidence: dict) -> None:
         require(evidence["evidence"][category].get("status") == "passed", f"selected bundle {category} evidence has not passed")
         require(evidence["evidence"][category].get("artifacts"), f"selected bundle {category} evidence must contain artifacts")
     require(evidence.get("productIntent", {}).get("status") == "approved", "selected bundle product intent is not approved")
+
+
+def validate_patch_series(evidence: dict) -> None:
+    baseline = evidence.get("candidate", {}).get("provenance", {}).get("patchSeriesSha256")
+    require(HEX_64.fullmatch(str(baseline)) is not None, "evidence patch-series SHA-256 is required")
+    active = patch_series_digest()
+    if active == baseline:
+        return
+    matching = []
+    ledger = REQUIRED_FILES["ledger"]
+    if not ledger.is_file():
+        raise ValidationError(f"active patch series digest {active} is not reconciled with immutable evidence")
+    for line in ledger.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        entry = json.loads(line)
+        if entry.get("event") == "patch-series-reconciled" and entry.get("evidenceId") == evidence.get("evidenceId"):
+            matching.append(entry)
+    require(
+        any(
+            entry.get("baselinePatchSeriesSha256") == baseline
+            and entry.get("patchSeriesSha256") == active
+            and entry.get("result") == "reviewed-and-authorized"
+            for entry in matching
+        ),
+        f"active patch series digest {active} is not reconciled with immutable evidence",
+    )
 
 
 def validate_ledger() -> None:

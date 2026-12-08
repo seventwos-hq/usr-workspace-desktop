@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Seventwos Dev <dev@seventwos.app>
+Date: Tue, 8 Dec 2026 06:32:13 +0000
+Subject: [PATCH] fix: reject URL control whitespace
+
+---
+ packages/shared-utils/src/html/isUrlPermitted.test.ts | 21 +++++++++++++++++++++
+ packages/shared-utils/src/html/isUrlPermitted.ts      |  1 +
+ 2 files changed, 22 insertions(+)
+
+diff --git a/packages/shared-utils/src/html/isUrlPermitted.test.ts b/packages/shared-utils/src/html/isUrlPermitted.test.ts
+index ea3bbd6ccc..610a793a9b 100644
+--- a/packages/shared-utils/src/html/isUrlPermitted.test.ts
++++ b/packages/shared-utils/src/html/isUrlPermitted.test.ts
+@@ -25,6 +25,33 @@ describe("isUrlPermitted", () => {
+         expect(isUrlPermitted("HTTPS://example.org")).toBe(true);
+     });
+
++    it.each([" ", "\t", "\r", "\n", "\f", "\u0000", "\u007f"])(
++        "rejects leading C0/C1 whitespace/control: %j",
++        (control) => {
++            expect(isUrlPermitted(`${control}https://example.org`)).toBe(false);
++        },
++    );
++
++    it.each([" ", "\t", "\r", "\n", "\f", "\u0000", "\u007f"])(
++        "rejects trailing C0/C1 whitespace/control: %j",
++        (control) => {
++            expect(isUrlPermitted(`https://example.org${control}`)).toBe(false);
++        },
++    );
++
++    it.each(["\t", "\r", "\n", "\u0000", "\u0001", "\u001f"])(
++        "rejects embedded control characters in a URL: %j",
++        (control) => {
++            expect(isUrlPermitted(`https://exam${control}ple.org`)).toBe(false);
++        },
++    );
++
++    it("preserves ordinary HTTP, HTTPS, and mailto URLs", () => {
++        expect(isUrlPermitted("http://example.org/path")).toBe(true);
++        expect(isUrlPermitted("https://example.org/path?query=value")).toBe(true);
++        expect(isUrlPermitted("MAILTO:user@example.org")).toBe(true);
++    });
++
+     it("rejects non-string input", () => {
+         expect(isUrlPermitted(undefined as unknown as string)).toBe(false);
+     });
+diff --git a/packages/shared-utils/src/html/isUrlPermitted.ts b/packages/shared-utils/src/html/isUrlPermitted.ts
+index 808be3d1e9..5187bf3552 100644
+--- a/packages/shared-utils/src/html/isUrlPermitted.ts
++++ b/packages/shared-utils/src/html/isUrlPermitted.ts
+@@ -34,6 +34,7 @@ const PERMITTED_URL_SCHEMES = [
+  */
+ export function isUrlPermitted(inputUrl: string): boolean {
+     if (typeof inputUrl !== "string") return false;
++    if (/\p{Cc}/u.test(inputUrl) || inputUrl.startsWith(" ") || inputUrl.endsWith(" ")) return false;
+
+     try {
+         const protocol = new URL(inputUrl).protocol.slice(0, -1);
+--
+2.53.0

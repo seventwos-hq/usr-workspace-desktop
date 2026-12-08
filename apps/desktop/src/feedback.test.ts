@@ -90,6 +90,22 @@ describe("FeedbackBroker", () => {
         expect(fetchFn).toHaveBeenCalledTimes(1);
     });
 
+    it.each([
+        ["rejected JSON parsing", () => Promise.reject(new Error("secret-token-in-parser-error"))],
+        ["missing html_url", () => Promise.resolve({ number: 9 })],
+        ["missing number", () => Promise.resolve({ html_url: "https://example.test/issues/9" })],
+        ["non-number number", () => Promise.resolve({ html_url: "https://example.test/issues/9", number: "9" })],
+        ["wrong top-level JSON shape", () => Promise.resolve(null)],
+    ])("classifies successful responses with %s as malformed without leaking the token", async (_name, json) => {
+        const token = "secret-feedback-token";
+        const fetchFn = vi.fn(async () => ({ ok: true, status: 201, json })) as unknown as typeof fetch;
+
+        const res = await new FeedbackBroker(() => token, fetchFn).submit(good, ctx);
+
+        expect(res).toEqual({ ok: false, error: "failed", message: "Unexpected response from GitHub." });
+        expect(JSON.stringify(res)).not.toContain(token);
+    });
+
     it("does not leak the token on GitHub errors", async () => {
         const fetchFn = vi.fn(async () => new Response("bad tok", { status: 403 })) as unknown as typeof fetch;
         const res = await new FeedbackBroker(() => "tok", fetchFn).submit(good, ctx);

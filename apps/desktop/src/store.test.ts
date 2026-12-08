@@ -237,6 +237,33 @@ describe("Store secret encryption (safeStorage)", () => {
         });
     });
 
+    describe("reencryption", () => {
+        it("stores fresh ciphertext when safeStorage requests re-encryption", async () => {
+            backing.set(STORED_KEY, encrypted("old-secret"));
+            vi.mocked(safeStorage.decryptStringAsync).mockResolvedValueOnce({
+                result: "old-secret",
+                shouldReEncrypt: true,
+            });
+
+            await expect(store.getSecret(KEY)).resolves.toBe("old-secret");
+            expect(safeStorage.encryptStringAsync).toHaveBeenCalledWith("old-secret");
+            expect(backing.get(STORED_KEY)).toBe(encrypted("old-secret"));
+        });
+
+        it("returns the secret without replacing ciphertext when re-encryption fails", async () => {
+            const original = encrypted("old-secret");
+            backing.set(STORED_KEY, original);
+            vi.mocked(safeStorage.decryptStringAsync).mockResolvedValueOnce({
+                result: "old-secret",
+                shouldReEncrypt: true,
+            });
+            vi.mocked(safeStorage.encryptStringAsync).mockRejectedValueOnce(new Error("keychain unavailable"));
+
+            await expect(store.getSecret(KEY)).resolves.toBe("old-secret");
+            expect(backing.get(STORED_KEY)).toBe(original);
+        });
+    });
+
     it("throws SafeStorageDecryptionError when the stored secret cannot be decrypted", async () => {
         await store.setSecret(KEY, "s3cr3t");
         // Simulate a transient keychain failure (e.g. keychain locked / ACL invalidated by re-sign).
@@ -291,11 +318,18 @@ describe("Store secret encryption (safeStorage)", () => {
             expect(safeStorage.decryptString).toHaveBeenCalled();
         });
 
-        it("leaves the stored ciphertext as it is, so earlier versions of the app can still read it", async () => {
-            await store.getSecret(KEY);
+        it("migrates the legacy secret to async safeStorage ciphertext", async () => {
+            await expect(store.getSecret(KEY)).resolves.toBe("s3cr3t");
 
+            expect(backing.get(STORED_KEY)).toBe(encrypted("s3cr3t"));
+            expect(safeStorage.encryptStringAsync).toHaveBeenCalledWith("s3cr3t");
+        });
+
+        it("preserves legacy ciphertext when migration encryption fails", async () => {
+            vi.mocked(safeStorage.encryptStringAsync).mockRejectedValueOnce(new Error("keychain unavailable"));
+
+            await expect(store.getSecret(KEY)).resolves.toBe("s3cr3t");
             expect(backing.get(STORED_KEY)).toBe(legacyEncrypted("s3cr3t"));
-            expect(safeStorage.encryptStringAsync).not.toHaveBeenCalled();
         });
 
         it("is not reported as undecryptable", async () => {
@@ -351,6 +385,17 @@ describe("Store secret encryption (safeStorage)", () => {
             expect(backing.get("safeStorageBackend")).toBe("plaintext");
             await store.setSecret(KEY, "s3cr3t");
             await expect(store.getSecret(KEY)).resolves.toBe("s3cr3t");
+        });
+
+        it("falls back to plaintext when the encryption capability probe throws", async () => {
+            usePlatform("darwin");
+            vi.mocked(safeStorage.isEncryptionAvailable).mockImplementation(() => {
+                throw new Error("probe unavailable");
+            });
+
+            const store = freshStore();
+            await expect(store.prepareSafeStorage(SESSION)).resolves.toBe(true);
+            expect(backing.get("safeStorageBackend")).toBe("plaintext");
         });
 
         it("falls back to plaintext when the async encryptor fails to initialise", async () => {

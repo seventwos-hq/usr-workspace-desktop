@@ -104,7 +104,8 @@
     },
     "nx": {
         "includedScripts": [
-            "lint:types"
+            "lint:types",
+            "test:unit"
         ]
     }
 }

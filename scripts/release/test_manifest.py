@@ -285,19 +285,9 @@ exit 2
         subprocess.run(["git", "-C", repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture"], check=True)
         commit = subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"], text=True).strip()
         status = self.root / "gitleaks-status.json"
-        status.write_text(
-            json.dumps(
-                {
-                    "schemaVersion": 1,
-                    "commit": commit,
-                    "scanner": "gitleaks",
-                    "version": "8.30.1",
-                    "baseline": policy["secretScanner"]["baseline"],
-                    "baselineDigest": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
-                    "result": "clean",
-                }
-            )
-        )
+        from scripts.release import source_archive
+
+        source_archive.write_scan_status(status, repo, policy, commit)
         outputs = [self.root / "source-one.tar.gz", self.root / "source-two.tar.gz"]
         for output in outputs:
             subprocess.run(

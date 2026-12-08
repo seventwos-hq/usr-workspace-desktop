@@ -116,6 +116,24 @@ def validate_scan_status(root: Path, policy: dict[str, Any], commit: str, status
     }
 
 
+def write_scan_status(output: Path, root: Path, policy: dict[str, Any], commit: str) -> None:
+    scanner = policy["secretScanner"]
+    baseline = root / scanner["baseline"]
+    output.write_bytes(
+        canonical(
+            {
+                "schemaVersion": 1,
+                "commit": commit,
+                "scanner": scanner["name"],
+                "version": scanner["version"],
+                "baseline": scanner["baseline"],
+                "baselineDigest": sha256(baseline),
+                "result": "clean",
+            }
+        )
+    )
+
+
 def selected_bundle(root: Path, policy: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], Path]:
     state = load_json(root / ".seventwos/upstream-state.json")
     selected = state.get("selectedBundle")

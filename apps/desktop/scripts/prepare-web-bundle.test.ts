@@ -22,6 +22,17 @@ import {
 const TEST_HOMESERVER = "https://qa.example.invalid";
 const WELCOME_LOGO_SHA256 = "8a1e52cac6aa62ce59b866750dedcb9eff3df713b7e584bae1e783c81f310ec3";
 const temporaryPaths: string[] = [];
+const PRODUCT_URL = "https://seventwos.com/";
+const ELEMENT_PROMOTION_URLS = [
+    "https://apps.apple.com/app/vector/id1083446067",
+    "https://play.google.com/store/apps/details?id=im.vector.app",
+    "https://f-droid.org/repository/browse/?fdid=im.vector.app",
+    "https://apps.apple.com/app/element-x-secure-chat-call/id1631335820",
+    "https://play.google.com/store/apps/details?id=io.element.android.x",
+    "https://f-droid.org/packages/io.element.android.x",
+    "https://workspace.seventwos.org",
+    "https://element.io",
+] as const;
 
 interface BrandingManifest {
     surfaces: {
@@ -84,11 +95,22 @@ async function writeFixture(webappDir: string): Promise<void> {
     );
     await fs.writeFile(
         path.join(webappDir, "mobile_guide", "index.html"),
-        '<img src="./assets/element-logo.svg" alt="Element Logo" width="148px" height="32px">',
+        [
+            '<img src="./assets/element-logo.svg" alt="Element Logo" width="148px" height="32px">',
+            '<a href="https://apps.apple.com/app/element-x-secure-chat-call/id1631335820">iOS</a>',
+            '<a href="https://play.google.com/store/apps/details?id=io.element.android.x">Android</a>',
+            '<a href="https://f-droid.org/packages/io.element.android.x">F-Droid</a>',
+            '<a href="https://github.com/element-hq/element-web">Upstream source attribution</a>',
+        ].join("\n"),
     );
     const staticPage =
         '<span class="mx_HomePage_logo"><svg fill="#0DBD8B"><path fill="#0DBD8B"/></svg></span>' +
-        "<h2>Element can't load</h2>";
+        "<h2>Element can't load</h2>" +
+        '<a href="https://apps.apple.com/app/vector/id1083446067">iOS</a>' +
+        '<a href="https://play.google.com/store/apps/details?id=im.vector.app">Android</a>' +
+        '<a href="https://f-droid.org/repository/browse/?fdid=im.vector.app">F-Droid</a>' +
+        '<a href="https://element.io">Element footer</a>' +
+        '<a href="https://github.com/element-hq/element-web">Upstream source attribution</a>';
     for (const relativePath of ["static/incompatible-browser.html", "static/unable-to-load.html"]) {
         const outputPath = path.join(webappDir, relativePath);
         await fs.mkdir(path.dirname(outputPath), { recursive: true });
@@ -194,12 +216,23 @@ describe("prepareWebBundle", () => {
         expect(extractAsarFile(asarPath, "i18n/en_EN.fixture.json").toString("utf8")).toContain(
             "Your Seventwos Workspace is misconfigured",
         );
+        const mobileGuide = extractAsarFile(asarPath, "mobile_guide/index.html").toString("utf8");
+        for (const url of ELEMENT_PROMOTION_URLS) {
+            expect(mobileGuide).not.toContain(`href="${url}"`);
+        }
+        expect(mobileGuide).toContain(`href="${PRODUCT_URL}"`);
+        expect(mobileGuide).toContain('href="https://github.com/element-hq/element-web"');
 
         for (const relativePath of ["static/incompatible-browser.html", "static/unable-to-load.html"]) {
             const html = extractAsarFile(asarPath, relativePath).toString("utf8");
             expect(html).toContain('alt="Seventwos Workspace"');
             expect(html).not.toContain("#0DBD8B");
             expect(html).not.toContain("Element");
+            for (const url of ELEMENT_PROMOTION_URLS) {
+                expect(html).not.toContain(`href="${url}"`);
+            }
+            expect(html).toContain(`href="${PRODUCT_URL}"`);
+            expect(html).toContain('href="https://github.com/element-hq/element-web"');
         }
     });
 

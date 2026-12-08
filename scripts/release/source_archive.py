@@ -59,6 +59,13 @@ def repository_paths(root: Path, commit: str) -> list[str]:
     return sorted(path for path in result.splitlines() if path)
 
 
+def require_clean_tree(root: Path, commit: str) -> None:
+    status = git(root, "status", "--short", "--untracked-files=no").decode("utf-8")
+    require(not status.strip(), "tracked working tree and index must be clean")
+    head = git(root, "rev-parse", "HEAD").decode().strip()
+    require(head == commit, "release commit is not HEAD")
+
+
 def release_version(root: Path) -> str:
     package = load_json(root / "apps/desktop/package.json")
     version = package.get("version")
@@ -91,6 +98,69 @@ def validate_repository(root: Path, policy: dict[str, Any], commit: str) -> list
     require("Element" in (root / "NOTICE").read_text(encoding="utf-8"), "NOTICE must preserve upstream attribution")
     require("Element" in (root / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8"), "third-party notices must preserve upstream attribution")
     return paths
+
+
+def validate_artifact_manifest(root: Path, evidence_id: str, manifest_path: Path, expected_sha256: str) -> None:
+    require(manifest_path.is_file(), "approved evidence artifact manifest is missing")
+    require(sha256(manifest_path) == expected_sha256, "approved evidence artifact manifest hash mismatch")
+    artifact_manifest = load_json(manifest_path)
+    require(artifact_manifest.get("evidenceId") == evidence_id, "artifact manifest evidence ID mismatch")
+    artifacts = artifact_manifest.get("artifacts")
+    require(isinstance(artifacts, list) and artifacts, "approved evidence artifact manifest is empty")
+    for artifact in artifacts:
+        require(isinstance(artifact, dict), "approved evidence artifact entry is invalid")
+        relative = artifact.get("path")
+        digest = artifact.get("sha256")
+        require(isinstance(relative, str) and isinstance(digest, str), "approved evidence artifact entry is incomplete")
+        relative_path = PurePosixPath(relative)
+        artifact_path = root / relative
+        require(
+            not relative_path.is_absolute()
+            and ".." not in relative_path.parts
+            and artifact_path.is_file(),
+            f"approved evidence artifact is missing or unsafe: {relative}",
+        )
+        require(sha256(artifact_path) == digest, f"approved evidence artifact hash mismatch: {relative}")
+
+
+def validate_evidence_commit(
+    root: Path,
+    approval: dict[str, Any],
+    evidence_id: str,
+    evidence_path: Path,
+) -> None:
+    evidence_commit = approval.get("evidenceCommit")
+    require(
+        isinstance(evidence_commit, str) and len(evidence_commit) == 40,
+        "approved evidence commit is not an immutable SHA",
+    )
+    try:
+        committed_evidence = git(root, "show", f"{evidence_commit}:{evidence_path.relative_to(root).as_posix()}")
+        committed_ledger = git(root, "show", f"{evidence_commit}:.seventwos/upstream-ledger.jsonl")
+    except ArchiveError as error:
+        raise ArchiveError("approved evidence commit is unavailable in the repository") from error
+    require(committed_evidence == evidence_path.read_bytes(), "approved evidence file differs from its evidence commit")
+    bindings = []
+    for line in committed_ledger.decode("utf-8").splitlines():
+        entry = json.loads(line)
+        if entry.get("evidenceId") == evidence_id and entry.get("event") == "evidence-integrity-reconciled":
+            bindings.append(entry)
+    require(len(bindings) == 1, "approved evidence must have one reconciled ledger binding")
+    binding = bindings[0]
+    require(sha256(evidence_path) == binding.get("evidenceSha256"), "approved evidence ledger hash mismatch")
+    artifact_manifest_relative = binding.get("artifactManifestPath")
+    require(isinstance(artifact_manifest_relative, str), "approved evidence ledger is missing its artifact manifest")
+    artifact_manifest_path = root / artifact_manifest_relative
+    require(
+        git(root, "show", f"{evidence_commit}:{artifact_manifest_relative}") == artifact_manifest_path.read_bytes(),
+        "approved artifact manifest differs from its evidence commit",
+    )
+    validate_artifact_manifest(
+        root,
+        evidence_id,
+        artifact_manifest_path,
+        binding.get("artifactManifestSha256", ""),
+    )
 
 
 def validate_scan_status(root: Path, policy: dict[str, Any], commit: str, status_path: Path | None) -> dict[str, Any]:
@@ -170,6 +240,13 @@ def selected_bundle(root: Path, policy: dict[str, Any]) -> tuple[dict[str, Any],
             f"selected bundle {category} evidence has not passed",
         )
     require(evidence.get("productIntent", {}).get("status") in {"approved", "release-approved"}, "selected bundle product intent is not approved")
+    validate_evidence_commit(root, approval, evidence_id, evidence_path)
+    pin = load_json(root / ".seventwos/upstream-pin.json")
+    require(candidate.get("repository") == pin.get("repository"), "approved bundle repository differs from web build pin")
+    require(selected.get("tag") == pin.get("tag"), "approved bundle tag differs from web build pin")
+    source_evidence = candidate.get("provenance", {}).get("sourceArchive", {})
+    require(source_evidence.get("url") == pin.get("url"), "approved source URL differs from web build pin")
+    require(source_evidence.get("sha256") == pin.get("sha256"), "approved source digest differs from web build pin")
     return selected, candidate, evidence_path
 
 
@@ -252,6 +329,23 @@ def archive(args: argparse.Namespace) -> None:
     commit = git(root, "rev-parse", "HEAD").decode().strip()
     if args.commit:
         require(args.commit == commit, "release commit is not the checked-out commit")
+    require_clean_tree(root, commit)
+    if args.resolve_selection:
+        selected, candidate, evidence_path = selected_bundle(root, policy)
+        resolution = {
+            "schemaVersion": 1,
+            "evidenceCommit": policy["approvedUpstream"]["evidenceCommit"],
+            "evidenceId": selected["evidenceId"],
+            "evidencePath": evidence_path.relative_to(root).as_posix(),
+            "tag": selected["tag"],
+            "bundleUrl": selected["url"],
+            "bundleSha256": selected["sha256"],
+            "sourceUrl": candidate["provenance"]["sourceArchive"]["url"],
+            "sourceSha256": candidate["provenance"]["sourceArchive"]["sha256"],
+            "upstreamCommit": candidate["provenance"]["commitSha"],
+        }
+        Path(args.output).resolve().write_bytes(canonical(resolution))
+        return
     paths = validate_repository(root, policy, commit)
     repository_archive = git(root, "-c", "core.autocrlf=false", "archive", "--format=tar", f"--prefix=repository/", commit)
     manifest = generation_manifest(
@@ -347,6 +441,7 @@ def main() -> int:
     parser.add_argument("--web-bundle")
     parser.add_argument("--native-source")
     parser.add_argument("--manifest-output")
+    parser.add_argument("--resolve-selection", action="store_true")
     parser.add_argument("--check", action="store_true")
     arguments = parser.parse_args()
     try:

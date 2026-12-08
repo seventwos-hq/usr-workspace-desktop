@@ -129,14 +129,16 @@ jobs:
               run: |
                   set -euo pipefail
                   mkdir -p compliance-inputs
-                  EVIDENCE_ID="$(jq -r .selectedBundle.evidenceId .seventwos/upstream-state.json)"
-                  test "$EVIDENCE_ID" != null
-                  test "$(jq -r .humanReview.status .seventwos/upstream-state.json)" = approved
-                  EVIDENCE=".seventwos/evidence/$EVIDENCE_ID.json"
-                  WEB_URL="$(jq -r .candidate.url "$EVIDENCE")"
-                  WEB_SHA256="$(jq -r .candidate.sha256 "$EVIDENCE")"
-                  UPSTREAM_URL="$(jq -r .candidate.provenance.sourceArchive.url "$EVIDENCE")"
-                  UPSTREAM_SHA256="$(jq -r .candidate.provenance.sourceArchive.sha256 "$EVIDENCE")"
+                  EVIDENCE_COMMIT="$(jq -r .approvedUpstream.evidenceCommit .seventwos/release-compliance.json)"
+                  git fetch --no-tags origin "$EVIDENCE_COMMIT"
+                  python3 scripts/release/source_archive.py \
+                      --root . \
+                      --resolve-selection \
+                      --output compliance-selection.json
+                  WEB_URL="$(jq -r .bundleUrl compliance-selection.json)"
+                  WEB_SHA256="$(jq -r .bundleSha256 compliance-selection.json)"
+                  UPSTREAM_URL="$(jq -r .sourceUrl compliance-selection.json)"
+                  UPSTREAM_SHA256="$(jq -r .sourceSha256 compliance-selection.json)"
                   NATIVE_URL="$(jq -r .nativeSource.url .seventwos/release-compliance.json)"
                   curl --fail --location --proto '=https' --tlsv1.2 -o compliance-inputs/web-bundle.tar.gz "$WEB_URL"
                   curl --fail --location --proto '=https' --tlsv1.2 -o compliance-inputs/element-web.tar.gz "$UPSTREAM_URL"

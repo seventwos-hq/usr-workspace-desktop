@@ -91,10 +91,12 @@ class ReleaseManifestTest(unittest.TestCase):
 
     def test_approved_candidate_evidence_can_supply_release_selection(self):
         from scripts.release import source_archive
+        import hashlib
 
-        (self.root / ".seventwos/evidence").mkdir(parents=True)
+        evidence_dir = self.root / ".seventwos/evidence/selected-element-web-v1.12.35"
+        evidence_dir.mkdir(parents=True)
         approval = {
-            "evidenceCommit": "f" * 40,
+            "evidenceCommit": "",
             "evidenceId": "selected-element-web-v1.12.35",
             "tag": "v1.12.35",
             "url": "https://example.invalid/element.tar.gz",
@@ -115,9 +117,17 @@ class ReleaseManifestTest(unittest.TestCase):
         evidence = {
             "evidenceId": approval["evidenceId"],
             "candidate": {
+                "repository": "element-hq/element-web",
                 "tag": approval["tag"],
                 "url": approval["url"],
                 "sha256": approval["sha256"],
+                "provenance": {
+                    "commitSha": "c" * 40,
+                    "sourceArchive": {
+                        "url": "https://example.invalid/element-web.tar.gz",
+                        "sha256": "d" * 64,
+                    },
+                },
             },
             "evidence": {
                 category: {"status": "passed"}
@@ -128,10 +138,68 @@ class ReleaseManifestTest(unittest.TestCase):
         (self.root / ".seventwos/upstream-state.json").write_text(json.dumps(state))
         evidence_path = self.root / f".seventwos/evidence/{approval['evidenceId']}.json"
         evidence_path.write_text(json.dumps(evidence))
+        artifact = evidence_dir / "artifact.txt"
+        artifact.write_bytes(b"verified")
+        artifact_manifest = evidence_dir / "artifact-manifest.json"
+        artifact_manifest.write_text(
+            json.dumps(
+                {
+                    "evidenceId": approval["evidenceId"],
+                    "artifacts": [
+                        {
+                            "path": str(artifact.relative_to(self.root)),
+                            "sha256": hashlib.sha256(artifact.read_bytes()).hexdigest(),
+                        }
+                    ],
+                }
+            )
+        )
+        (self.root / ".seventwos/upstream-pin.json").write_text(
+            json.dumps(
+                {
+                    "repository": "element-hq/element-web",
+                    "tag": approval["tag"],
+                    "url": "https://example.invalid/element-web.tar.gz",
+                    "sha256": "d" * 64,
+                }
+            )
+        )
+        binding = {
+            "event": "evidence-integrity-reconciled",
+            "evidenceId": approval["evidenceId"],
+            "evidenceSha256": hashlib.sha256(evidence_path.read_bytes()).hexdigest(),
+            "artifactManifestPath": str(artifact_manifest.relative_to(self.root)),
+            "artifactManifestSha256": hashlib.sha256(artifact_manifest.read_bytes()).hexdigest(),
+        }
+        (self.root / ".seventwos/upstream-ledger.jsonl").write_text(json.dumps(binding) + "\n")
+        subprocess.run(["git", "init", "-q", self.root], check=True)
+        subprocess.run(["git", "-C", self.root, "add", ".seventwos"], check=True)
+        subprocess.run(
+            ["git", "-C", self.root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "evidence"],
+            check=True,
+        )
+        approval["evidenceCommit"] = subprocess.check_output(
+            ["git", "-C", self.root, "rev-parse", "HEAD"],
+            text=True,
+        ).strip()
         selected, candidate, resolved_path = source_archive.selected_bundle(self.root, policy)
         self.assertEqual(approval["sha256"], selected["sha256"])
         self.assertEqual(approval["tag"], candidate["tag"])
         self.assertEqual(evidence_path, resolved_path)
+
+        pin_path = self.root / ".seventwos/upstream-pin.json"
+        pin = json.loads(pin_path.read_text())
+        pin["sha256"] = "e" * 64
+        pin_path.write_text(json.dumps(pin))
+        with self.assertRaisesRegex(source_archive.ArchiveError, "web build pin"):
+            source_archive.selected_bundle(self.root, policy)
+        pin["sha256"] = "d" * 64
+        pin_path.write_text(json.dumps(pin))
+
+        artifact.write_bytes(b"tampered")
+        with self.assertRaisesRegex(source_archive.ArchiveError, "artifact hash mismatch"):
+            source_archive.selected_bundle(self.root, policy)
+        artifact.write_bytes(b"verified")
 
         approval["sha256"] = "b" * 64
         with self.assertRaisesRegex(source_archive.ArchiveError, "digest differs from TCP approval"):
@@ -331,4 +399,31 @@ exit 2
             timeout=15,
         )
         self.assertNotEqual(0, result.returncode)
+        status.write_text(json.dumps({**dirty_status, "result": "clean"}))
+
+        for staged in (False, True):
+            notice_path = repo / "NOTICE"
+            original_notice = subprocess.check_output(["git", "-C", repo, "show", "HEAD:NOTICE"])
+            notice_path.write_bytes(original_notice + b"\nunscanned change\n")
+            if staged:
+                subprocess.run(["git", "-C", repo, "add", "NOTICE"], check=True)
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    Path(__file__).with_name("source_archive.py"),
+                    "--root",
+                    repo,
+                    "--output",
+                    self.root / f"dirty-{'staged' if staged else 'working'}.tar.gz",
+                    "--scan-status",
+                    status,
+                    "--check",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            self.assertNotEqual(0, result.returncode)
+            self.assertIn("tracked working tree and index must be clean", result.stdout + result.stderr)
+            subprocess.run(["git", "-C", repo, "reset", "--hard", "HEAD"], check=True, capture_output=True)
 if __name__ == "__main__": unittest.main()

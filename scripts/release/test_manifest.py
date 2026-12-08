@@ -89,6 +89,16 @@ class ReleaseManifestTest(unittest.TestCase):
         )
         self.assertIn("source generation commit mismatch", result.stderr)
 
+    def test_native_source_integrity_uses_sha512_sri(self):
+        from scripts.release import source_archive
+
+        native = self.root / "matrix-seshat.tgz"
+        native.write_bytes(b"native source fixture\n")
+        self.assertEqual(
+            "sha512-ksiO8Bh8oF6SaRlh5X09EX+/6Eqwn4bhHeA+S7rX4X7I1HntS8cKhLhuxLGgTxG/sVgK4vB/CkMcHEv+Lf0mfg==",
+            source_archive.sri_sha512(native),
+        )
+
     def test_approved_candidate_evidence_can_supply_release_selection(self):
         from scripts.release import source_archive
         import hashlib

@@ -95,7 +95,7 @@ jobs:
                   TAG_SHA="$(git rev-list -n1 "refs/tags/$TAG")"
                   [[ "$TAG_SHA" == "$(git rev-parse HEAD)" ]]
                   git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
-                  git merge-base --is-ancestor origin/main "$TAG_SHA"
+                  git merge-base --is-ancestor "$TAG_SHA" origin/main
                   VERSION="${TAG#desktop-v}"
                   PACKAGE_VERSION="$(node -p 'require("./apps/desktop/package.json").version')"
                   [[ "$VERSION" == "$PACKAGE_VERSION" ]] || {
@@ -140,11 +140,14 @@ jobs:
                   UPSTREAM_URL="$(jq -r .sourceUrl compliance-selection.json)"
                   UPSTREAM_SHA256="$(jq -r .sourceSha256 compliance-selection.json)"
                   NATIVE_URL="$(jq -r .nativeSource.url .seventwos/release-compliance.json)"
+                  NATIVE_INTEGRITY="$(jq -r .nativeSource.integrity .seventwos/release-compliance.json)"
                   curl --fail --location --proto '=https' --tlsv1.2 -o compliance-inputs/web-bundle.tar.gz "$WEB_URL"
                   curl --fail --location --proto '=https' --tlsv1.2 -o compliance-inputs/element-web.tar.gz "$UPSTREAM_URL"
                   curl --fail --location --proto '=https' --tlsv1.2 -o compliance-inputs/matrix-seshat.tgz "$NATIVE_URL"
                   printf '%s  %s\n' "$WEB_SHA256" compliance-inputs/web-bundle.tar.gz | sha256sum --check
                   printf '%s  %s\n' "$UPSTREAM_SHA256" compliance-inputs/element-web.tar.gz | sha256sum --check
+                  ACTUAL_NATIVE_INTEGRITY="sha512-$(openssl dgst -sha512 -binary compliance-inputs/matrix-seshat.tgz | openssl base64 -A)"
+                  test "$ACTUAL_NATIVE_INTEGRITY" = "$NATIVE_INTEGRITY"
             - name: Build AGPL corresponding source archive
               run: |
                   set -euo pipefail

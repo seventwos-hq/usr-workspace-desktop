@@ -47,7 +47,7 @@ jobs:
                   elif [[ "$EVENT_NAME" == "merge_group" ]]; then
                       BASE="$MERGE_GROUP_BASE_SHA"
                   elif [[ "$REF_TYPE" == "tag" ]]; then
-                      git merge-base --is-ancestor origin/main HEAD
+                      git merge-base --is-ancestor HEAD origin/main
                       BASE="origin/main"
                   elif [[ "$EVENT_NAME" == "workflow_dispatch" && "$REF_TYPE" == "branch" && "$REF_NAME" == "main" ]]; then
                       BASE="origin/main"

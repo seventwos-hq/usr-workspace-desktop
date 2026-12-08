@@ -16,3 +16,4 @@
 0011-seventwos-icon-slots.patch  Wire verified eight-slot icons to primary UI with Compound fallback
 0012-seventwos-misconfiguration-copy.patch  Brand the customer-visible module misconfiguration error
 0013-seventwos-mobile-promotions.patch  Route mobile promotion and error-page footers to the approved Seventwos site
+0014-seventwos-mobile-runtime-promotions.patch  Keep runtime mobile metadata on approved Seventwos promotion destinations

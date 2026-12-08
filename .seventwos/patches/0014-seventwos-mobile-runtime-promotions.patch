@@ -1,0 +1,134 @@
+diff --git a/apps/web/src/vector/mobile_guide/index.test.ts b/apps/web/src/vector/mobile_guide/index.test.ts
+index c22ca8d..8459733 100644
+--- a/apps/web/src/vector/mobile_guide/index.test.ts
++++ b/apps/web/src/vector/mobile_guide/index.test.ts
+@@ -10,18 +10,24 @@ Please see LICENSE files in the repository root for full details.
+ import { vi, describe, it, expect, beforeEach, beforeAll } from "vitest";
+ import { waitFor } from "@testing-library/dom";
+ import fetchMock from "@fetch-mock/vitest";
++import { MobileAppVariant, mobileApps, updateMobilePage } from "./mobile-apps.ts";
+ 
+ vi.mock("../getconfig.ts", () => ({
+     getVectorConfig: vi.fn().mockResolvedValue({ default_server_name: "server_name" }),
+ }));
+-vi.mock("./mobile-apps.ts");
+ 
+ describe("onBackToElementClick", () => {
+     beforeAll(async () => {
+-        const backButton = document.createElement("a");
+-        backButton.id = "back_to_element_button";
+-        backButton.textContent = "Back";
+-        document.body.append(backButton);
++        document.head.innerHTML = '<meta name="apple-itunes-app" content="app-id=id1631335820" />';
++        document.body.innerHTML = `
++            <a id="back_to_element_button">Back</a>
++            <h1 id="header_title">Join Element</h1>
++            <h1 id="step1_heading">Download Element</h1>
++            <a id="app_store_link" href="https://apps.apple.com/app/element-x-secure-chat-call/id1631335820">iOS</a>
++            <a id="play_store_link" href="https://play.google.com/store/apps/details?id=io.element.android.x">Android</a>
++            <div id="f_droid_section"><a id="f_droid_link" href="https://f-droid.org/packages/io.element.android.x">F-Droid</a></div>
++            <div id="step2_container"><p id="step2_description"></p><a id="deep_link_button">Sign in</a></div>
++        `;
+ 
+         fetchMock.get("https://server_name/.well-known/matrix/client", {
+             "m.homeserver": {
+@@ -35,6 +41,33 @@ describe("onBackToElementClick", () => {
+         sessionStorage.clear();
+     });
+ 
++    it("rejects unexpected Element store metadata", () => {
++        expect(() =>
++            updateMobilePage(
++                {
++                    ...mobileApps[MobileAppVariant.X],
++                    appStoreUrl: "https://apps.apple.com/app/element-x-secure-chat-call/id1631335820",
++                },
++                "https://workspace.seventwos.com/mobile",
++                "server_name",
++            ),
++        ).toThrow("Unexpected mobile promotion URL");
++    });
++
++    it("keeps valid homeserver runtime promotions on Seventwos", async () => {
++        await waitFor(() => {
++            expect((document.getElementById("app_store_link") as HTMLAnchorElement).href).toBe(
++                "https://seventwos.com/",
++            );
++            expect((document.getElementById("play_store_link") as HTMLAnchorElement).href).toBe(
++                "https://seventwos.com/",
++            );
++            expect((document.getElementById("f_droid_link") as HTMLAnchorElement).href).toBe("https://seventwos.com/");
++        });
++        expect(document.querySelector('meta[name="apple-itunes-app"]')).toBeNull();
++        expect(document.body.innerHTML).not.toMatch(/apps\.apple\.com|play\.google\.com|f-droid\.org/i);
++    });
++
+     it("should set skip_mobile_redirect in sessionStorage", async () => {
+         expect(sessionStorage.getItem("skip_mobile_redirect")).toBeFalsy();
+         const button = document.getElementById("back_to_element_button")!;
+diff --git a/apps/web/src/vector/mobile_guide/mobile-apps.ts b/apps/web/src/vector/mobile_guide/mobile-apps.ts
+index 9ede0b9..e977775 100644
+--- a/apps/web/src/vector/mobile_guide/mobile-apps.ts
++++ b/apps/web/src/vector/mobile_guide/mobile-apps.ts
+@@ -26,13 +26,15 @@ export interface MobileAppMetadata {
+     isProApp: boolean;
+ }
+ 
++const SEVENTWOS_PROMOTION_URL = "https://seventwos.com/";
++
+ export const mobileApps: Record<MobileAppVariant, MobileAppMetadata> = {
+     [MobileAppVariant.Classic]: {
+         name: "Element",
+         appleAppId: "id1083446067",
+-        appStoreUrl: "https://apps.apple.com/app/element-messenger/id1083446067",
+-        playStoreUrl: "https://play.google.com/store/apps/details?id=im.vector.app",
+-        fDroidUrl: "https://f-droid.org/packages/im.vector.app",
++        appStoreUrl: "https://seventwos.com/",
++        playStoreUrl: "https://seventwos.com/",
++        fDroidUrl: "https://seventwos.com/",
+         deepLinkPath: "",
+         usesLegacyDeepLink: true,
+         isProApp: false,
+@@ -40,9 +42,9 @@ export const mobileApps: Record<MobileAppVariant, MobileAppMetadata> = {
+     [MobileAppVariant.X]: {
+         name: "Element X",
+         appleAppId: "id1631335820",
+-        appStoreUrl: "https://apps.apple.com/app/element-x-secure-chat-call/id1631335820",
+-        playStoreUrl: "https://play.google.com/store/apps/details?id=io.element.android.x",
+-        fDroidUrl: "https://f-droid.org/packages/io.element.android.x",
++        appStoreUrl: "https://seventwos.com/",
++        playStoreUrl: "https://seventwos.com/",
++        fDroidUrl: "https://seventwos.com/",
+         deepLinkPath: "/element",
+         usesLegacyDeepLink: false,
+         isProApp: false,
+@@ -50,17 +52,26 @@ export const mobileApps: Record<MobileAppVariant, MobileAppMetadata> = {
+     [MobileAppVariant.Pro]: {
+         name: "Element Pro",
+         appleAppId: "id6502951615",
+-        appStoreUrl: "https://apps.apple.com/app/element-pro-for-work/id6502951615",
+-        playStoreUrl: "https://play.google.com/store/apps/details?id=io.element.enterprise",
++        appStoreUrl: "https://seventwos.com/",
++        playStoreUrl: "https://seventwos.com/",
+         deepLinkPath: "/element-pro",
+         usesLegacyDeepLink: false,
+         isProApp: true,
+     },
+ };
+ 
++function assertApprovedPromotionUrls(metadata: MobileAppMetadata): void {
++    for (const url of [metadata.appStoreUrl, metadata.playStoreUrl, metadata.fDroidUrl]) {
++        if (url !== undefined && url !== SEVENTWOS_PROMOTION_URL) {
++            throw new Error(`Unexpected mobile promotion URL: ${url}`);
++        }
++    }
++}
++
+ export function updateMobilePage(metadata: MobileAppMetadata, deepLinkUrl: string, server: string | undefined): void {
++    assertApprovedPromotionUrls(metadata);
+     const appleMeta = document.querySelector('meta[name="apple-itunes-app"]')!;
+-    appleMeta.setAttribute("content", `app-id=${metadata.appleAppId}`);
++    appleMeta.remove();
+ 
+     if (server) {
+         (document.getElementById("header_title") as HTMLHeadingElement).innerText = `Join ${server} on Element`;

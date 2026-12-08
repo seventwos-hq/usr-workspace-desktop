@@ -72,6 +72,7 @@ export function setupMediaAuth(window: BrowserWindow): void {
             }
         } catch (e) {
             console.error(e);
+            return callback({});
         }
     });
 
@@ -101,6 +102,7 @@ export function setupMediaAuth(window: BrowserWindow): void {
             return callback({ requestHeaders: headers });
         } catch (e) {
             console.error(e);
+            return callback({});
         }
     });
 }

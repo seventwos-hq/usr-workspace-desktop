@@ -114,6 +114,99 @@ describe("initEventIndex", () => {
         expect(result).toEqual({ eventIndex: recreatedIndex, wasRecreated: true });
     });
 
+    it("propagates getUserVersion failures without reporting recovery success", async () => {
+        const recoveryError = new Error("version read failed");
+        const recoveryIndex = {
+            getUserVersion: vi.fn().mockRejectedValue(recoveryError),
+            shutdown: vi.fn().mockResolvedValue(undefined),
+            reindex: vi.fn().mockResolvedValue(undefined),
+        };
+        const Seshat = vi.fn().mockImplementationOnce(() => {
+            throw new FakeReindexError("schema changed");
+        });
+        const deleteContents = vi.fn().mockResolvedValue(undefined);
+
+        const promise = initEventIndex(eventStorePath, passphrase, TokenizerMode.Language, {
+            mkdir: vi.fn().mockResolvedValue(undefined),
+            deleteContents,
+            createSeshat: Seshat,
+            createSeshatRecovery: vi.fn().mockReturnValue(recoveryIndex),
+            isReindexError: (error) => error instanceof FakeReindexError,
+        });
+
+        await expect(promise).rejects.toBe(recoveryError);
+        expect(recoveryIndex.reindex).not.toHaveBeenCalled();
+        expect(deleteContents).not.toHaveBeenCalled();
+        expect(Seshat).toHaveBeenCalledOnce();
+    });
+
+    it("propagates reindex failures without reopening the index", async () => {
+        const reindexError = new Error("reindex failed");
+        const recoveryIndex = {
+            getUserVersion: vi.fn().mockResolvedValue(1),
+            shutdown: vi.fn().mockResolvedValue(undefined),
+            reindex: vi.fn().mockRejectedValue(reindexError),
+        };
+        const Seshat = vi.fn().mockImplementationOnce(() => {
+            throw new FakeReindexError("schema changed");
+        });
+        const deleteContents = vi.fn().mockResolvedValue(undefined);
+
+        const promise = initEventIndex(eventStorePath, passphrase, TokenizerMode.Language, {
+            mkdir: vi.fn().mockResolvedValue(undefined),
+            deleteContents,
+            createSeshat: Seshat,
+            createSeshatRecovery: vi.fn().mockReturnValue(recoveryIndex),
+            isReindexError: (error) => error instanceof FakeReindexError,
+        });
+
+        await expect(promise).rejects.toBe(reindexError);
+        expect(recoveryIndex.reindex).toHaveBeenCalledOnce();
+        expect(deleteContents).not.toHaveBeenCalled();
+        expect(Seshat).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+        ["reindexed", 1],
+        ["recreated", 0],
+    ])("propagates a second-open failure after a %s recovery", async (_recovery, userVersion) => {
+        const reopenError = new Error("reopen failed");
+        const recoveryIndex = {
+            getUserVersion: vi.fn().mockResolvedValue(userVersion),
+            shutdown: vi.fn().mockResolvedValue(undefined),
+            reindex: vi.fn().mockResolvedValue(undefined),
+        };
+        const Seshat = vi
+            .fn()
+            .mockImplementationOnce(() => {
+                throw new FakeReindexError("schema changed");
+            })
+            .mockImplementationOnce(() => {
+                throw reopenError;
+            });
+        const deleteContents = vi.fn().mockResolvedValue(undefined);
+
+        const promise = initEventIndex(eventStorePath, passphrase, TokenizerMode.Language, {
+            mkdir: vi.fn().mockResolvedValue(undefined),
+            deleteContents,
+            createSeshat: Seshat,
+            createSeshatRecovery: vi.fn().mockReturnValue(recoveryIndex),
+            isReindexError: (error) => error instanceof FakeReindexError,
+        });
+
+        await expect(promise).rejects.toBe(reopenError);
+        expect(Seshat).toHaveBeenCalledTimes(2);
+        if (userVersion === 0) {
+            expect(recoveryIndex.shutdown).toHaveBeenCalledOnce();
+            expect(recoveryIndex.reindex).not.toHaveBeenCalled();
+            expect(deleteContents).toHaveBeenCalledWith(eventStorePath);
+        } else {
+            expect(recoveryIndex.shutdown).not.toHaveBeenCalled();
+            expect(recoveryIndex.reindex).toHaveBeenCalledOnce();
+            expect(deleteContents).not.toHaveBeenCalled();
+        }
+    });
+
     it("propagates non-reindex errors without deleting the database", async () => {
         const mkdir = vi.fn().mockResolvedValue(undefined);
         const deleteContents = vi.fn().mockResolvedValue(undefined);

@@ -13,8 +13,8 @@ Please see LICENSE files in the repository root for full details.
 
 import * as fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { execFileSync } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { execFileSync, type ExecFileSyncOptions } from "node:child_process";
 import ts from "typescript";
 
 const ROOT = fileURLToPath(import.meta.resolve(".."));
@@ -149,19 +149,27 @@ function findControllerText(settingValue: ts.Expression, sourceFile: ts.SourceFi
     return undefined;
 }
 
+export type GitGrepRunner = (file: string, args: readonly string[], options: ExecFileSyncOptions) => Buffer;
+
 /**
  * Checks whether any of the given search terms appears anywhere under apps/ outside the
  * settings definitions directory. Relies on the `git` binary being available on PATH.
  */
-function isUsedOutsideSettings(searchTerms: string[]): boolean {
+export function isUsedOutsideSettings(
+    searchTerms: string[],
+    runGitGrep: GitGrepRunner = execFileSync,
+    root = ROOT,
+): boolean {
     const patternArgs = searchTerms.flatMap((term) => ["-e", term]);
     const excludeArgs = EXCLUDE_GLOBS.map((term) => `:(exclude)${term}`);
     try {
-        execFileSync("git", ["grep", "-F", "-q", ...patternArgs, "--", "apps", ...excludeArgs], { cwd: ROOT });
+        runGitGrep("git", ["grep", "-F", "-q", ...patternArgs, "--", "apps", ...excludeArgs], { cwd: root });
         return true;
     } catch (e) {
-        if (typeof (e as { status?: number }).status === "number") return false;
-        throw e;
+        const status = (e as { status?: unknown }).status;
+        if (status === 1) return false;
+        const detail = typeof status === "number" ? ` (status ${status})` : "";
+        throw new Error(`git grep failed while checking setting usage${detail}`, { cause: e });
     }
 }
 
@@ -225,4 +233,6 @@ function main(): void {
     console.log(`✅ All ${firstByName.size} settings appear to be used.`);
 }
 
-main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+    main();
+}

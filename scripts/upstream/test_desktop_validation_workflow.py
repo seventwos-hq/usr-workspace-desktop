@@ -394,7 +394,7 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
         self.assertIn("scripts/release/scan-secrets.sh", workflow)
         self.assertIn("--release", workflow)
         self.assertIn("--source-metadata compliance-generation.json", workflow)
-        self.assertIn("NATIVE_INTEGRITY=$(jq -r .nativeSource.integrity", workflow)
+        self.assertIn('NATIVE_INTEGRITY="$(jq -r .nativeSource.integrity', workflow)
         self.assertIn("openssl dgst -sha512 -binary compliance-inputs/matrix-seshat.tgz", workflow)
         validation = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("python3 -m unittest discover -s scripts/release -p 'test_*.py' -v", validation)

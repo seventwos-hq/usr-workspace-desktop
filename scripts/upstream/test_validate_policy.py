@@ -287,11 +287,13 @@ class ValidatePolicyTests(unittest.TestCase):
             VALIDATOR.validate_policy_semantics(policy, state, path_map, invariants)
 
     def test_requested_bundle_requires_selection(self) -> None:
+        state = copy.deepcopy(self.state)
+        del state["selectedBundle"]
         with self.assertRaisesRegex(VALIDATOR.ValidationError, "no upstream bundle is selected"):
             VALIDATOR.validate_requested_selection(
                 self.evidence["candidate"]["url"],
                 self.evidence["candidate"]["sha256"],
-                self.state,
+                state,
             )
 
     def test_ledger_rejects_rewritten_history(self) -> None:

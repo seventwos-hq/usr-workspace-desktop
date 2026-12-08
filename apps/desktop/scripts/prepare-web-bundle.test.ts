@@ -200,7 +200,7 @@ describe("prepareWebBundle", () => {
         for (const surface of manifest.surfaces.filter(({ target }) => target === "webapp")) {
             for (const relativePath of surface.packagePaths) {
                 const output = extractAsarFile(asarPath, relativePath);
-                expect(createHash("sha256").update(output).digest("hex"), relativePath).toBe(surface.sha256);
+                expect(createHash("sha256").update(output).digest("hex")).toBe(surface.sha256);
             }
         }
 

@@ -10,7 +10,7 @@ import { promises as fs } from "node:fs";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { packageBrandingBytes } from "../scripts/prepare-web-bundle.ts";
+import { packageBrandingBytes } from "../scripts/prepare-web-bundle.js";
 
 interface BrandingManifest {
     approvedMaster: {
@@ -57,19 +57,18 @@ describe("Seventwos branding manifest", () => {
             expect(surface.rights).not.toHaveLength(0);
             const source = await fs.readFile(path.join(brandingDir, surface.sourcePath));
             const packaged = packageBrandingBytes(surface.sourcePath, source);
-            expect(createHash("sha256").update(packaged).digest("hex"), surface.id).toBe(surface.sha256);
+            expect(createHash("sha256").update(packaged).digest("hex")).toBe(surface.sha256);
 
             if (surface.target === "native") {
                 for (const packagePath of surface.packagePaths) {
                     const output = await fs.readFile(path.join(desktopDir, packagePath));
                     const outputHash = createHash("sha256").update(output).digest("hex");
-                    expect(outputHash, packagePath).toBe(surface.sha256);
+                    expect(outputHash).toBe(surface.sha256);
                     expect(
                         manifest.elementFingerprints.some(
                             (fingerprint) =>
                                 fingerprint.packagePath === packagePath && fingerprint.sha256 === outputHash,
                         ),
-                        packagePath,
                     ).toBe(false);
                 }
             }

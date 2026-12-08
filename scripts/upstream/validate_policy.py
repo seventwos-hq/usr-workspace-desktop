@@ -10,7 +10,7 @@ import sys
 import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
 POLICY_DIR = ROOT / ".seventwos"
@@ -212,11 +212,22 @@ def sha256(path: Path) -> str:
 
 def download(url: str, destination: Path) -> None:
     try:
-        with urlopen(url, timeout=60) as response, destination.open("wb") as output:
+        request = Request(url, headers={"User-Agent": "seventwos-upstream-policy"})
+        with urlopen(request, timeout=60) as response, destination.open("wb") as output:
             while chunk := response.read(1024 * 1024):
                 output.write(chunk)
     except OSError as error:
         raise ValidationError(f"failed to download cryptographic verification input: {url}: {error}") from error
+
+
+def gpg_home(path: Path) -> str:
+    value = str(path)
+    if os.name != "nt":
+        return value
+    drive, suffix = os.path.splitdrive(value)
+    if drive:
+        return f"/{drive[0].lower()}{suffix.replace(os.sep, '/')}"
+    return value.replace(os.sep, "/")
 
 
 def run_checked(command: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -250,7 +261,7 @@ def verify_selection_cryptography(selected: dict, evidence: dict) -> None:
         require(sha256(detached_signature) == signature["sha256"], "downloaded signature digest does not match evidence")
         require(sha256(trusted_key) == TRUSTED_KEY_SHA256, "downloaded trusted key digest does not match pin")
 
-        environment = os.environ | {"GNUPGHOME": str(keyring)}
+        environment = os.environ | {"GNUPGHOME": gpg_home(keyring)}
         key_details = run_checked(["gpg", "--batch", "--with-colons", "--show-keys", "--fingerprint", str(trusted_key)], env=environment)
         fingerprints = {line.split(":")[9] for line in key_details.stdout.splitlines() if line.startswith("fpr:")}
         require(TRUSTED_PRIMARY_FINGERPRINT in fingerprints, "trusted key primary fingerprint does not match pin")
@@ -274,13 +285,26 @@ def verify_selection_cryptography(selected: dict, evidence: dict) -> None:
         run_checked(["git", "init", "--bare", str(repository)])
         tag = selected["tag"]
         run_checked(
-            ["git", "fetch", "--no-tags", UPSTREAM_URL, f"refs/tags/{tag}:refs/tags/{tag}"],
-            cwd=repository,
+            [
+                "git",
+                "--git-dir",
+                str(repository),
+                "fetch",
+                "--depth",
+                "1",
+                "--no-tags",
+                UPSTREAM_URL,
+                f"refs/tags/{tag}:refs/tags/{tag}",
+            ],
             env=environment,
         )
-        run_checked(["git", "verify-tag", tag], cwd=repository, env=environment)
-        tag_sha = run_checked(["git", "rev-parse", f"{tag}^{{tag}}"], cwd=repository, env=environment).stdout.strip()
-        commit_sha = run_checked(["git", "rev-parse", f"{tag}^{{commit}}"], cwd=repository, env=environment).stdout.strip()
+        run_checked(["git", "--git-dir", str(repository), "verify-tag", tag], env=environment)
+        tag_sha = run_checked(
+            ["git", "--git-dir", str(repository), "rev-parse", f"{tag}^{{tag}}"], env=environment
+        ).stdout.strip()
+        commit_sha = run_checked(
+            ["git", "--git-dir", str(repository), "rev-parse", f"{tag}^{{commit}}"], env=environment
+        ).stdout.strip()
         require(tag_sha == provenance["annotatedTagSha"], "verified upstream tag object SHA does not match evidence")
         require(commit_sha == provenance["commitSha"], "verified upstream tag commit SHA does not match evidence")
 

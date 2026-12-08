@@ -1,0 +1,53 @@
+From f48cfb9a8e99c700af9e26fd9065c3e0da85cb80 Mon Sep 17 00:00:00 2001
+From: Seventwos Dev <dev@seventwos.app>
+Date: Tue, 8 Dec 2026 02:44:03 +0000
+Subject: [PATCH] test: cover byte format boundaries
+
+---
+ .../src/core/utils/FormattingUtils.test.ts    | 35 +++++++++++++++++++
+ 1 file changed, 35 insertions(+)
+ create mode 100644 packages/shared-components/src/core/utils/FormattingUtils.test.ts
+
+diff --git a/packages/shared-components/src/core/utils/FormattingUtils.test.ts b/packages/shared-components/src/core/utils/FormattingUtils.test.ts
+new file mode 100644
+index 0000000000..aca949f656
+--- /dev/null
++++ b/packages/shared-components/src/core/utils/FormattingUtils.test.ts
+@@ -0,0 +1,35 @@
++/*
++ * Copyright 2025 New Vector Ltd.
++ *
++ * SPDX-License-Identifier: AGPL-3.0-only OR GPL-3.0-only OR LicenseRef-Element-Commercial
++ * Please see LICENSE files in the repository root for full details.
++ */
++
++import { describe, expect, it } from "vitest";
++
++import { formatBytes } from "./FormattingUtils";
++
++describe("formatBytes", () => {
++    it.each([
++        [0, "0 Bytes"],
++        [1023, "1023 Bytes"],
++        [1024, "1 KB"],
++        [1024 ** 2 - 1, "1024 KB"],
++        [1024 ** 2, "1 MB"],
++        [1024 ** 3, "1 GB"],
++        [1024 ** 8, "1 YB"],
++    ])("formats the unit boundary for %d bytes as %s", (bytes, expected) => {
++        expect(formatBytes(bytes)).toBe(expected);
++    });
++
++    it.each([
++        [1536, -1, "2 KB"],
++        [1536, 0, "2 KB"],
++        [1536, 1, "1.5 KB"],
++        [1537, 2, "1.5 KB"],
++        [1587, 2, "1.55 KB"],
++        [1638, 2, "1.6 KB"],
++    ])("formats %d bytes with %d decimals as %s", (bytes, decimals, expected) => {
++        expect(formatBytes(bytes, decimals)).toBe(expected);
++    });
++});
+--
+2.53.0

@@ -182,28 +182,55 @@ class ReleaseManifestTest(unittest.TestCase):
             ["git", "-C", self.root, "rev-parse", "HEAD"],
             text=True,
         ).strip()
-        selected, candidate, resolved_path = source_archive.selected_bundle(self.root, policy)
+        current_commit = approval["evidenceCommit"]
+        selected, candidate, resolved_path = source_archive.selected_bundle(self.root, policy, current_commit)
         self.assertEqual(approval["sha256"], selected["sha256"])
         self.assertEqual(approval["tag"], candidate["tag"])
-        self.assertEqual(evidence_path, resolved_path)
+        self.assertEqual(".seventwos/evidence/selected-element-web-v1.12.35.json", resolved_path)
 
         pin_path = self.root / ".seventwos/upstream-pin.json"
         pin = json.loads(pin_path.read_text())
         pin["sha256"] = "e" * 64
         pin_path.write_text(json.dumps(pin))
+        subprocess.run(["git", "-C", self.root, "add", ".seventwos/upstream-pin.json"], check=True)
+        subprocess.run(
+            ["git", "-C", self.root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "pin drift"],
+            check=True,
+        )
+        current_commit = subprocess.check_output(
+            ["git", "-C", self.root, "rev-parse", "HEAD"],
+            text=True,
+        ).strip()
         with self.assertRaisesRegex(source_archive.ArchiveError, "web build pin"):
-            source_archive.selected_bundle(self.root, policy)
+            source_archive.selected_bundle(self.root, policy, current_commit)
         pin["sha256"] = "d" * 64
         pin_path.write_text(json.dumps(pin))
+        subprocess.run(["git", "-C", self.root, "add", ".seventwos/upstream-pin.json"], check=True)
+        subprocess.run(
+            ["git", "-C", self.root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "restore pin"],
+            check=True,
+        )
+        current_commit = subprocess.check_output(
+            ["git", "-C", self.root, "rev-parse", "HEAD"],
+            text=True,
+        ).strip()
 
         artifact.write_bytes(b"tampered")
+        subprocess.run(["git", "-C", self.root, "add", str(artifact.relative_to(self.root))], check=True)
+        subprocess.run(
+            ["git", "-C", self.root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "tamper artifact"],
+            check=True,
+        )
+        current_commit = subprocess.check_output(
+            ["git", "-C", self.root, "rev-parse", "HEAD"],
+            text=True,
+        ).strip()
         with self.assertRaisesRegex(source_archive.ArchiveError, "artifact hash mismatch"):
-            source_archive.selected_bundle(self.root, policy)
-        artifact.write_bytes(b"verified")
+            source_archive.selected_bundle(self.root, policy, current_commit)
 
         approval["sha256"] = "b" * 64
         with self.assertRaisesRegex(source_archive.ArchiveError, "digest differs from TCP approval"):
-            source_archive.selected_bundle(self.root, policy)
+            source_archive.selected_bundle(self.root, policy, current_commit)
     def test_invalid_base_url_components_fail(self):
         invalid = (
             "https://user@example.invalid",

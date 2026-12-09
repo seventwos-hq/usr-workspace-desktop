@@ -1,0 +1,36 @@
+From efdbf7de24d6d5de4d3aa5e9b1ef0f51b8ecb1a Mon Sep 17 00:00:00 2001
+From: Seventwos Dev <dev@seventwos.app>
+Date: Tue, 8 Dec 2026 18:00:00 +0000
+Subject: [PATCH] test: restore email validator edge-case coverage
+
+---
+ packages/shared-utils/src/email/email.test.ts | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/packages/shared-utils/src/email/email.test.ts b/packages/shared-utils/src/email/email.test.ts
+index 760bcd2101..4c89105ceb 100644
+--- a/packages/shared-utils/src/email/email.test.ts
++++ b/packages/shared-utils/src/email/email.test.ts
+@@ -18,8 +18,20 @@ describe("emailLooksValid", () => {
+         ["@alice:example.com", false],
+         ["@b.org", false],
+         ["alice@example", false],
++        ["alice@@example.com", false],
++        ["alice@example@com", false],
++        [".alice@example.com", false],
++        ["alice.@example.com", false],
++        ["alice..smith@example.com", false],
++        ["alice@.example.com", false],
++        ["alice@example.com.", false],
++        ["alice@example..com", false],
++        ["alice@-example.com", false],
++        ["alice@example-.com", false],
+         ["a@b.org", true],
+         ["alice@example.com", true],
++        ["alice+tag@example.com", true],
++        ["alice@work.example.com", true],
+     ])("for »%s« should return %s", (value: string, expected: boolean) => {
+         expect(emailLooksValid(value)).toBe(expected);
+     });
+--
+2.53.0

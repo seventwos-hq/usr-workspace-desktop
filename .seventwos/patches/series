@@ -20,3 +20,4 @@
 0015-carry-rounded-duration-seconds.patch  Carry rounded seconds into duration minutes and hours
 0016-format-bytes-boundaries.patch  Cover byte-format unit boundaries and decimal precision
 0017-reject-url-control-whitespace.patch  Reject URL control whitespace before parsing
+0018-email-validator-restore.patch  Restore email validation regression coverage

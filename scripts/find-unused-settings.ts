@@ -149,7 +149,7 @@ function findControllerText(settingValue: ts.Expression, sourceFile: ts.SourceFi
     return undefined;
 }
 
-export type GitGrepRunner = (file: string, args: readonly string[], options: ExecFileSyncOptions) => Buffer;
+export type GitGrepRunner = (file: string, args: readonly string[], options: ExecFileSyncOptions) => string | Buffer;
 
 /**
  * Checks whether any of the given search terms appears anywhere under apps/ outside the

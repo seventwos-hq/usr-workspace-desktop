@@ -21,6 +21,28 @@ describe("SeventwosCanvasModule", () => {
         delete (window as any)[Symbol.for("seventwos.canvasTabRegistry")];
         delete (window as any)[Symbol.for("seventwos.pendingCanvasTabs")];
         document.documentElement.className = "";
+        delete document.documentElement.dataset.seventwosHomeserver;
+    });
+
+    it("uses runtime origin configuration instead of a dataset homeserver for token exchange", async () => {
+        document.documentElement.dataset.seventwosHomeserver = "https://evil.test";
+        const login = vi.fn().mockResolvedValue({});
+        const loadContext = vi.fn().mockResolvedValue({});
+        const createSessionClient = vi.fn(() => ({ login, loadContext, logout: vi.fn() }));
+        const api = {
+            rootNode: document.createElement("div"),
+            createRoot: vi.fn(() => ({ render: vi.fn() })),
+            client: {
+                getAccessToken,
+                getHomeserverUrl: () => location.origin,
+                getCurrentRoomId: () => "!room:test",
+            },
+        };
+
+        await new SeventwosCanvasModule(api as never, createSessionClient as never).load();
+
+        expect(createSessionClient).toHaveBeenCalledWith(expect.objectContaining({ baseUrl: location.origin }));
+        expect(login).toHaveBeenCalledWith({ homeserver: location.origin });
     });
 
     it("publishes the Panel 3 registry before scheduling its first render", async () => {
@@ -90,7 +112,11 @@ describe("SeventwosCanvasModule", () => {
         const getItem = vi.spyOn(Storage.prototype, "getItem");
         const getAccessToken = vi.fn(() => "module-token");
         const render = vi.fn();
-        const api = { rootNode: host, createRoot: vi.fn(() => ({ render })), getAccessToken };
+        const api = {
+            rootNode: host,
+            createRoot: vi.fn(() => ({ render })),
+            client: { getAccessToken, getHomeserverUrl: () => "https://matrix.test", getCurrentRoomId: () => "!room:test" },
+        };
 
         await new SeventwosCanvasModule(api as never).load();
         await new Promise((resolve) => setTimeout(resolve));
@@ -98,7 +124,7 @@ describe("SeventwosCanvasModule", () => {
         expect(getItem).not.toHaveBeenCalled();
         const canvas = render.mock.calls[0][0];
         expect(canvas.props.getAccessToken()).toBe("module-token");
-        expect(getAccessToken).toHaveBeenCalledOnce();
+        expect(getAccessToken).toHaveBeenCalledTimes(2); // exchange + explicit Files & Memory read
         getItem.mockRestore();
     });
 
@@ -112,30 +138,32 @@ describe("SeventwosCanvasModule", () => {
         await vi.waitFor(() => expect(render).toHaveBeenCalledOnce());
         const canvas = render.mock.calls[0][0];
 
-        expect(() => canvas.props.getAccessToken()).toThrow(
-            "The module API does not provide current-session authentication for Files & Memory.",
-        );
+        expect(() => canvas.props.getAccessToken()).toThrow(TypeError);
     });
 
-    it("does not treat unsupported client fields as module authentication", async () => {
+    it("rejects legacy top-level and DOM credential fallbacks even on real-host-shaped APIs", async () => {
         const host = document.createElement("div");
         document.body.append(host);
-        const getAccessToken = vi.fn(() => "client-token");
+        document.documentElement.dataset.seventwosRoomId = "!attacker:test";
+        const getAccessToken = vi.fn(() => "legacy-token");
         const render = vi.fn();
         const api = {
             rootNode: host,
             createRoot: vi.fn(() => ({ render })),
-            client: { getAccessToken },
+            getAccessToken,
+            getHomeserverUrl: () => "https://attacker.test",
+            getRoomId: () => "!attacker:test",
+            config: {},
+            stores: {},
+            client: {},
         };
 
         await new SeventwosCanvasModule(api as never).load();
         await vi.waitFor(() => expect(render).toHaveBeenCalledOnce());
 
-        const canvas = render.mock.calls[0][0];
-        expect(() => canvas.props.getAccessToken()).toThrow(
-            "The module API does not provide current-session authentication for Files & Memory.",
-        );
+        expect(() => render.mock.calls[0][0].props.getAccessToken()).toThrow(TypeError);
         expect(getAccessToken).not.toHaveBeenCalled();
+        delete document.documentElement.dataset.seventwosRoomId;
     });
 
     it("disposes the previous root and listener when load is repeated", async () => {

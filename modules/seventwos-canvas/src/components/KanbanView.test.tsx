@@ -37,4 +37,19 @@ describe("KanbanView", () => {
         fireEvent.click(screen.getByRole("button", { name: /prepare plan/i }));
         expect(insert).toHaveBeenCalledWith("@management-services Task 42: Prepare plan");
     });
+
+    it("keeps keyboard-operable task movement separate from card insertion", () => {
+        const insert = vi.fn();
+        const mutate = vi.fn().mockResolvedValue(undefined);
+        render(<KanbanView tasks={[task]} onInsertTask={insert} onMutate={mutate} />);
+        const move = screen.getByRole("combobox", { name: "Move Prepare plan" });
+
+        expect(move.closest("button")).toBeNull();
+        fireEvent.keyDown(move, { key: "ArrowDown" });
+        fireEvent.change(move, { target: { value: "Review" } });
+        fireEvent.click(move);
+
+        expect(mutate).toHaveBeenCalledWith({ kind: "task.column.set", taskId: "42", kanbanColumn: "Review" });
+        expect(insert).not.toHaveBeenCalled();
+    });
 });

@@ -11,13 +11,15 @@ import type { Api } from "@element-hq/element-web-module-api";
 import { CanvasTabRegistry, type CanvasTier } from "../registry/CanvasTabRegistry";
 import type { Panel3FailureState } from "../session/Panel3SessionClient";
 import type { Task } from "../store/TaskSchema";
+import type { Plan, PlansMutation } from "../store/PlansSequencerAdapter";
 
 const EMPTY_TASKS: Task[] = []; const DEFAULT_REGISTRY = new CanvasTabRegistry();
 export const PANEL_WIDTH_KEY = "seventwos.canvas.panelWidth"; const ACTIVE_TAB_KEY = "seventwos.canvas.activeTab";
 const MIN_WIDTH = 320; const RESIZE_STEP = 16;
 export interface CanvasSessionState { state: Panel3FailureState; status?: number; message: string }
 export interface CanvasShellProps {
-    tasks?: Task[]; api?: Api; tier?: CanvasTier; registry?: CanvasTabRegistry;
+    tasks?: Task[]; plans?: Plan[]; onMutate?: (mutation: PlansMutation) => Promise<void>;
+    api?: Api; tier?: CanvasTier; registry?: CanvasTabRegistry;
     capabilities?: string[]; privacyLabel?: string;
     getAccessToken: () => string | undefined | Promise<string | undefined>;
     sessionState?: CanvasSessionState; onRetry?: () => void; onReauthenticate?: () => void;
@@ -33,7 +35,7 @@ function Failure({ sessionState, onRetry, onReauthenticate }: Pick<CanvasShellPr
     const heading = expired ? "Session expired" : sessionState.state === "unavailable" ? "Workspace unavailable" : "Workspace error";
     return <section className={`seventwos-canvas__state seventwos-canvas__state--${sessionState.state}`} role="alert"><h1>{heading}</h1><p>{sessionState.message}</p><button type="button" onClick={expired ? onReauthenticate : onRetry}>{expired ? "Sign in again" : "Retry"}</button></section>;
 }
-export function CanvasShell({ tasks = EMPTY_TASKS, api, tier = "small", registry = DEFAULT_REGISTRY, capabilities, privacyLabel, getAccessToken, sessionState, onRetry, onReauthenticate }: CanvasShellProps): ReactNode {
+export function CanvasShell({ tasks = EMPTY_TASKS, plans, onMutate, api, tier = "small", registry = DEFAULT_REGISTRY, capabilities, privacyLabel, getAccessToken, sessionState, onRetry, onReauthenticate }: CanvasShellProps): ReactNode {
     const availableTabs = registry.list(tier);
     const tabs = capabilities ? availableTabs.filter((item) => capabilities.includes(`panel3.${item.id === "files" ? "files_memory" : item.id}`)) : availableTabs;
     const initialTab = tabs[0]?.id;
@@ -84,7 +86,7 @@ export function CanvasShell({ tasks = EMPTY_TASKS, api, tier = "small", registry
             <button type="button" className="seventwos-canvas__close" aria-label="Close workspace canvas" onClick={(event) => { event.currentTarget.closest(".seventwos-panel-3")?.classList.add("seventwos-panel-3--dismissed"); setDismissed(true); }}>×</button>
             {privacyLabel && <p className="seventwos-canvas__privacy">{privacyLabel}</p>}
             <nav className="seventwos-canvas__tabs" aria-label="Canvas views" role="tablist">{tabs.map((item, index) => <button type="button" role="tab" aria-selected={tab.id === item.id} aria-controls="seventwos-canvas-view" tabIndex={tab.id === item.id ? 0 : -1} id={`seventwos-canvas-tab-${item.id}`} ref={(node) => { if (node) tabRefs.current.set(item.id, node); else tabRefs.current.delete(item.id); }} key={item.id} onClick={() => setActive(item.id)} onKeyDown={(event) => onTabKeyDown(event, index)}><span aria-hidden="true">{item.icon === "overview" ? "◫" : item.icon === "board" ? "▥" : item.icon === "files" ? "▤" : "▣"}</span>{item.label}</button>)}</nav>
-            <main className="seventwos-canvas__view" id="seventwos-canvas-view" role="tabpanel" aria-labelledby={`seventwos-canvas-tab-${tab.id}`}>{sessionState ? <Failure sessionState={sessionState} onRetry={onRetry} onReauthenticate={onReauthenticate} /> : <View tasks={tasks} api={api} tier={tier} getAccessToken={getAccessToken} />}</main>
+            <main className="seventwos-canvas__view" id="seventwos-canvas-view" role="tabpanel" aria-labelledby={`seventwos-canvas-tab-${tab.id}`}>{sessionState ? <Failure sessionState={sessionState} onRetry={onRetry} onReauthenticate={onReauthenticate} /> : <View tasks={tasks} plans={plans} onMutate={onMutate} api={api} tier={tier} getAccessToken={getAccessToken} />}</main>
         </aside>
     </>;
 }

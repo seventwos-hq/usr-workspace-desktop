@@ -1,0 +1,43 @@
+From: Seventwos <engineering@seventwos.com>
+Date: Wed, 09 Dec 2026 00:00:00 +0000
+Subject: [PATCH] Expose the current Matrix session to trusted modules
+
+Panel 3 must use the authenticated application client rather than credentials
+from DOM storage. Keep the read-only surface on the existing client API.
+---
+ apps/web/src/modules/ClientApi.ts | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/apps/web/src/modules/ClientApi.ts b/apps/web/src/modules/ClientApi.ts
+index 38a3b09ca9..40e0a6b5cd 100644
+--- a/apps/web/src/modules/ClientApi.ts
++++ b/apps/web/src/modules/ClientApi.ts
+@@ -8,7 +8,8 @@ import type { ClientApi as IClientApi, Room } from "@element-hq/element-web-module-api";
+ import { Room as ModuleRoom } from "./models/Room";
+ import { AccountDataApi } from "./AccountDataApi";
+ import { MatrixClientPeg } from "../MatrixClientPeg";
+ import { ClientCreationManagementApi } from "./ClientCreationManagementApi.ts";
++import { RoomViewStore } from "../stores/RoomViewStore";
+
+ export class ClientApi implements IClientApi {
+     public readonly accountData = new AccountDataApi();
+@@ -17,4 +18,17 @@ export class ClientApi implements IClientApi {
+         if (sdkRoom) return new ModuleRoom(sdkRoom);
+         return null;
+     }
++
++    /** Return credentials from the live Matrix client, never browser storage. */
++    public getAccessToken(): string | undefined {
++        return MatrixClientPeg.safeGet().getAccessToken() ?? undefined;
++    }
++
++    public getHomeserverUrl(): string {
++        return MatrixClientPeg.safeGet().getHomeserverUrl();
++    }
++
++    public getCurrentRoomId(): string | undefined {
++        return RoomViewStore.instance.getRoomId() ?? undefined;
++    }
+ }
+--
+2.39.5

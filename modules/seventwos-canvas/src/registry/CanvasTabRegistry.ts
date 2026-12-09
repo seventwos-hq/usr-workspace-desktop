@@ -12,10 +12,13 @@ import { OverviewView } from "../components/OverviewView";
 import { PlansView } from "../components/PlansView";
 import { KanbanView } from "../components/KanbanView";
 import { GanttView } from "../components/GanttView";
+import type { Plan, PlansMutation } from "../store/PlansSequencerAdapter";
 import { FilesMemoryView } from "../components/FilesMemoryView";
 export type CanvasTier = "small" | "medium" | "large" | "enterprise";
 export interface CanvasViewProps {
     tasks?: Task[];
+    plans?: Plan[];
+    onMutate?: (mutation: PlansMutation) => Promise<void>;
     api?: Api;
     tier?: CanvasTier;
     getAccessToken?: () => string | undefined | Promise<string | undefined>;

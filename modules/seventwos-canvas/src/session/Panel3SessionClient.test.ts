@@ -32,6 +32,15 @@ describe("Panel3SessionClient", () => {
         expect(fetcher.mock.calls[1][1].headers.get("X-CSRF-Token")).toBe("csrf-1");
     });
     it.each([
+        ["origin-only", "https://host", "https://host/api/session/v1/exchange"],
+        ["subpath", "https://host/app/", "https://host/app/api/session/v1/exchange"],
+    ])("joins request paths with an %s base URL", async (_label, baseUrl, expectedUrl) => {
+        const fetcher = vi.fn().mockResolvedValueOnce(response(exchange));
+        const client = new Panel3SessionClient({ baseUrl, fetcher, getMatrixAccessToken: () => "matrix-token" });
+        await client.login({ homeserver: "https://matrix.test" });
+        expect(fetcher).toHaveBeenCalledWith(expectedUrl, expect.objectContaining({ method: "POST" }));
+    });
+    it.each([
         ["missing session", { ...context, session: undefined }],
         ["null session", { ...context, session: null }],
         ["missing CSRF token", { ...context, csrf: undefined }],

@@ -24,6 +24,18 @@ const ResultSchema = StateSchema.extend({
     kind: z.literal("plans.mutation.result"),
     requestId: z.string().min(1),
 });
+const UpstreamErrorSchema = z.object({
+    code: z.string().trim().min(1).max(100),
+    httpStatus: z.number().int().min(400).max(599),
+    message: z
+        .string()
+        .trim()
+        .min(1)
+        .max(240)
+        .refine((value) => Array.from(value).every((char) => char >= " " && char !== "\u007F")),
+    retryable: z.boolean(),
+    retryAfterSeconds: z.number().int().nonnegative().optional(),
+});
 export type PlansMutation =
     | { kind: "plan.create"; planId: string; name: string }
     | { kind: "plan.status.set"; planId: string; status: Plan["status"] }
@@ -37,61 +49,117 @@ export interface PlansState {
 }
 export interface PlansSequencerOptions {
     fetcher?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
-    csrfToken: string | (() => string);
+    csrfToken: string | (() => string | undefined | Promise<string | undefined>);
     roomId: string;
     sessionId: string;
     baseUrl?: string;
 }
-export class PlansSequencerConflictError extends Error {
-    public constructor(message = "The plan changed in another session. Review the updated plan and retry.") {
+export class PlansSequencerRequestError extends Error {
+    public constructor(
+        message: string,
+        public readonly httpStatus: number,
+        public readonly code = "REQUEST_FAILED",
+        public readonly retryable = false,
+    ) {
         super(message);
+        this.name = "PlansSequencerRequestError";
+    }
+}
+export class PlansSequencerConflictError extends PlansSequencerRequestError {
+    public constructor(
+        message = "The plan changed in another session. Review the updated plan and retry.",
+        code = "PLAN_CONFLICT",
+        retryable = false,
+    ) {
+        super(message, 409, code, retryable);
         this.name = "PlansSequencerConflictError";
     }
 }
-function safeOrigin(value: string): string {
+function upstreamFailure(
+    response: Response,
+    payload: unknown,
+    fallbackMessage = "The plan could not be saved. Your change was not confirmed.",
+): PlansSequencerRequestError {
+    const parsed = UpstreamErrorSchema.safeParse(
+        payload && typeof payload === "object" && "error" in payload ? payload.error : undefined,
+    );
+    const detail = parsed.success && parsed.data.httpStatus === response.status ? parsed.data : undefined;
+    if (response.status === 409) {
+        return new PlansSequencerConflictError(detail?.message, detail?.code, detail?.retryable);
+    }
+    const fallback =
+        response.status === 401
+            ? { code: "SESSION_EXPIRED", message: "Your workspace session expired. Reopen the workspace and retry." }
+            : response.status === 403
+              ? { code: "SESSION_FORBIDDEN", message: "This workspace is not available for the current account." }
+              : { code: "REQUEST_FAILED", message: fallbackMessage };
+    return new PlansSequencerRequestError(
+        detail?.message ?? fallback.message,
+        response.status,
+        detail?.code ?? fallback.code,
+        detail?.retryable ?? false,
+    );
+}
+function normalizeBaseUrl(value = ""): string {
+    const baseUrl = value.trim();
+    if (!baseUrl) return "";
+    if (baseUrl.startsWith("/") && !baseUrl.startsWith("//") && !baseUrl.includes("\\")) {
+        const relative = new URL(baseUrl, "https://plans.invalid");
+        if (!relative.search && !relative.hash) return baseUrl.replace(/\/+$/, "");
+    }
     let url: URL;
     try {
-        url = new URL(value.trim());
+        url = new URL(baseUrl);
     } catch {
-        throw new Error("The workspace address is invalid.");
+        throw new Error("The plans endpoint URL configuration is invalid.");
     }
-    if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-        throw new Error("The workspace address is invalid.");
+    if (
+        !["https:", "http:"].includes(url.protocol) ||
+        url.username ||
+        url.password ||
+        url.search ||
+        url.hash ||
+        typeof location === "undefined" ||
+        !location.origin ||
+        location.origin === "null" ||
+        url.origin !== location.origin
+    ) {
+        throw new Error("The plans endpoint URL configuration is invalid.");
     }
-    return `${url.origin}${url.pathname.replace(/\/$/, "")}`;
-}
-function requestToken(token: string | (() => string)): string {
-    return typeof token === "function" ? token() : token;
+    return url.href.replace(/\/+$/, "");
 }
 
 export class PlansSequencerAdapter {
     private readonly fetcher: NonNullable<PlansSequencerOptions["fetcher"]>;
-    private readonly baseUrl?: string;
-    private readonly completed = new Map<string, PlansState>();
+    private readonly baseUrl: string;
+    private readonly completed = new Set<string>();
     private readonly pending = new Map<string, Promise<PlansState>>();
     public tasks: Task[] = [];
     public plans: Plan[] = [];
     public revision = 0;
 
     public constructor(private readonly options: PlansSequencerOptions) {
+        this.baseUrl = normalizeBaseUrl(options.baseUrl);
         this.fetcher = options.fetcher ?? ((input, init) => fetch(input, init));
-        this.baseUrl = options.baseUrl ? safeOrigin(options.baseUrl) : undefined;
     }
 
     public async load(): Promise<PlansState> {
         const response = await this.fetcher(this.url("/api/plans/v1/state"), {
-            headers: this.headers(false),
+            headers: await this.headers(false),
             credentials: "include",
         });
-        if (response.status !== 200) throw new Error("The persisted plan could not be loaded.");
-        const parsed = ResultSchema.safeParse(await response.json());
+        const payload: unknown = await response.json().catch(() => undefined);
+        if (response.status !== 200)
+            throw upstreamFailure(response, payload, "The persisted plan could not be loaded.");
+        const parsed = ResultSchema.safeParse(payload);
         if (!parsed.success) throw new Error("The persisted plan response was invalid.");
         return this.accept(parsed.data);
     }
 
     public async mutate(mutation: PlansMutation, requestId: string = crypto.randomUUID()): Promise<PlansState> {
-        const duplicate = this.completed.get(requestId);
-        if (duplicate) return duplicate;
+        if (this.completed.has(requestId)) {
+            return { tasks: this.tasks, plans: this.plans, revision: this.revision };
+        }
         const inFlight = this.pending.get(requestId);
         if (inFlight) return inFlight;
         this.validate(mutation);
@@ -109,7 +177,7 @@ export class PlansSequencerAdapter {
         try {
             response = await this.fetcher(this.url("/api/plans/v1/mutate"), {
                 method: "POST",
-                headers: this.headers(true),
+                headers: await this.headers(true),
                 credentials: "include",
                 body: JSON.stringify({
                     contractVersion: "v1",
@@ -130,15 +198,19 @@ export class PlansSequencerAdapter {
                 payload && typeof payload === "object" && "current" in payload ? payload.current : undefined;
             const parsed = ResultSchema.safeParse(current);
             if (parsed.success) this.accept(parsed.data);
-            throw new PlansSequencerConflictError();
+            throw upstreamFailure(response, payload);
         }
-        if (response.status !== 200) throw new Error("The plan could not be saved. Your change was not confirmed.");
+        if (response.status !== 200) throw upstreamFailure(response, payload);
         const parsed = ResultSchema.safeParse(payload);
         if (!parsed.success || parsed.data.requestId !== requestId) {
             throw new Error("The plan returned an invalid confirmation.");
         }
         const state = this.accept(parsed.data);
-        this.completed.set(requestId, state);
+        this.completed.add(requestId);
+        if (this.completed.size > 100) {
+            const oldest = this.completed.values().next().value;
+            if (oldest !== undefined) this.completed.delete(oldest);
+        }
         return state;
     }
 
@@ -150,18 +222,17 @@ export class PlansSequencerAdapter {
     }
 
     private url(path: string): string {
-        return `${this.baseUrl ?? ""}${path}`;
+        return `${this.baseUrl}${path}`;
     }
 
-    private csrfToken(): string {
-        return requestToken(this.options.csrfToken);
-    }
-
-    private headers(json: boolean): Headers {
+    private async headers(json: boolean): Promise<Headers> {
+        const csrfToken =
+            typeof this.options.csrfToken === "function" ? await this.options.csrfToken() : this.options.csrfToken;
+        if (!csrfToken?.trim()) throw new Error("The plans session is missing a fresh CSRF token.");
         return new Headers({
             "Accept": "application/json",
             ...(json ? { "Content-Type": "application/json" } : {}),
-            "X-CSRF-Token": this.csrfToken(),
+            "X-CSRF-Token": csrfToken,
         });
     }
 

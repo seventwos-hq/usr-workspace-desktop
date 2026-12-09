@@ -45,6 +45,28 @@ describe("SeventwosCanvasModule", () => {
         expect(login).toHaveBeenCalledWith({ homeserver: location.origin });
     });
 
+    it.each(["https://evil.test", "javascript:alert(1)", `${location.origin}/?next=https://evil.test`])(
+        "rejects a non-safe homeserver %s before reading the access token",
+        async (homeserver) => {
+            const login = vi.fn();
+            const token = vi.fn(() => "must-not-be-read");
+            const api = {
+                rootNode: document.createElement("div"),
+                createRoot: vi.fn(() => ({ render: vi.fn() })),
+                client: {
+                    getAccessToken: token,
+                    getHomeserverUrl: () => homeserver,
+                    getCurrentRoomId: () => "!room:test",
+                },
+            };
+            await expect(
+                new SeventwosCanvasModule(api as never, vi.fn(() => ({ login })) as never).load(),
+            ).resolves.toBeUndefined();
+            expect(token).not.toHaveBeenCalled();
+            expect(login).not.toHaveBeenCalled();
+        },
+    );
+
     it("publishes the Panel 3 registry before scheduling its first render", async () => {
         const host = document.createElement("div");
         document.body.append(host);
@@ -72,9 +94,7 @@ describe("SeventwosCanvasModule", () => {
 
         await new SeventwosCanvasModule(api as never).load();
 
-        expect(getCanvasTabRegistry().list("small")).not.toContainEqual(
-            expect.objectContaining({ id: "calendar" }),
-        );
+        expect(getCanvasTabRegistry().list("small")).not.toContainEqual(expect.objectContaining({ id: "calendar" }));
         expect(getCanvasTabRegistry().list("medium")).toContainEqual(
             expect.objectContaining({ id: "calendar", component }),
         );
@@ -115,7 +135,7 @@ describe("SeventwosCanvasModule", () => {
         const api = {
             rootNode: host,
             createRoot: vi.fn(() => ({ render })),
-            client: { getAccessToken, getHomeserverUrl: () => "https://matrix.test", getCurrentRoomId: () => "!room:test" },
+            client: { getAccessToken, getHomeserverUrl: () => location.origin, getCurrentRoomId: () => "!room:test" },
         };
 
         await new SeventwosCanvasModule(api as never).load();

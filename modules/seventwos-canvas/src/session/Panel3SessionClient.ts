@@ -98,14 +98,30 @@ const errorSchema = z.object({
     retryAfterSeconds: z.number().optional(),
 });
 
-function httpUrl(value: string): URL {
+function currentBrowserOrigin(): string {
+    try {
+        const origin = typeof window === "undefined" ? undefined : window.location?.origin;
+        if (origin && origin !== "null") return origin;
+    } catch {
+        // Fall through to a contract error rather than exposing a runtime failure.
+    }
+    throw new Panel3SessionError("The workspace URL configuration is invalid.", 400, "INVALID_URL");
+}
+function httpUrl(value: string, requiredOrigin?: string): URL {
     let url: URL;
     try {
         url = new URL(value.trim());
     } catch {
         throw new Panel3SessionError("The workspace URL configuration is invalid.", 400, "INVALID_URL");
     }
-    if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+    if (
+        !["https:", "http:"].includes(url.protocol) ||
+        url.username ||
+        url.password ||
+        url.search ||
+        url.hash ||
+        (requiredOrigin && url.origin !== requiredOrigin)
+    ) {
         throw new Panel3SessionError("The workspace URL configuration is invalid.", 400, "INVALID_URL");
     }
     return url;
@@ -125,7 +141,7 @@ function failure(response: Response, payload: unknown): Panel3SessionError {
             : state === "unavailable"
               ? "This workspace is unavailable."
               : "The workspace request failed.");
-    return new Panel3SessionError(message, status, detail?.code, state, detail?.retryable ?? false);
+    return new Panel3SessionError(message, status, detail?.code ?? "REQUEST_FAILED", state, detail?.retryable ?? false);
 }
 export class Panel3SessionClient {
     private readonly baseUrl?: URL;
@@ -140,7 +156,7 @@ export class Panel3SessionClient {
         getMatrixAccessToken,
         clientVersion = "1.0.0",
     }: Panel3SessionClientOptions) {
-        this.baseUrl = baseUrl ? httpUrl(baseUrl) : undefined;
+        this.baseUrl = baseUrl ? httpUrl(baseUrl, currentBrowserOrigin()) : undefined;
         this.fetcher = fetcher;
         this.getMatrixAccessToken = getMatrixAccessToken;
         this.clientVersion = clientVersion;

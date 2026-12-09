@@ -48,6 +48,9 @@ export function CanvasShell({ tasks = EMPTY_TASKS, plans, onMutate, api, tier = 
     const [width, setWidth] = useState(() => Math.min(readNumber(), viewportMax));
     const tabRefs = useRef(new Map<string, HTMLButtonElement>());
     const tab = tabs.find((item) => item.id === active) ?? tabs[0];
+    useEffect(() => {
+        if (tabs.length && !tabs.some((item) => item.id === active)) setActive(tabs[0].id);
+    }, [tabs, active]);
     useEffect(() => { if (tab) localStorage.setItem(ACTIVE_TAB_KEY, tab.id); }, [tab]);
     useEffect(() => { localStorage.setItem(PANEL_WIDTH_KEY, String(width)); }, [width]);
     useEffect(() => { document.documentElement.style.setProperty("--seventwos-panel3-width", `${width}px`); }, [width]);

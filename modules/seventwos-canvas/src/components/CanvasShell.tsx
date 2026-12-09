@@ -5,92 +5,87 @@ SPDX-License-Identifier: AGPL-3.0-only
 Please see LICENSE files in the repository root for full details.
 */
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { Api } from "@element-hq/element-web-module-api";
 import { CanvasTabRegistry, type CanvasTier } from "../registry/CanvasTabRegistry";
+import type { Panel3FailureState } from "../session/Panel3SessionClient";
 import type { Task } from "../store/TaskSchema";
-const EMPTY_TASKS: Task[] = [];
-const DEFAULT_REGISTRY = new CanvasTabRegistry();
-interface Props {
-    tasks?: Task[];
-    api?: Api;
-    tier?: CanvasTier;
-    registry?: CanvasTabRegistry;
+
+const EMPTY_TASKS: Task[] = []; const DEFAULT_REGISTRY = new CanvasTabRegistry();
+export const PANEL_WIDTH_KEY = "seventwos.canvas.panelWidth"; const ACTIVE_TAB_KEY = "seventwos.canvas.activeTab";
+const MIN_WIDTH = 320; const RESIZE_STEP = 16;
+export interface CanvasSessionState { state: Panel3FailureState; status?: number; message: string }
+export interface CanvasShellProps {
+    tasks?: Task[]; api?: Api; tier?: CanvasTier; registry?: CanvasTabRegistry;
+    capabilities?: string[]; privacyLabel?: string;
     getAccessToken: () => string | undefined | Promise<string | undefined>;
+    sessionState?: CanvasSessionState; onRetry?: () => void; onReauthenticate?: () => void;
 }
-export function CanvasShell({
-    tasks = EMPTY_TASKS,
-    api,
-    tier = "small",
-    registry = DEFAULT_REGISTRY,
-    getAccessToken,
-}: Props): ReactNode {
-    const tabs = registry.list(tier);
-    const [active, setActive] = useState(tabs[0]?.id);
+function maxWidth(): number { return Math.max(1, Math.floor(window.innerWidth / 2)); }
+function minWidth(): number { return Math.min(MIN_WIDTH, maxWidth()); }
+function readNumber(): number {
+    const stored = Number(localStorage.getItem(PANEL_WIDTH_KEY)); return Number.isFinite(stored) && stored >= minWidth() ? stored : 360;
+}
+function Failure({ sessionState, onRetry, onReauthenticate }: Pick<CanvasShellProps, "sessionState" | "onRetry" | "onReauthenticate">): ReactNode {
+    if (!sessionState) return null;
+    const expired = sessionState.state === "expired";
+    const heading = expired ? "Session expired" : sessionState.state === "unavailable" ? "Workspace unavailable" : "Workspace error";
+    return <section className={`seventwos-canvas__state seventwos-canvas__state--${sessionState.state}`} role="alert"><h1>{heading}</h1><p>{sessionState.message}</p><button type="button" onClick={expired ? onReauthenticate : onRetry}>{expired ? "Sign in again" : "Retry"}</button></section>;
+}
+export function CanvasShell({ tasks = EMPTY_TASKS, api, tier = "small", registry = DEFAULT_REGISTRY, capabilities, privacyLabel, getAccessToken, sessionState, onRetry, onReauthenticate }: CanvasShellProps): ReactNode {
+    const availableTabs = registry.list(tier);
+    const tabs = capabilities ? availableTabs.filter((item) => capabilities.includes(`panel3.${item.id === "files" ? "files_memory" : item.id}`)) : availableTabs;
+    const initialTab = tabs[0]?.id;
+    const [active, setActive] = useState(() => {
+        const persisted = localStorage.getItem(ACTIVE_TAB_KEY);
+        return tabs.some((item) => item.id === persisted) ? persisted : initialTab;
+    });
     const [dismissed, setDismissed] = useState(false);
+    const [viewportMax, setViewportMax] = useState(maxWidth);
+    const [width, setWidth] = useState(() => Math.min(readNumber(), viewportMax));
+    const tabRefs = useRef(new Map<string, HTMLButtonElement>());
     const tab = tabs.find((item) => item.id === active) ?? tabs[0];
+    useEffect(() => { if (tab) localStorage.setItem(ACTIVE_TAB_KEY, tab.id); }, [tab]);
+    useEffect(() => { localStorage.setItem(PANEL_WIDTH_KEY, String(width)); }, [width]);
+    useEffect(() => { document.documentElement.style.setProperty("--seventwos-panel3-width", `${width}px`); }, [width]);
+    useEffect(() => {
+        const handleResize = (): void => {
+            const nextMax = maxWidth();
+            setViewportMax(nextMax);
+            setWidth((current) => Math.min(nextMax, Math.max(minWidth(), current)));
+        };
+        window.addEventListener("resize", handleResize);
+        return () => window.removeEventListener("resize", handleResize);
+    }, []);
+    const resize = (next: number): void => setWidth(Math.min(viewportMax, Math.max(minWidth(), next)));
+    const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+        if (event.key === "Home") resize(minWidth()); else if (event.key === "End") resize(viewportMax); else if (event.key === "ArrowLeft") resize(width - RESIZE_STEP); else if (event.key === "ArrowRight") resize(width + RESIZE_STEP); else return;
+        event.preventDefault();
+    };
+    const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number): void => {
+        let next = index;
+        if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+        else if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
+        else if (event.key === "Home") next = 0;
+        else if (event.key === "End") next = tabs.length - 1;
+        else return;
+        event.preventDefault();
+        const nextTab = tabs[next];
+        setActive(nextTab.id);
+        tabRefs.current.get(nextTab.id)?.focus();
+    };
     if (!tab) return <div className="seventwos-canvas__empty">No workspace views are available.</div>;
     const View = tab.component;
-    return (
-        <>
-            {dismissed &&
-                createPortal(
-                    <button
-                        type="button"
-                        className="seventwos-canvas__reopen seventwos-canvas__reopen--visible"
-                        aria-label="Open workspace canvas"
-                        onClick={() => {
-                            document
-                                .querySelector(".seventwos-panel-3")
-                                ?.classList.remove("seventwos-panel-3--dismissed");
-                            setDismissed(false);
-                        }}
-                    >
-                        Open Canvas
-                    </button>,
-                    document.body,
-                )}
-            <aside className="seventwos-canvas" aria-label="Workspace Canvas">
-                <button
-                    type="button"
-                    className="seventwos-canvas__close"
-                    aria-label="Close workspace canvas"
-                    onClick={(event) => {
-                        event.currentTarget
-                            .closest(".seventwos-panel-3")
-                            ?.classList.add("seventwos-panel-3--dismissed");
-                        setDismissed(true);
-                    }}
-                >
-                    ×
-                </button>
-                <nav className="seventwos-canvas__tabs" aria-label="Canvas views">
-                    {tabs.map((item) => (
-                        <button
-                            type="button"
-                            aria-current={active === item.id ? "page" : undefined}
-                            key={item.id}
-                            onClick={() => setActive(item.id)}
-                        >
-                            <span aria-hidden="true">
-                                {item.icon === "overview"
-                                    ? "◫"
-                                    : item.icon === "board"
-                                      ? "▥"
-                                      : item.icon === "files"
-                                        ? "▤"
-                                        : "▣"}
-                            </span>
-                            {item.label}
-                        </button>
-                    ))}
-                </nav>
-                <main className="seventwos-canvas__view">
-                    <View tasks={tasks} api={api} tier={tier} getAccessToken={getAccessToken} />
-                </main>
-            </aside>
-        </>
-    );
+    return <>
+        {dismissed && createPortal(<button type="button" className="seventwos-canvas__reopen seventwos-canvas__reopen--visible" aria-label="Open workspace canvas" onClick={() => { document.querySelector(".seventwos-panel-3")?.classList.remove("seventwos-panel-3--dismissed"); setDismissed(false); }}>Open Canvas</button>, document.body)}
+        <aside className="seventwos-canvas" aria-label="Workspace Canvas">
+            <div className="seventwos-canvas__splitter" role="slider" aria-orientation="horizontal" aria-label="Resize workspace canvas" aria-valuemin={minWidth()} aria-valuemax={viewportMax} aria-valuenow={width} aria-valuetext={`${width} pixels`} tabIndex={0} onKeyDown={onKeyDown}><span aria-hidden="true" /></div>
+            <button type="button" className="seventwos-canvas__close" aria-label="Close workspace canvas" onClick={(event) => { event.currentTarget.closest(".seventwos-panel-3")?.classList.add("seventwos-panel-3--dismissed"); setDismissed(true); }}>×</button>
+            {privacyLabel && <p className="seventwos-canvas__privacy">{privacyLabel}</p>}
+            <nav className="seventwos-canvas__tabs" aria-label="Canvas views" role="tablist">{tabs.map((item, index) => <button type="button" role="tab" aria-selected={tab.id === item.id} aria-controls="seventwos-canvas-view" tabIndex={tab.id === item.id ? 0 : -1} id={`seventwos-canvas-tab-${item.id}`} ref={(node) => { if (node) tabRefs.current.set(item.id, node); else tabRefs.current.delete(item.id); }} key={item.id} onClick={() => setActive(item.id)} onKeyDown={(event) => onTabKeyDown(event, index)}><span aria-hidden="true">{item.icon === "overview" ? "◫" : item.icon === "board" ? "▥" : item.icon === "files" ? "▤" : "▣"}</span>{item.label}</button>)}</nav>
+            <main className="seventwos-canvas__view" id="seventwos-canvas-view" role="tabpanel" aria-labelledby={`seventwos-canvas-tab-${tab.id}`}>{sessionState ? <Failure sessionState={sessionState} onRetry={onRetry} onReauthenticate={onReauthenticate} /> : <View tasks={tasks} api={api} tier={tier} getAccessToken={getAccessToken} />}</main>
+        </aside>
+    </>;
 }
 export default CanvasShell;

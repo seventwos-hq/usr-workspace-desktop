@@ -9,10 +9,11 @@ import type { ComponentType } from "react";
 import type { Api } from "@element-hq/element-web-module-api";
 import type { Task } from "../store/TaskSchema";
 import { OverviewView } from "../components/OverviewView";
+import { PlansView } from "../components/PlansView";
 import { KanbanView } from "../components/KanbanView";
 import { GanttView } from "../components/GanttView";
 import { FilesMemoryView } from "../components/FilesMemoryView";
-export type CanvasTier = "small" | "medium" | "large";
+export type CanvasTier = "small" | "medium" | "large" | "enterprise";
 export interface CanvasViewProps {
     tasks?: Task[];
     api?: Api;
@@ -27,7 +28,7 @@ export interface CanvasTab {
     source: string;
     component: ComponentType<CanvasViewProps>;
 }
-const rank: Record<CanvasTier, number> = { small: 0, medium: 1, large: 2 };
+const rank: Record<CanvasTier, number> = { small: 0, medium: 1, large: 2, enterprise: 3 };
 let localRegistry: CanvasTabRegistry | undefined;
 const localPending = new Map<string, CanvasTab>();
 
@@ -38,7 +39,7 @@ function normalizeCanvasTab(tab: unknown): CanvasTab {
     if (typeof candidate.label !== "string" || !candidate.label.trim()) throw new Error("Canvas tab label is required");
     if (typeof candidate.source !== "string" || !candidate.source.trim())
         throw new Error("Canvas tab source is required");
-    if (candidate.tierGate !== "small" && candidate.tierGate !== "medium" && candidate.tierGate !== "large")
+    if (candidate.tierGate !== "small" && candidate.tierGate !== "medium" && candidate.tierGate !== "large" && candidate.tierGate !== "enterprise")
         throw new Error("Invalid canvas tier");
     if (typeof candidate.icon !== "string" || !candidate.icon.trim()) throw new Error("Canvas tab icon is required");
     if (typeof candidate.component !== "function") throw new Error("Canvas tab component is required");
@@ -91,6 +92,14 @@ export class CanvasTabRegistry {
     public constructor(
         defaults: CanvasTab[] = [
             {
+                id: "plans",
+                source: "builtin",
+                label: "Plans",
+                tierGate: "small",
+                icon: "plans",
+                component: PlansView,
+            },
+            {
                 id: "overview",
                 source: "builtin",
                 label: "Overview",
@@ -137,6 +146,6 @@ export class CanvasTabRegistry {
         return this;
     }
     public list(tier: CanvasTier): CanvasTab[] {
-        return [...this.tabs.values()].filter((tab) => rank[tab.tierGate] <= rank[tier]);
+        return [...this.tabs.values()].filter((tab) => tab.id !== "calendar" || tier !== "small").filter((tab) => rank[tab.tierGate] <= rank[tier]);
     }
 }

@@ -369,6 +369,20 @@ describe("FilesMemoryView", () => {
         expect(adapter.uploadDocument).not.toHaveBeenCalled();
     });
 
+    it("filters files by folder and shows their folder, type, and size", async () => {
+        render(<FilesMemoryView tier="small" adapter={new MockMemoryAdapter()} />);
+        await screen.findByText("Launch brief v2");
+
+        expect(screen.getByRole("navigation", { name: "Document folders" })).toBeInTheDocument();
+        expect(screen.getByText(/Strategy \/ Launch brief v2 · 14 KB/)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "Brand 1" }));
+        expect(screen.queryByText("Launch brief v2")).not.toBeInTheDocument();
+        expect(screen.getByText("Brand voice notes")).toBeInTheDocument();
+        expect(screen.getByText("1 shown")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "All files 3" }));
+        expect(screen.getByText("Launch brief v2")).toBeInTheDocument();
+    });
+
     it("marks facts outdated and reports the OCR gate", async () => {
         render(<FilesMemoryView tier="small" adapter={new MockMemoryAdapter()} />);
         await screen.findByText("Launch brief v2");

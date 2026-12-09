@@ -7,7 +7,8 @@ Please see LICENSE files in the repository root for full details.
 
 import type { Root } from "react-dom/client";
 import type { Module, Api, ModuleFactory } from "@element-hq/element-web-module-api";
-import { CanvasShell } from "./components/CanvasShell";
+import { Panel3SessionClient, Panel3SessionError, type WorkspaceContext } from "./session/Panel3SessionClient";
+import { CanvasShell, type CanvasShellProps, type CanvasSessionState } from "./components/CanvasShell";
 import { getCanvasTabRegistry } from "./registry/CanvasTabRegistry";
 import { InMemorySeedAdapter, CanvasStore } from "./store/CanvasStore";
 import style from "./style.css" with { type: "css" };
@@ -18,6 +19,27 @@ type OwnedCanvasMount = HTMLElement & { [ownerKey]?: unknown };
 type AccessTokenApi = Api & {
     getAccessToken?: () => string | undefined | Promise<string | undefined>;
 };
+type WorkspaceApi = AccessTokenApi & { getHomeserverUrl?: () => string; getRoomId?: () => string };
+
+function workspaceLocation(api: WorkspaceApi): { homeserver: string; roomId: string } {
+    const host = document.documentElement;
+    const expectedHomeserver = api.getHomeserverUrl?.() || location.origin;
+    const configuredHomeserver = host.dataset.seventwosHomeserver;
+    let homeserver = expectedHomeserver;
+    if (configuredHomeserver) {
+        try {
+            if (new URL(configuredHomeserver).origin !== new URL(expectedHomeserver).origin) {
+                throw new Error("origin mismatch");
+            }
+            homeserver = configuredHomeserver;
+        } catch {
+            throw new Panel3SessionError("The workspace homeserver is invalid.", 503, "SERVICE_UNAVAILABLE", "unavailable");
+        }
+    }
+    const roomId = api.getRoomId?.() || host.dataset.seventwosRoomId || host.dataset.roomId;
+    if (!roomId) throw new Panel3SessionError("A workspace room is required.", 503, "SERVICE_UNAVAILABLE", "unavailable");
+    return { homeserver, roomId };
+}
 
 function getAccessTokenFromModuleApi(api: AccessTokenApi): () => string | undefined | Promise<string | undefined> {
     if (typeof api.getAccessToken !== "function") {
@@ -37,7 +59,7 @@ function isCanvasOwner(value: unknown): value is CanvasOwner {
 
 class SeventwosCanvasModule implements Module {
     public static readonly moduleApiVersion = "^1.0.0 || ^2.0.0";
-    public constructor(private readonly api: Api) {}
+    public constructor(private readonly api: Api, private readonly createSessionClient = (options: ConstructorParameters<typeof Panel3SessionClient>[0]) => new Panel3SessionClient(options)) {}
     public async load(): Promise<void> {
         let mount = document.querySelector<OwnedCanvasMount>("#seventwos-canvas-mount");
         if (!mount) {
@@ -70,10 +92,26 @@ class SeventwosCanvasModule implements Module {
         let active = true;
         let scheduled = false;
         const getAccessToken = getAccessTokenFromModuleApi(this.api);
-        const render = (): void =>
-            root.render(
-                <CanvasShell api={this.api} tasks={store.tasks} registry={registry} getAccessToken={getAccessToken} />,
-            );
+        const client = this.createSessionClient({ getMatrixAccessToken: getAccessToken });
+        let context: WorkspaceContext | undefined;
+        let sessionState: CanvasSessionState | undefined;
+        const render = (): void => {
+            const shellProps: CanvasShellProps = { api: this.api, tasks: store.tasks, registry, getAccessToken, tier: context?.tier ?? "small", capabilities: context?.capabilities, privacyLabel: context?.privacyLabel, sessionState };
+            root.render(<CanvasShell {...shellProps} onRetry={() => void authenticate()} onReauthenticate={() => void authenticate()} />);
+        };
+        const authenticate = async (): Promise<void> => {
+            sessionState = undefined;
+            try {
+                const location = workspaceLocation(this.api);
+                await client.login({ homeserver: location.homeserver });
+                context = await client.loadContext(location.roomId);
+            } catch (error) {
+                sessionState = error instanceof Panel3SessionError
+                    ? { state: error.state, status: error.status, message: error.message }
+                    : { state: "error", message: "The workspace could not be loaded." };
+            }
+            render();
+        };
         const scheduleRender = (): void => {
             if (!active || scheduled) return;
             scheduled = true;
@@ -97,7 +135,7 @@ class SeventwosCanvasModule implements Module {
         };
         mount[ownerKey] = { root, dispose };
         window.addEventListener("seventwos:canvas-tab-registered", scheduleRender);
-        scheduleRender();
+        await authenticate();
     }
 }
 export default SeventwosCanvasModule satisfies ModuleFactory;

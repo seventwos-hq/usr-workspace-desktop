@@ -14,7 +14,7 @@ const component = (): ReactNode => null;
 describe("CanvasTabRegistry", () => {
     it("gates Canvas tabs by plan tier", () => {
         const registry = new CanvasTabRegistry();
-        expect(registry.list("small").map(({ id }) => id)).toEqual(["overview", "kanban", "gantt", "files"]);
+        expect(registry.list("small").map(({ id }) => id)).toEqual(["plans", "overview", "kanban", "gantt", "files"]);
         registry.register({
             id: "calendar",
             source: "test",

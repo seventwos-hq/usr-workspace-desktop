@@ -7,4 +7,5 @@ Please see LICENSE files in the repository root for full details.
 
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-export default defineConfig({ plugins: [react()], server: { port: 4174, host: "127.0.0.1" } });
+import { importCSSSheet } from "@arcmantle/vite-plugin-import-css-sheet";
+export default defineConfig({ plugins: [react(), importCSSSheet()], server: { port: 4174, host: "127.0.0.1" } });

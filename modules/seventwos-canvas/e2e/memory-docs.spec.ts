@@ -6,7 +6,7 @@ Please see LICENSE files in the repository root for full details.
 */
 
 import { test, expect } from "@playwright/test";
-const fixture = "http://127.0.0.1:4174/fixture.html";
+const fixture = "http://127.0.0.1:4186/fixture.html";
 test.describe("Files and Vault screenshots", () => {
     for (const tier of ["small", "medium"] as const)
         for (const viewport of [

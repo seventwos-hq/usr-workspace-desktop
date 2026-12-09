@@ -50,7 +50,10 @@ describe("SeventwosCanvasModule", () => {
 
         await new SeventwosCanvasModule(api as never).load();
 
-        expect(getCanvasTabRegistry().list("small")).toContainEqual(
+        expect(getCanvasTabRegistry().list("small")).not.toContainEqual(
+            expect.objectContaining({ id: "calendar" }),
+        );
+        expect(getCanvasTabRegistry().list("medium")).toContainEqual(
             expect.objectContaining({ id: "calendar", component }),
         );
     });

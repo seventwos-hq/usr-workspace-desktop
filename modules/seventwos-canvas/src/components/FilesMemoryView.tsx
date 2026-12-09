@@ -28,6 +28,10 @@ interface Props {
 const LARGE_LIMIT_BYTES = 1024 ** 4;
 const formatUsage = (bytes: number, limitBytes: number): string =>
     `${(bytes / 1024 / 1024).toFixed(1)} MB of ${limitBytes === SMALL_LIMIT_BYTES ? "4 GB" : "1 TB"}`;
+const formatFileSize = (bytes: number): string => {
+    if (bytes < 1024) return `${bytes} B`;
+    return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
+};
 
 export function FilesMemoryView({ tier = "small", adapter, localIntake, getAccessToken }: Props): ReactNode {
     const resolvedAdapter = useMemo(
@@ -43,6 +47,7 @@ export function FilesMemoryView({ tier = "small", adapter, localIntake, getAcces
     const [question, setQuestion] = useState("");
     const [search, setSearch] = useState("");
     const [tag, setTag] = useState<string | null>(null);
+    const [folder, setFolder] = useState<string | null>(null);
     const [answer, setAnswer] = useState<VaultAnswer>();
     const [notice, setNotice] = useState<string>();
     const [loadError, setLoadError] = useState<string>();
@@ -161,9 +166,12 @@ export function FilesMemoryView({ tier = "small", adapter, localIntake, getAcces
     };
     const visibleDocuments = documents.filter((item) => {
         const haystack = `${item.title} ${item.summary} ${item.collection} ${item.tags.join(" ")}`.toLowerCase();
-        return haystack.includes(search.trim().toLowerCase()) && (!tag || item.tags.includes(tag));
+        return haystack.includes(search.trim().toLowerCase()) &&
+            (!tag || item.tags.includes(tag)) &&
+            (!folder || item.collection === folder);
     });
     const tags = Array.from(new Set(documents.flatMap((item) => item.tags))).sort();
+    const folders = Array.from(new Set(documents.map((item) => item.collection))).sort();
     return (
         <section className="seventwos-memory" aria-labelledby="memory-title">
             {loading && (
@@ -198,6 +206,7 @@ export function FilesMemoryView({ tier = "small", adapter, localIntake, getAcces
                     className="seventwos-memory__input"
                     type="file"
                     aria-label="Upload text-native file"
+                    aria-describedby="upload-requirements"
                     accept={
                         tier === "medium" && localIntake
                             ? ".txt,.md,.markdown,.csv,.json,.pdf,image/*"
@@ -241,6 +250,31 @@ export function FilesMemoryView({ tier = "small", adapter, localIntake, getAcces
             <p className="seventwos-memory__usage-label">
                 {formatUsage(usedBytes, limitBytes)} used · Text-native files are searchable
             </p>
+            <p className="seventwos-memory__upload-help" id="upload-requirements">
+                TXT, MD, CSV, JSON, or text-native PDF · 10 MB maximum per file
+            </p>
+            <nav className="seventwos-memory__folders" aria-label="Document folders">
+                <span className="seventwos-memory__folders-label">Folders</span>
+                <button
+                    type="button"
+                    className={!folder ? "is-active" : ""}
+                    aria-pressed={!folder}
+                    onClick={() => setFolder(null)}
+                >
+                    All files <span>{documents.length}</span>
+                </button>
+                {folders.map((name) => (
+                    <button
+                        type="button"
+                        key={name}
+                        className={folder === name ? "is-active" : ""}
+                        aria-pressed={folder === name}
+                        onClick={() => setFolder(folder === name ? null : name)}
+                    >
+                        {name} <span>{documents.filter((item) => item.collection === name).length}</span>
+                    </button>
+                ))}
+            </nav>
             {notice && (
                 <p className="seventwos-memory__notice" role="status" aria-label="Upload notice">
                     {notice}
@@ -279,7 +313,8 @@ export function FilesMemoryView({ tier = "small", adapter, localIntake, getAcces
                                     </div>
                                     <p>{item.summary}</p>
                                     <small>
-                                        {item.owner} · Updated {item.updatedAt}
+                                        {item.collection} / {item.title} · {formatFileSize(item.sizeBytes)} · Updated{" "}
+                                        {item.updatedAt}
                                     </small>
                                     {item.outdated && <span className="seventwos-memory__badge">Outdated</span>}
                                 </div>

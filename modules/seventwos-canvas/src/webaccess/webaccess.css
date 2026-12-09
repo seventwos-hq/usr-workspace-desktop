@@ -1,0 +1,200 @@
+/*
+Copyright 2025 New Vector Ltd.
+SPDX-License-Identifier: AGPL-3.0-only
+*/
+.webaccess-view {
+    --webaccess-bg: var(--cpd-color-bg-canvas-default, #ffffff);
+    --webaccess-surface: var(--cpd-color-bg-subtle-secondary, #f4f5f7);
+    --webaccess-text: var(--cpd-color-text-primary, #191c22);
+    --webaccess-muted: var(--cpd-color-text-secondary, #5b616d);
+    --webaccess-border: var(--cpd-color-border-interactive-secondary, #c8ccd4);
+    --webaccess-accent: var(--cpd-color-bg-action-primary-rest, #3b5bdb);
+    --webaccess-accent-text: var(--cpd-color-text-action-primary, #ffffff);
+    box-sizing: border-box;
+    max-width: 64rem;
+    margin: 0 auto;
+    padding: clamp(16px, 3vw, 32px);
+    color: var(--webaccess-text);
+    background: var(--webaccess-bg);
+    border-radius: 18px;
+    font: inherit;
+}
+.webaccess-view {
+    color-scheme: light;
+}
+.webaccess-view--dark {
+    --webaccess-bg: #15171b;
+    --webaccess-surface: #23262d;
+    --webaccess-text: #f2f4f8;
+    --webaccess-muted: #b4bac5;
+    --webaccess-border: #555c68;
+    --webaccess-accent: #8ba4ff;
+    --webaccess-accent-text: #10131a;
+    color-scheme: dark;
+}
+.webaccess-view *,
+.webaccess-view *::before,
+.webaccess-view *::after {
+    box-sizing: border-box;
+}
+.webaccess-header,
+.webaccess-quota,
+.webaccess-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.webaccess-header {
+    justify-content: space-between;
+    border-bottom: 1px solid var(--webaccess-border);
+    padding-bottom: 16px;
+}
+.webaccess-header h1,
+.webaccess-state h2,
+.webaccess-view section h2 {
+    margin: 0;
+}
+.webaccess-eyebrow {
+    margin: 0 0 4px;
+    color: var(--webaccess-muted);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+.webaccess-badge {
+    border: 1px solid var(--webaccess-border);
+    border-radius: 999px;
+    padding: 5px 10px;
+    color: var(--webaccess-muted);
+    font-size: 12px;
+    text-transform: capitalize;
+}
+.webaccess-state,
+.webaccess-disabled,
+.webaccess-loading,
+.webaccess-grid > section,
+.webaccess-quota,
+.webaccess-error {
+    margin-top: 16px;
+    padding: 18px;
+    border: 1px solid var(--webaccess-border);
+    border-radius: 14px;
+    background: var(--webaccess-surface);
+}
+.webaccess-state p,
+.webaccess-disabled p,
+.webaccess-loading p {
+    color: var(--webaccess-muted);
+}
+.webaccess-action-details {
+    display: grid;
+    gap: 8px;
+    overflow-wrap: anywhere;
+}
+.webaccess-action-details p {
+    display: grid;
+    grid-template-columns: minmax(140px, 0.35fr) 1fr;
+    margin: 0;
+}
+.webaccess-action-details code {
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+.webaccess-presubmit-screenshot {
+    display: block;
+    width: min(100%, 32rem);
+    max-height: 24rem;
+    object-fit: contain;
+    border: 1px solid var(--webaccess-border);
+    border-radius: 8px;
+    background: var(--webaccess-bg);
+}
+.webaccess-actions {
+    flex-wrap: wrap;
+    margin-top: 18px;
+}
+.webaccess-button {
+    min-height: 40px;
+    padding: 9px 16px;
+    border: 1px solid var(--webaccess-border);
+    border-radius: 10px;
+    color: var(--webaccess-text);
+    background: var(--webaccess-bg);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+.webaccess-button--approve {
+    border-color: var(--webaccess-accent);
+    color: var(--webaccess-accent-text);
+    background: var(--webaccess-accent);
+}
+.webaccess-button--quiet {
+    color: var(--webaccess-muted);
+    background: transparent;
+}
+.webaccess-button:disabled {
+    cursor: wait;
+    opacity: 0.58;
+}
+.webaccess-quota {
+    justify-content: space-between;
+    color: var(--webaccess-muted);
+}
+.webaccess-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+}
+.webaccess-grid h2 {
+    font-size: 16px;
+}
+.webaccess-sources {
+    padding-left: 20px;
+    overflow-wrap: anywhere;
+}
+.webaccess-sources li > * {
+    display: block;
+}
+.webaccess-sources code {
+    color: var(--webaccess-muted);
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+.webaccess-limits {
+    margin: 12px 0 0;
+}
+.webaccess-limits > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 6px 0;
+}
+.webaccess-limits dd {
+    margin: 0;
+    font-weight: 700;
+}
+.webaccess-error {
+    border-color: #b42318;
+    color: #b42318;
+}
+.webaccess-retryable {
+    font-weight: 700;
+}
+@media (max-width: 600px) {
+    .webaccess-grid {
+        grid-template-columns: 1fr;
+    }
+    .webaccess-action-details p {
+        grid-template-columns: 1fr;
+        gap: 3px;
+    }
+    .webaccess-quota {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+    .webaccess-actions .webaccess-button {
+        flex: 1 1 100%;
+    }
+}

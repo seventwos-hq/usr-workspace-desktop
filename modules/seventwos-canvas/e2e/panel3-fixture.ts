@@ -23,10 +23,13 @@ const host = document.querySelector<HTMLElement>("#root")!;
 const api = {
     rootNode: host,
     createRoot: (mount: Element): Root => createRoot(mount),
-    getAccessToken: () => "matrix-proof",
-    getHomeserverUrl: () => "https://matrix.test",
-    getRoomId: () => "!proof:test",
+    client: {
+        getAccessToken: () => "matrix-proof",
+        getHomeserverUrl: () => window.location.origin,
+        getCurrentRoomId: () => "!proof:test",
+    },
 };
 Object.assign(window, { panel3ProofRequests: requests });
+window.fetch = fetcher;
 const module = new SeventwosCanvasModule(api as never, (options) => new Panel3SessionClient({ ...options, fetcher }));
 await module.load();

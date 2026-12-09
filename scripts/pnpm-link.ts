@@ -14,6 +14,7 @@ Please see LICENSE files in the repository root for full details.
 // This tool is a helpful substitute to `pnpm link` as that modifies the package.json & pnpm-lock.yaml files.
 
 import * as fs from "node:fs/promises";
+import { realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { execSync } from "node:child_process";
@@ -22,13 +23,34 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const configPath = path.join(__dirname, "..", ".link-config");
 const nodeModulesPath = path.join(__dirname, "..", "node_modules");
 
-try {
-    if (process.env.PLAYWRIGHT_COMMON_DOCKER) process.exit(0); // Skip in docker env
+export interface LinkConfigEntry {
+    dependency: string;
+    targetPath: string;
+    directory?: string;
+}
+
+export function parseLinkConfigLine(line: string, lineNumber: number): LinkConfigEntry {
+    const fields = line.split("=");
+    const dependency = fields[0];
+    const targetPath = fields.length === 3 ? fields[1] : fields.slice(1).join("=");
+    const directory = fields.length === 3 ? fields[2] : undefined;
+
+    if (fields.length < 2 || !dependency || !targetPath || (fields.length === 3 && !directory)) {
+        throw new Error(
+            `Invalid .link-config entry on line ${lineNumber}: expected DEPENDENCY=TARGET or DEPENDENCY=TARGET=DIRECTORY`,
+        );
+    }
+
+    return { dependency, targetPath, directory };
+}
+
+async function main(): Promise<void> {
+    if (process.env.PLAYWRIGHT_COMMON_DOCKER) return;
 
     const configFile = await fs.readFile(configPath, "utf-8");
-    for (const line of configFile.trim().split("\n")) {
+    for (const [index, line] of configFile.trim().split("\n").entries()) {
         if (!line || line.startsWith("#")) continue;
-        const [dependency, targetPath, dir] = line.split("=");
+        const { dependency, targetPath, directory: dir } = parseLinkConfigLine(line, index + 1);
         const nodeModules = dir ? path.join(dir, "node_modules") : nodeModulesPath;
         const dependencyPath = path.join(nodeModules, dependency);
 
@@ -70,6 +92,22 @@ try {
             console.error(`Failed to link ${dependency}`, e);
         }
     }
-} catch {
-    // Ignore config file not existing
+}
+
+export function isMainModule(argvPath: string | undefined, moduleUrl: string): boolean {
+    if (!argvPath) return false;
+
+    try {
+        return realpathSync(path.resolve(argvPath)) === realpathSync(fileURLToPath(moduleUrl));
+    } catch {
+        return false;
+    }
+}
+
+if (isMainModule(process.argv[1], import.meta.url)) {
+    try {
+        await main();
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") throw error;
+    }
 }

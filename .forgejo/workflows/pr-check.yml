@@ -7,6 +7,46 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Both job statuses are required: pr-check retains its original context while
+  # lint-and-gates preserves lint/type/gates coverage in its own required status.
+  lint-and-gates:
+    runs-on: dev-vm-heavy
+    container: node:24-bookworm
+    timeout-minutes: 40
+    env:
+      # registry.npmjs.org is slow/flaky from the dev VM: retry hard, fewer parallel fetches
+      npm_config_fetch_retries: "8"
+      npm_config_fetch_retry_mintimeout: "10000"
+      npm_config_fetch_retry_maxtimeout: "120000"
+      npm_config_fetch_timeout: "600000"
+      npm_config_network_concurrency: "6"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: pnpm-cache
+        with:
+          path: /tmp/pnpm-store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
+      - name: Report pnpm cache status
+        run: echo "pnpm_cache_hit=${{ steps.pnpm-cache.outputs.cache-hit }}"
+      - uses: actions/cache@v4
+        id: electron-cache
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: electron-${{ runner.os }}-
+      - name: Report Electron cache status
+        run: echo "electron_cache_hit=${{ steps.electron-cache.outputs.cache-hit }}"
+      - run: |
+          corepack enable
+          pnpm config set --location=global store-dir /tmp/pnpm-store
+          pnpm install --frozen-lockfile --network-concurrency=6
+      - run: pnpm lint:js
+      - run: pnpm -r --workspace-concurrency=1 lint:types
+      - name: Validate desktop workflow tests
+        run: bash scripts/run_ci_gates.sh
+
   pr-check:
     runs-on: dev-vm-heavy
     container: node:24-bookworm
@@ -28,16 +68,20 @@ jobs:
           restore-keys: pnpm-${{ runner.os }}-
       - name: Report pnpm cache status
         run: echo "pnpm_cache_hit=${{ steps.pnpm-cache.outputs.cache-hit }}"
+      - uses: actions/cache@v4
+        id: electron-cache
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: electron-${{ runner.os }}-
+      - name: Report Electron cache status
+        run: echo "electron_cache_hit=${{ steps.electron-cache.outputs.cache-hit }}"
       - run: |
           corepack enable
           pnpm config set --location=global store-dir /tmp/pnpm-store
           pnpm install --frozen-lockfile --network-concurrency=6
           # Electron downloads lazily on first import; resolve it before parallel Vitest workers.
           pnpm --filter seventwos-workspace-desktop exec node -e "require('electron')"
-      - run: pnpm lint:js
-      - run: pnpm -r --workspace-concurrency=1 lint:types
-      - name: Validate desktop workflow tests
-        run: bash scripts/run_ci_gates.sh
       # desktop and canvas unit tests: the root suite also runs browser projects that need chromium
       - run: pnpm --filter seventwos-workspace-desktop exec vitest run
       - run: pnpm --filter @seventwos/seventwos-canvas test:unit

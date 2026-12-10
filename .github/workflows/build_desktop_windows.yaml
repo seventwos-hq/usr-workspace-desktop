@@ -303,6 +303,8 @@ jobs:
                   VERSION: ${{ inputs.version && format('0.0.1-nightly.{0}', inputs.version) || '' }}
                   BUILD_ARGS: ${{ steps.config.outputs.build-args }}
                   TARGETS: ${{ inputs.targets }}
+                  PACKAGED_RESOURCE_PUBLIC_KEY: ${{ vars.PACKAGED_RESOURCE_PUBLIC_KEY }}
+                  PACKAGED_MODEL_PIN_PUBLIC_KEY: ${{ vars.PACKAGED_MODEL_PIN_PUBLIC_KEY }}
                   CSC_IDENTITY_AUTO_DISCOVERY: false
                   AZURE_SIGNING_ENDPOINT: ${{ steps.signing.outputs.mode == 'azure' && vars.AZURE_SIGNING_ENDPOINT || '' }}
                   AZURE_SIGNING_ACCOUNT: ${{ steps.signing.outputs.mode == 'azure' && vars.AZURE_SIGNING_ACCOUNT || '' }}

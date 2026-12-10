@@ -168,6 +168,8 @@ jobs:
               working-directory: apps/desktop
               run: pnpm run build --publish never $BUILD_ARGS -l $TARGETS
               env:
+                  PACKAGED_RESOURCE_PUBLIC_KEY: ${{ vars.PACKAGED_RESOURCE_PUBLIC_KEY }}
+                  PACKAGED_MODEL_PIN_PUBLIC_KEY: ${{ vars.PACKAGED_MODEL_PIN_PUBLIC_KEY }}
                   VARIANT_PATH: variant.json
                   # Only set for Nightly builds
                   VERSION: ${{ inputs.version }}

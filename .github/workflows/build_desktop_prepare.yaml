@@ -65,6 +65,56 @@ jobs:
             - name: Install build dependencies
               run: pnpm install --frozen-lockfile
 
+            - name: Test fail-closed packaged trust-anchor injection
+              shell: bash
+              run: |
+                  node --input-type=module <<'JS'
+                  import assert from "node:assert/strict";
+                  import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
+                  import { tmpdir } from "node:os";
+                  import path from "node:path";
+                  import { injectPackagedTrustAnchors } from "./apps/desktop/electron-builder.ts";
+                  const { createHash } = await import("node:crypto");
+                  const resourceKey = createHash("sha256").update("test resource key").digest("hex");
+                  const modelKey = createHash("sha256").update("test model pin key").digest("hex");
+                  const root = await mkdtemp(path.join(tmpdir(), "trust-anchor-test-"));
+                  try {
+                      await mkdir(path.join(root, "local-inference"));
+                      await mkdir(path.join(root, "lib"));
+                      const manifest = path.join(root, "local-inference", "resources.manifest.json");
+                      await writeFile(manifest, JSON.stringify({
+                          modelPinPublicKey: modelKey,
+                          sidecarCommit: "ddb16abece721bcde89620e486bb102dd68ed60a",
+                      }));
+                      const bundle = path.join(root, "lib", "local-inference-bridge.js");
+                      await writeFile(bundle, 'export const PACKAGED_RESOURCE_PUBLIC_KEY = "";\nexport const PACKAGED_MODEL_PIN_PUBLIC_KEY = "";\n');
+                      await assert.rejects(injectPackagedTrustAnchors(root, {}), /PACKAGED_RESOURCE_PUBLIC_KEY/);
+                      await assert.rejects(injectPackagedTrustAnchors(root, {
+                          PACKAGED_RESOURCE_PUBLIC_KEY: resourceKey.toUpperCase(),
+                          PACKAGED_MODEL_PIN_PUBLIC_KEY: modelKey,
+                      }), /64 lowercase/);
+                      await assert.rejects(injectPackagedTrustAnchors(root, {
+                          PACKAGED_RESOURCE_PUBLIC_KEY: resourceKey,
+                          PACKAGED_MODEL_PIN_PUBLIC_KEY: resourceKey,
+                      }), /does not match/);
+                      await injectPackagedTrustAnchors(root, {
+                          PACKAGED_RESOURCE_PUBLIC_KEY: resourceKey,
+                          PACKAGED_MODEL_PIN_PUBLIC_KEY: modelKey,
+                      });
+                      const injected = await readFile(bundle, "utf8");
+                      assert.match(injected, new RegExp(resourceKey));
+                      assert.match(injected, new RegExp(modelKey));
+                      assert.doesNotMatch(injected, /PUBLIC_KEY = ""/);
+                      await assert.rejects(injectPackagedTrustAnchors(root, {
+                          PACKAGED_RESOURCE_PUBLIC_KEY: resourceKey,
+                          PACKAGED_MODEL_PIN_PUBLIC_KEY: modelKey,
+                      }), /missing or ambiguous/);
+                      console.log("packaged trust-anchor negative-path regressions passed");
+                  } finally {
+                      await rm(root, { recursive: true, force: true });
+                  }
+                  JS
+
             - name: Build and package the patched web application
               shell: bash
               env:
@@ -72,6 +122,45 @@ jobs:
               run: |
                   set -euo pipefail
                   python3 scripts/upstream/build_webapp.py
+
+            - name: Stage verified pinned sidecar
+              shell: bash
+              env:
+                  SIDECAR_URL: https://github.com/seventwos-hq/usr-sidecar/releases/download/sidecar-v0.1.4/sidecar-v0.1.4.tar.gz
+                  SIDECAR_SHA256: c18e47e6ecdd78f962c7e310abddafe03eb6f779b8bb89664b31c46271d34e
+                  PACKAGED_RESOURCE_PUBLIC_KEY: ${{ vars.PACKAGED_RESOURCE_PUBLIC_KEY }}
+                  PACKAGED_MODEL_PIN_PUBLIC_KEY: ${{ vars.PACKAGED_MODEL_PIN_PUBLIC_KEY }}
+              run: |
+                  set -euo pipefail
+                  [[ "$PACKAGED_RESOURCE_PUBLIC_KEY" =~ ^[[:xdigit:]]{64}$ ]]
+                  [[ "$PACKAGED_RESOURCE_PUBLIC_KEY" != *[!0-9a-f]* ]]
+                  test ! -e apps/desktop/local-inference
+                  archive="$(mktemp)"
+                  destination="$(mktemp -d)"
+                  curl --fail --location --silent --show-error --proto '=https' --tlsv1.2 \
+                    --retry 3 --output "$archive" "$SIDECAR_URL"
+                  printf '%s  %s\n' "$SIDECAR_SHA256" "$archive" | sha256sum --check --strict
+                  tar -xzf "$archive" -C "$destination"
+                  test "$(find "$destination" -mindepth 1 -maxdepth 1 | wc -l)" -eq 1
+                  test -d "$destination/local-inference"
+                  mv "$destination/local-inference" apps/desktop/local-inference
+                  python3 - <<'PY'
+                  import json
+                  from pathlib import Path
+                  root = Path("apps/desktop/local-inference")
+                  manifest = json.loads((root / "resources.manifest.json").read_text())
+                  assert manifest["format"] == "s2-desktop-resources-v1"
+                  assert manifest["sidecarCommit"] == "ddb16abece721bcde89620e486bb102dd68ed60a"
+                  assert manifest["modelPinPublicKey"] == __import__("os").environ["PACKAGED_MODEL_PIN_PUBLIC_KEY"]
+                  expected = {"sidecar", "models.lock.json", "resources.manifest.json"}
+                  assert {p.name for p in root.iterdir()} == expected
+                  for name in expected:
+                      path = root / name
+                      assert path.is_file() and not path.is_symlink()
+                  assert __import__("re").fullmatch(r"[0-9a-f]{64}", __import__("os").environ["PACKAGED_RESOURCE_PUBLIC_KEY"])
+                  PY
+                  rm -f "$archive"
+                  rm -rf "$destination"
 
             - name: Generate native cache inputs
               working-directory: apps/desktop
@@ -90,6 +179,7 @@ jobs:
                   path: |
                       apps/desktop/webapp.asar
                       apps/desktop/webapp.provenance.json
+                      apps/desktop/local-inference
                       apps/desktop/electronVersion
                       apps/desktop/hakHash
                       apps/desktop/variant.json

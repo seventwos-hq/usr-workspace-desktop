@@ -100,6 +100,46 @@ interface Configuration extends BaseConfiguration {
     } & BaseConfiguration["deb"];
 }
 
+/** Compile public trust anchors after TypeScript compilation, immediately before packaging. */
+export async function injectPackagedTrustAnchors(
+    appDir: string,
+    env: { PACKAGED_RESOURCE_PUBLIC_KEY?: string; PACKAGED_MODEL_PIN_PUBLIC_KEY?: string },
+): Promise<void> {
+    const root = path.join(appDir, "local-inference");
+    const manifest = JSON.parse(await fsp.readFile(path.join(root, "resources.manifest.json"), "utf8"));
+    const resourceKey = env.PACKAGED_RESOURCE_PUBLIC_KEY;
+    const modelKey = env.PACKAGED_MODEL_PIN_PUBLIC_KEY;
+    const keyPattern = /^[0-9a-f]{64}$/;
+    if (!resourceKey || !keyPattern.test(resourceKey)) {
+        throw new Error("PACKAGED_RESOURCE_PUBLIC_KEY must be exactly 64 lowercase hexadecimal characters");
+    }
+    if (!modelKey || !keyPattern.test(modelKey)) {
+        throw new Error("PACKAGED_MODEL_PIN_PUBLIC_KEY must be exactly 64 lowercase hexadecimal characters");
+    }
+    if (manifest.modelPinPublicKey !== modelKey) {
+        throw new Error("PACKAGED_MODEL_PIN_PUBLIC_KEY does not match the verified resources manifest");
+    }
+    if (manifest.sidecarCommit !== "ddb16abece721bcde89620e486bb102dd68ed60a") {
+        throw new Error("Staged resources do not match PINNED_SIDECAR_COMMIT");
+    }
+    const bundlePath = path.join(appDir, "lib", "local-inference-bridge.js");
+    let bundle = await fsp.readFile(bundlePath, "utf8");
+    for (const [name, value] of [
+        ["PACKAGED_RESOURCE_PUBLIC_KEY", resourceKey],
+        ["PACKAGED_MODEL_PIN_PUBLIC_KEY", modelKey],
+    ] as const) {
+        const declaration = `export const ${name} = "";`;
+        if (bundle.split(declaration).length !== 2) {
+            throw new Error(`${name} declaration is missing or ambiguous in ${bundlePath}`);
+        }
+        bundle = bundle.replace(declaration, `export const ${name} = "${value}";`);
+    }
+    if (/export const PACKAGED_(?:RESOURCE|MODEL_PIN)_PUBLIC_KEY = "";/.test(bundle)) {
+        throw new Error("Refusing to package unconfigured local-inference trust anchors");
+    }
+    await fsp.writeFile(bundlePath, bundle);
+}
+
 /**
  * @type {import('electron-builder').Configuration}
  * @see https://www.electron.build/configuration/configuration
@@ -234,6 +274,8 @@ const config: Omit<Writable<Configuration>, "electronFuses"> & {
             console.log("See apps/desktop/README.md#providing-the-upstream-web-bundle.");
             throw err;
         }
+
+        await injectPackagedTrustAnchors(context.appDir, process.env);
         return true; // Continue build
     },
 };

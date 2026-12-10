@@ -127,6 +127,8 @@ jobs:
               run: |
                   pnpm run build:universal --publish never -m ${TARGETS}
               env:
+                  PACKAGED_RESOURCE_PUBLIC_KEY: ${{ vars.PACKAGED_RESOURCE_PUBLIC_KEY }}
+                  PACKAGED_MODEL_PIN_PUBLIC_KEY: ${{ vars.PACKAGED_MODEL_PIN_PUBLIC_KEY }}
                   CSC_IDENTITY_AUTO_DISCOVERY: false
                   VARIANT_PATH: variant.json
                   TARGETS: ${{ inputs.targets }}

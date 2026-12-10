@@ -17,6 +17,11 @@ import { STOCK_THEME } from "./theme-schema.js";
 import { getBuildConfig } from "./build-config.js";
 import { getAccessToken } from "./media-auth.js";
 import { FeedbackBroker } from "./feedback.js";
+import {
+    getLocalInferenceSidecar,
+    sanitizeLocalInferenceError,
+    type LocalInferenceRequest,
+} from "./local-inference-bridge.js";
 
 let themeService: SeventwosThemeService | undefined;
 function getThemeService(): SeventwosThemeService {
@@ -277,6 +282,20 @@ ipcMain.handle("submitFeedback", async (ev, input: unknown) => {
         return { ok: false, error: "invalid", message: "Untrusted sender." };
     }
     return feedbackBroker.submit(input, { appVersion: app.getVersion(), platform: process.platform });
+});
+
+ipcMain.handle("localInference", async (ev, request: unknown) => {
+    if (!isThemeIpcSender(ev.sender) || !isAppFrameUrl(ev.senderFrame?.url ?? "")) {
+        throw new Error("Invalid IPC sender");
+    }
+    if (!request || typeof request !== "object" || Array.isArray(request)) {
+        throw new Error("local-inference:invalid-request");
+    }
+    try {
+        return await getLocalInferenceSidecar(app.getPath("userData")).dispatch(request as LocalInferenceRequest);
+    } catch (err) {
+        throw sanitizeLocalInferenceError(err);
+    }
 });
 
 const initialisePromiseWithResolvers = Promise.withResolvers<void>();

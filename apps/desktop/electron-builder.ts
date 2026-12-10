@@ -135,6 +135,7 @@ const config: Omit<Writable<Configuration>, "electronFuses"> & {
     extraResources: [
         "build/icon.*",
         "webapp.asar",
+        { from: "local-inference", to: "local-inference" },
         {
             from: "../../LICENSE-AGPL-3.0",
             to: "LICENSE-AGPL-3.0",

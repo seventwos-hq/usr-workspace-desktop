@@ -49,6 +49,7 @@ import { getAsarPath } from "./asar.js";
 import { getIconPath } from "./icon.js";
 import { getArgs } from "./args.js";
 import { type ConfigOptions, loadConfig } from "./config.js";
+import { stopLocalInferenceSidecar } from "./local-inference-bridge.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -422,6 +423,13 @@ function beforeQuit(): void {
 }
 
 app.on("before-quit", beforeQuit);
+let sidecarStopped = false;
+app.on("will-quit", (event) => {
+    if (sidecarStopped) return;
+    event.preventDefault();
+    sidecarStopped = true;
+    void stopLocalInferenceSidecar().finally(() => app.quit());
+});
 autoUpdater.on("before-quit-for-update", beforeQuit);
 
 app.on("second-instance", (ev, commandLine, workingDirectory) => {

@@ -385,3 +385,37 @@ describe("ipcCall: callDisplayMediaCallback", () => {
         expect(send).toHaveBeenCalledWith("ipcReply", { id: 14, reply: null });
     });
 });
+
+describe("localInference IPC error sanitization", () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it("rejects untrusted senders and sanitizes sidecar errors to stable codes", async () => {
+        const trusted = { send };
+        (global as unknown as { mainWindow: unknown }).mainWindow = { webContents: trusted };
+
+        await expect(
+            ipcHandlers["localInference"](
+                { sender: trusted, senderFrame: { url: "https://attacker.example/" } },
+                { action: "status" },
+            ),
+        ).rejects.toThrow("Invalid IPC sender");
+
+        await expect(
+            ipcHandlers["localInference"](
+                { sender: trusted, senderFrame: { url: "vector://vector/webapp/" } },
+                "not-an-object",
+            ),
+        ).rejects.toThrow("local-inference:invalid-request");
+
+        // With unconfigured compiled-in trust anchors, getLocalInferenceSidecar throws LocalInferenceError("integrity"),
+        // which must be sanitized to the stable code without leaking internal details.
+        await expect(
+            ipcHandlers["localInference"](
+                { sender: trusted, senderFrame: { url: "vector://vector/webapp/" } },
+                { action: "status" },
+            ),
+        ).rejects.toThrow(/^local-inference:integrity$/);
+    });
+});

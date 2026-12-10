@@ -10,6 +10,9 @@ Please see LICENSE files in the repository root for full details.
 
 import { ipcRenderer, contextBridge, type IpcRendererEvent } from "electron";
 import type { ConfigOptions } from "./config.js" with { "resolution-mode": "import" };
+import type { LocalInferenceRequest, LocalInferenceStatus } from "./local-inference-bridge.js" with {
+    "resolution-mode": "import",
+};
 
 // Expose only expected IPC wrapper APIs to the renderer process to avoid
 // handing out generalised messaging access.
@@ -75,6 +78,16 @@ contextBridge.exposeInMainWorld("electron", {
             ipcRenderer.invoke("getSupportedSettings"),
         ]);
         return { protocol, sessionId, config, supportedSettings, supportsBadgeOverlay: process.platform === "win32" };
+    },
+
+    async localInference(request: LocalInferenceRequest): Promise<unknown> {
+        return ipcRenderer.invoke("localInference", request);
+    },
+    async localInferenceStatus(): Promise<LocalInferenceStatus> {
+        return ipcRenderer.invoke("localInference", { action: "status" });
+    },
+    async cancelLocalInference(): Promise<void> {
+        await ipcRenderer.invoke("localInference", { action: "cancel" });
     },
 
     async getVerifiedTheme(sessionKey?: string): Promise<unknown> {

@@ -793,7 +793,7 @@
     margin: 0 0 4px;
     font-size: 10px;
     letter-spacing: 0.12em;
-    color: var(--cpd-color-text-secondary, #667085);
+    color: var(--cpd-color-text-secondary, #6b6b6b);
 }
 .seventwos-agents h2 {
     margin: 0;
@@ -808,9 +808,9 @@
     display: grid;
     gap: 10px;
     padding: 16px;
-    border: 1px solid var(--cpd-color-border-disabled, #d0d5dd);
+    border: 1px solid var(--cpd-color-border-disabled, #dedede);
     border-radius: 12px;
-    background: var(--cpd-color-bg-subtle-secondary, #f8fafc);
+    background: var(--cpd-color-bg-subtle-secondary, #f7f7f7);
 }
 .seventwos-agent-action h3,
 .seventwos-agent-action p {
@@ -836,25 +836,25 @@
     border-radius: 999px;
     padding: 3px 8px;
     text-transform: capitalize;
-    background: var(--cpd-color-bg-subtle-primary, #e4e7ec);
+    background: var(--cpd-color-bg-subtle-primary, #f1f1f1);
 }
 .seventwos-agent-action__status--succeeded {
-    background: var(--cpd-color-bg-success-subtle, #dcfae6);
-    color: var(--cpd-color-text-success-primary, #067647);
+    background: var(--cpd-color-bg-success-subtle, #f1f1f1);
+    color: var(--cpd-color-text-success-primary, #171717);
 }
 .seventwos-agent-action__status--failed {
-    background: var(--cpd-color-bg-critical-subtle, #fee4e2);
-    color: var(--cpd-color-text-critical-primary, #b42318);
+    background: var(--cpd-color-bg-critical-subtle, #f1f1f1);
+    color: var(--cpd-color-text-critical-primary, #171717);
 }
 .seventwos-agent-action__result {
     display: grid;
     gap: 6px;
     padding: 10px;
-    border-left: 3px solid var(--cpd-color-bg-action-primary-rest, #1570ef);
+    border-left: 3px solid var(--cpd-color-bg-action-primary-rest, #171717);
     background: var(--cpd-color-bg-canvas-default, #fff);
 }
 .seventwos-agent-action__error {
-    color: var(--cpd-color-text-critical-primary, #b42318);
+    color: var(--cpd-color-text-critical-primary, #171717);
 }
 .seventwos-agent-action__buttons {
     display: flex;
@@ -863,7 +863,7 @@
 .seventwos-agents button {
     min-height: 40px;
     padding: 8px 14px;
-    border: 1px solid var(--cpd-color-border-interactive-secondary, #98a2b3);
+    border: 1px solid var(--cpd-color-border-interactive-secondary, #9e9e9e);
     border-radius: 8px;
     background: var(--cpd-color-bg-canvas-default, #fff);
     font: inherit;
@@ -874,14 +874,14 @@
     opacity: 0.6;
 }
 .seventwos-agents .seventwos-agent-action__approve {
-    background: var(--cpd-color-bg-action-primary-rest, #1570ef);
+    background: var(--cpd-color-bg-action-primary-rest, #171717);
     color: var(--cpd-color-text-on-solid, #fff);
 }
 .seventwos-agents button.seventwos-agents__refresh {
     min-height: 36px;
 }
 .seventwos-agents__loading {
-    color: var(--cpd-color-text-secondary, #667085);
+    color: var(--cpd-color-text-secondary, #6b6b6b);
 }
 @media (max-width: 480px) {
     .seventwos-agent-action {

@@ -39,14 +39,14 @@ describe("pacote tar compatibility", () => {
         await expect(fs.readFile(path.join(destination, "index.js"), "utf8")).resolves.toBe("export default 42;\n");
     });
 
-    it("keeps pacote on tar 7 without overriding its compatible range", async () => {
+    it("uses patched tar 8 through pacote's compatibility patch", async () => {
         const [workspace, lockfile] = await Promise.all([
             fs.readFile(path.join(workspaceRoot, "pnpm-workspace.yaml"), "utf8"),
             fs.readFile(path.join(workspaceRoot, "pnpm-lock.yaml"), "utf8"),
         ]);
         const overrides = parseDocument(workspace).toJSON().overrides as Record<string, unknown>;
 
-        expect(overrides).not.toHaveProperty("tar@<8.0.0");
-        expect(lockfile).toMatch(/pacote@22\.0\.1[\s\S]*?tar: 7\.5\.\d+/);
+        expect(overrides).toHaveProperty("tar@<8.0.2", "8.1.7");
+        expect(lockfile).toMatch(/pacote@22\.0\.1[\s\S]*?tar: 8\.1\.7/);
     });
 });

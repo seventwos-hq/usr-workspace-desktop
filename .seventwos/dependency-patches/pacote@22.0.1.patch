@@ -1,0 +1,40 @@
+diff --git a/lib/fetcher.js b/lib/fetcher.js
+index 20c0d67548a7d2d8b1614289c8917ba864f15bb7..c286da286bb2a685ca3ccd7fd65eb0a9a6c0519d 100644
+--- a/lib/fetcher.js
++++ b/lib/fetcher.js
+@@ -386,27 +386,14 @@ class FetcherBase {
+   }
+
+   #extract (dest, tarball) {
+-    const extractor = tar.x(this.#tarxOptions({ cwd: dest }))
+-    const p = new Promise((resolve, reject) => {
+-      extractor.on('end', () => {
+-        resolve({
+-          resolved: this.resolved,
+-          integrity: this.integrity && String(this.integrity),
+-          from: this.from,
+-        })
+-      })
+-
+-      extractor.on('error', er => {
+-        log.warn('tar', er.message)
+-        log.silly('tar', er)
+-        reject(er)
+-      })
+-
+-      tarball.on('error', er => reject(er))
+-    })
+-
+-    tarball.pipe(extractor)
+-    return p
++    return tar.extract({
++      ...this.#tarxOptions({ cwd: dest }),
++      input: tarball,
++    }).then(() => ({
++      resolved: this.resolved,
++      integrity: this.integrity && String(this.integrity),
++      from: this.from,
++    }))
+   }
+
+   // always ensure that entries are at least as permissive as our configured

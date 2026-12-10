@@ -23,7 +23,7 @@
         "test:unit": "vitest run"
     },
     "devDependencies": {
-        "@arcmantle/vite-plugin-import-css-sheet": "^1.0.12",
+        "@arcmantle/vite-plugin-import-css-sheet": "^1.0.14",
         "@element-hq/element-web-module-api": "workspace:*",
         "@testing-library/dom": "^10.4.1",
         "@testing-library/jest-dom": "^7.0.0",

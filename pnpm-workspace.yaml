@@ -121,6 +121,7 @@ patchedDependencies:
     # Tweaks to record screenshot diffs as vitest artifacts
     vitest-plugin-vis@5: patches/vitest-plugin-vis@5.1.5.patch
     storybook-addon-vis@4: patches/storybook-addon-vis@4.3.1.patch
+    pacote@22.0.1: .seventwos/dependency-patches/pacote@22.0.1.patch
 
 peerDependencyRules:
     allowedVersions:
@@ -161,7 +162,14 @@ overrides:
     # https://github.com/advisories/GHSA-4w7w-66w2-5vf9
     # https://github.com/advisories/GHSA-v6wh-96g9-6wx3
     # vitepress is the only consumer of vite <8; pin it to a patched vite 6 (it does not support vite 8).
-    vitepress>vite: ^6.4.3
+    vitepress>vite: ^6.4.6
+    # Patch vulnerable development-only transitive dependencies.
+    "@vitest/mocker@<4.1.12": 4.1.12
+    "glob@>=9 <=14.0.5": 14.0.6
+    "minimatch@>=7 <=11.0.9": 11.0.12
+    # Nx 23 requires the callable minimatch instance API, which changed in 11.
+    "nx>minimatch": 9.0.9
+    "tar@<8.0.2": 8.1.7
     # https://github.com/advisories/GHSA-g2r8-wvmj-jf5w
     nx: "catalog:"
     # https://github.com/advisories/GHSA-2p49-hgcm-8545

@@ -12,19 +12,69 @@ import { CanvasTabRegistry, getCanvasTabRegistry, registerCanvasTab } from "./Ca
 const component = (): ReactNode => null;
 
 describe("CanvasTabRegistry", () => {
+    it("requires an explicit valid capability with no id-derived fallback", () => {
+        const registry = new CanvasTabRegistry([]);
+        const tab = {
+            id: "files",
+            source: "test",
+            label: "Files",
+            tierGate: "small" as const,
+            icon: "files",
+            component,
+        };
+        expect(() => registry.register(tab as never)).toThrow("Canvas tab capability is required");
+        expect(() => registry.register({ ...tab, capability: 42 } as never)).toThrow(
+            "Canvas tab capability is required",
+        );
+        registry.register({ ...tab, capability: "panel3.files_memory" });
+        expect(registry.list("small", ["panel3.files"])).toHaveLength(0);
+        expect(registry.list("small", ["panel3.files_memory"])).toHaveLength(1);
+    });
     it("gates Canvas tabs by plan tier", () => {
         const registry = new CanvasTabRegistry();
-        expect(registry.list("small").map(({ id }) => id)).toEqual(["plans", "overview", "kanban", "gantt", "files"]);
+        const capabilities = [
+            "panel3.plans",
+            "panel3.overview",
+            "panel3.kanban",
+            "panel3.gantt",
+            "panel3.files_memory",
+            "panel3.test",
+        ];
+        expect(registry.list("small", capabilities).map(({ id }) => id)).toEqual([
+            "plans",
+            "overview",
+            "kanban",
+            "gantt",
+            "files",
+        ]);
         registry.register({
             id: "calendar",
             source: "test",
             label: "Calendar",
             tierGate: "medium",
             icon: "calendar",
+            capability: "panel3.test",
             component,
         });
-        expect(registry.list("medium").map(({ id }) => id)).toContain("calendar");
-        expect(registry.list("small").map(({ id }) => id)).not.toContain("calendar");
+        expect(registry.list("medium", capabilities).map(({ id }) => id)).toContain("calendar");
+        expect(registry.list("small", capabilities).map(({ id }) => id)).not.toContain("calendar");
+    });
+
+    it("filters by explicit capabilities and permits all tabs when they are omitted", () => {
+        const registry = new CanvasTabRegistry([]);
+        registry.register({
+            id: "reports",
+            source: "test",
+            label: "Reports",
+            tierGate: "small",
+            icon: "reports",
+            capability: "panel3.custom_reports",
+            component,
+        });
+        expect(registry.list("small", ["panel3.custom_reports"])).toHaveLength(1);
+        expect(registry.list("small", ["panel3.reports"])).toHaveLength(0);
+        expect(registry.list("small", [])).toHaveLength(0);
+        expect(registry.list("small", undefined)).toHaveLength(1);
     });
 
     it("normalizes tabs and makes identical registrations idempotent", () => {
@@ -36,6 +86,7 @@ describe("CanvasTabRegistry", () => {
             label: " Calendar ",
             tierGate: "medium" as const,
             icon: " calendar ",
+            capability: "panel3.test",
             component,
         };
         registry.register(tab);
@@ -47,6 +98,7 @@ describe("CanvasTabRegistry", () => {
                 label: "Other",
                 tierGate: "large",
                 icon: "other",
+                capability: "panel3.test",
                 component,
             }),
         ).toThrow("Canvas tab id already registered: calendar");
@@ -61,8 +113,8 @@ describe("CanvasTabRegistry", () => {
             }),
         ).not.toThrow();
 
-        expect(registry.list("large").filter(({ id }) => id === "calendar")).toHaveLength(1);
-        expect(registry.list("medium")).toContainEqual(
+        expect(registry.list("large", ["panel3.test"]).filter(({ id }) => id === "calendar")).toHaveLength(1);
+        expect(registry.list("medium", ["panel3.test"])).toContainEqual(
             expect.objectContaining({ id: "calendar", source: "test", label: "Calendar", icon: "calendar" }),
         );
         expect(notify).toHaveBeenCalledTimes(2);
@@ -75,10 +127,13 @@ describe("CanvasTabRegistry", () => {
             label: " Buffered ",
             tierGate: "medium" as const,
             icon: " buffered ",
+            capability: "panel3.test",
             component,
         };
         registerCanvasTab(tab);
-        expect(() => registerCanvasTab({ ...tab, id: "buffered", source: "test", label: "Buffered", icon: "buffered" })).not.toThrow();
+        expect(() =>
+            registerCanvasTab({ ...tab, id: "buffered", source: "test", label: "Buffered", icon: "buffered" }),
+        ).not.toThrow();
         expect(() => registerCanvasTab({ ...tab, id: "buffered", tierGate: "large" })).toThrow(
             "Canvas tab id already registered: buffered",
         );
@@ -94,12 +149,13 @@ describe("CanvasTabRegistry", () => {
             label: "Same source",
             tierGate: "medium" as const,
             icon: "calendar",
+            capability: "panel3.test",
             component: first,
         };
 
         registry.register(tab);
         expect(() => registry.register({ ...tab, component: second })).not.toThrow();
-        expect(registry.list("medium")).toContainEqual(expect.objectContaining({ component: second }));
+        expect(registry.list("medium", ["panel3.test"])).toContainEqual(expect.objectContaining({ component: second }));
         expect(() => registry.register({ ...tab, component: second, label: "Conflicting label" })).toThrow(
             "Canvas tab id already registered: same-source",
         );
@@ -114,10 +170,11 @@ describe("CanvasTabRegistry", () => {
                 label: "Foreign Kanban",
                 tierGate: "small",
                 icon: "foreign",
+                capability: "panel3.test",
                 component,
             }),
         ).toThrow("Canvas tab id already registered: kanban");
-        expect(registry.list("small").filter(({ id }) => id === "kanban")).toHaveLength(1);
+        expect(registry.list("small", ["panel3.kanban"]).filter(({ id }) => id === "kanban")).toHaveLength(1);
     });
 
     it("returns one module-private registry", () => {
@@ -136,10 +193,11 @@ describe("CanvasTabRegistry", () => {
             label: "Private registry",
             tierGate: "small",
             icon: "calendar",
+            capability: "panel3.test",
             component,
         });
         expect(planted).not.toHaveBeenCalled();
-        expect(getCanvasTabRegistry().list("small")).toContainEqual(
+        expect(getCanvasTabRegistry().list("small", ["panel3.test"])).toContainEqual(
             expect.objectContaining({ id: "private-registry", source: "test" }),
         );
         delete (globalThis as Record<symbol, unknown>)[key];

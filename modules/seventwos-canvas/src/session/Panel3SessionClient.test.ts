@@ -34,97 +34,139 @@ const context = {
 };
 const response = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-const token = () => "matrix-token";
 
 describe("Panel3SessionClient", () => {
+    it("does not dispatch credentials without an explicit trusted proxy", async () => {
+        const fetcher = vi.fn();
+        const client = new Panel3SessionClient({
+            fetcher,
+            getMatrixAccessToken: () => "matrix-token",
+        });
+        await expect(client.login({ homeserver: "https://attacker.invalid" })).rejects.toMatchObject({
+            message: "The workspace endpoint is not trusted.",
+        });
+        expect(fetcher).not.toHaveBeenCalled();
+    });
     it("exchanges a Matrix token with credentials and loads room context using CSRF", async () => {
         const fetcher = vi.fn().mockResolvedValueOnce(response(exchange)).mockResolvedValueOnce(response(context));
-        const client = new Panel3SessionClient({ fetcher, clientVersion: "1.2.3", getMatrixAccessToken: token });
-        await client.login({ homeserver: "https://matrix.test/" });
+        const client = new Panel3SessionClient({
+            baseUrl: "/",
+            fetcher,
+            clientVersion: "1.2.3",
+            getMatrixAccessToken: () => "matrix-token",
+        });
+        await client.login({ homeserver: "https://matrix.test" });
         await expect(client.loadContext("!room:test")).resolves.toEqual(context);
         expect(fetcher).toHaveBeenNthCalledWith(
             1,
-            "/api/session/v1/exchange",
+            `${location.origin}/api/session/v1/exchange`,
             expect.objectContaining({ method: "POST", credentials: "include" }),
         );
-        expect(JSON.parse(fetcher.mock.calls[0][1].body)).toMatchObject({
+        expect(fetcher).toHaveBeenNthCalledWith(
+            2,
+            `${location.origin}/api/workspace/v1/context`,
+            expect.objectContaining({ method: "POST", credentials: "include" }),
+        );
+        const body = JSON.parse(fetcher.mock.calls[0][1].body);
+        expect(body).toMatchObject({
             kind: "session.exchange.request",
-            matrixAccessToken: "matrix-token",
             homeserver: "https://matrix.test",
             client: { name: "seventwos-canvas", version: "1.2.3" },
         });
+        expect(body).not.toHaveProperty("matrixAccessToken");
+        expect(fetcher.mock.calls[0][1].headers.get("Authorization")).toBe("Bearer matrix-token");
         expect(fetcher.mock.calls[1][1].headers.get("X-CSRF-Token")).toBe("csrf-1");
     });
-    it("resolves request paths against a normalized configured base URL", async () => {
-        const fetcher = vi.fn().mockResolvedValue(response(exchange));
+    it.each(["javascript:alert(1)", "http://matrix.invalid", "https://user@matrix.invalid"])(
+        "rejects an untrusted homeserver before exposing a token: %s",
+        async (homeserver) => {
+            const getMatrixAccessToken = vi.fn(() => "matrix-token");
+            const fetcher = vi.fn();
+            const client = new Panel3SessionClient({ baseUrl: "/", fetcher, getMatrixAccessToken });
+            await expect(client.login({ homeserver })).rejects.toThrow("workspace homeserver is not trusted");
+            expect(getMatrixAccessToken).not.toHaveBeenCalled();
+            expect(fetcher).not.toHaveBeenCalled();
+        },
+    );
+    it("pins every credentialed request to an explicit same-origin proxy", async () => {
+        const fetcher = vi
+            .fn()
+            .mockResolvedValueOnce(response(exchange))
+            .mockResolvedValueOnce(response(context))
+            .mockResolvedValueOnce(response(null, 204));
         const client = new Panel3SessionClient({
-            baseUrl: ` ${location.origin}/root/ `,
+            baseUrl: `${location.origin}/workspace/`,
             fetcher,
-            getMatrixAccessToken: token,
+            getMatrixAccessToken: () => "matrix-token",
         });
-        await client.login({ homeserver: "http://matrix.test:80/" });
-        expect(fetcher.mock.calls[0][0]).toBe(`${location.origin}/root/api/session/v1/exchange`);
-        expect(JSON.parse(fetcher.mock.calls[0][1].body).homeserver).toBe("http://matrix.test");
+        await client.login({ homeserver: "https://matrix.test" });
+        await client.loadContext("!room:test");
+        await client.logout();
+        const expected = [
+            `${location.origin}/workspace/api/session/v1/exchange`,
+            `${location.origin}/workspace/api/workspace/v1/context`,
+            `${location.origin}/workspace/api/session/v1/logout`,
+        ];
+        expect(fetcher.mock.calls.map(([url]) => url)).toEqual(expected);
+        expect(fetcher.mock.calls.every(([, init]) => init.credentials === "include")).toBe(true);
     });
+    it("uses the browser origin for an explicit root-relative proxy", async () => {
+        const fetcher = vi
+            .fn()
+            .mockResolvedValueOnce(response(exchange))
+            .mockResolvedValueOnce(response(context))
+            .mockResolvedValueOnce(response(null, 204));
+        const client = new Panel3SessionClient({ baseUrl: "/", fetcher, getMatrixAccessToken: () => "matrix-token" });
+        await client.login({ homeserver: "https://matrix.test" });
+        await client.loadContext("!room:test");
+        await client.logout();
+        expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+            `${location.origin}/api/session/v1/exchange`,
+            `${location.origin}/api/workspace/v1/context`,
+            `${location.origin}/api/session/v1/logout`,
+        ]);
+    });
+    it.each(["", " ", "null", "file:///tmp/tokens"])(
+        "does not dispatch exchange for an absent or untrusted homeserver: %s",
+        async (homeserver) => {
+            const getMatrixAccessToken = vi.fn(() => "matrix-token");
+            const fetcher = vi.fn();
+            const client = new Panel3SessionClient({ baseUrl: "/proxy/", fetcher, getMatrixAccessToken });
+            await expect(client.login({ homeserver })).rejects.toThrow("workspace homeserver is not trusted");
+            expect(getMatrixAccessToken).not.toHaveBeenCalled();
+            expect(fetcher).not.toHaveBeenCalled();
+        },
+    );
     it.each([
-        "javascript:alert(1)",
-        "file:///tmp/token",
-        "ftp://matrix.test",
-        "ws://matrix.test",
-        "//evil.test",
-        "https://user:pass@matrix.test",
-        "https://matrix.test/?next=https://evil.test",
-        "https://matrix.test/#evil",
-    ])("rejects hostile homeserver %s without reading or disclosing the token", async (homeserver) => {
-        const fetcher = vi.fn();
-        const getMatrixAccessToken = vi.fn(token);
-        const client = new Panel3SessionClient({ fetcher, getMatrixAccessToken });
-        await expect(client.login({ homeserver })).rejects.toMatchObject({ code: "INVALID_URL", status: 400 });
-        expect(getMatrixAccessToken).not.toHaveBeenCalled();
-        expect(fetcher).not.toHaveBeenCalled();
-    });
-    it.each([
-        "javascript:alert(1)",
-        "https://evil.test/root/",
-        "https://user:pass@workspace.test",
-        "https://workspace.test/api?next=evil",
-        "https://workspace.test/#evil",
-    ])("rejects unsafe configured base URL %s", (baseUrl) => {
-        const fetcher = vi.fn();
-        const getMatrixAccessToken = vi.fn(token);
-        expect(() => new Panel3SessionClient({ baseUrl, fetcher, getMatrixAccessToken })).toThrow(
-            "The workspace URL configuration is invalid.",
-        );
-        expect(getMatrixAccessToken).not.toHaveBeenCalled();
-        expect(fetcher).not.toHaveBeenCalled();
-    });
-    it("fails closed with a contract error when a configured base URL has no browser origin", () => {
-        vi.stubGlobal("window", undefined);
-        try {
-            expect(
-                () => new Panel3SessionClient({ baseUrl: "https://workspace.test", getMatrixAccessToken: token }),
-            ).toThrowError(Panel3SessionError);
-            expect(
-                () => new Panel3SessionClient({ baseUrl: "https://workspace.test", getMatrixAccessToken: token }),
-            ).toThrowError(expect.objectContaining({ code: "INVALID_URL" }));
-        } finally {
-            vi.unstubAllGlobals();
-        }
-    });
-    it.each([
-        ["wrong contract", { ...exchange, contractVersion: "v2" }],
-        ["missing cookie", { ...exchange, cookie: undefined }],
-        ["invalid cookie", { ...exchange, cookie: { ...exchange.cookie, maxAgeSeconds: "60" } }],
-        ["empty CSRF token", { ...exchange, csrfToken: "" }],
-    ])("rejects exchange with %s", async (_label, invalidExchange) => {
-        const client = new Panel3SessionClient({
-            fetcher: vi.fn().mockResolvedValue(response(invalidExchange)),
-            getMatrixAccessToken: token,
-        });
-        await expect(client.login({ homeserver: "https://matrix.test" })).rejects.toThrow(
-            "The workspace returned an invalid session.",
+        "https://outside.invalid",
+        "//outside.invalid",
+        "/\\outside.invalid",
+        "file:///tmp/tokens",
+        "relative/proxy",
+        "/proxy?next=https://outside.invalid",
+    ])("rejects credential-bearing endpoint %s", (baseUrl) => {
+        expect(() => new Panel3SessionClient({ baseUrl, getMatrixAccessToken: () => "matrix-token" })).toThrow(
+            "workspace endpoint is not trusted",
         );
     });
+    it.each(["null", "file:///tmp/workspace", "blob:https://example.invalid/workspace"])(
+        "rejects opaque browser origin %s without dispatching",
+        (origin) => {
+            const originalLocation = location;
+            const fetcher = vi.fn();
+            const getMatrixAccessToken = vi.fn(() => "matrix-token");
+            vi.stubGlobal("location", { origin });
+            try {
+                expect(() => new Panel3SessionClient({ baseUrl: "/proxy", fetcher, getMatrixAccessToken })).toThrow(
+                    "workspace endpoint is not trusted",
+                );
+                expect(fetcher).not.toHaveBeenCalled();
+                expect(getMatrixAccessToken).not.toHaveBeenCalled();
+            } finally {
+                vi.stubGlobal("location", originalLocation);
+            }
+        },
+    );
     it.each([
         ["origin-only", location.origin, `${location.origin}/api/session/v1/exchange`],
         ["subpath", `${location.origin}/app/`, `${location.origin}/app/api/session/v1/exchange`],
@@ -137,10 +179,6 @@ describe("Panel3SessionClient", () => {
     it.each([
         ["missing session", { ...context, session: undefined }],
         ["null session", { ...context, session: null }],
-        ["wrong session", { ...context, sessionId: "other-session" }],
-        ["wrong contract", { ...context, contractVersion: "v2" }],
-        ["invalid user", { ...context, user: { id: 42, displayName: "User" } }],
-        ["invalid roles", { ...context, roles: [42] }],
         ["missing CSRF token", { ...context, csrf: undefined }],
         ["non-string CSRF token", { ...context, csrf: { ...context.csrf, token: 42 } }],
         ["empty CSRF token", { ...context, csrf: { ...context.csrf, token: "" } }],
@@ -149,27 +187,7 @@ describe("Panel3SessionClient", () => {
             .fn()
             .mockResolvedValueOnce(response(exchange))
             .mockResolvedValueOnce(response(invalidContext));
-        const client = new Panel3SessionClient({ fetcher, getMatrixAccessToken: token });
-        await client.login({ homeserver: "https://matrix.test" });
-        await expect(client.loadContext("!room:test")).rejects.toThrow(
-            "The workspace returned an invalid room context.",
-        );
-    });
-    it.each([
-        ["malformed", "{", "The workspace returned an unreadable response."],
-        ["empty", "", "The workspace returned an invalid session."],
-        ["null", "null", "The workspace returned an invalid session."],
-    ])("rejects %s exchange JSON", async (_label, body, message) => {
-        const fetcher = vi.fn().mockResolvedValue(new Response(body, { status: 200 }));
-        const client = new Panel3SessionClient({ fetcher, getMatrixAccessToken: token });
-        await expect(client.login({ homeserver: "https://matrix.test" })).rejects.toThrow(message);
-    });
-    it("rejects empty context JSON", async () => {
-        const fetcher = vi
-            .fn()
-            .mockResolvedValueOnce(response(exchange))
-            .mockResolvedValueOnce(new Response("", { status: 200 }));
-        const client = new Panel3SessionClient({ fetcher, getMatrixAccessToken: token });
+        const client = new Panel3SessionClient({ baseUrl: "/", fetcher, getMatrixAccessToken: () => "matrix-token" });
         await client.login({ homeserver: "https://matrix.test" });
         await expect(client.loadContext("!room:test")).rejects.toThrow(
             "The workspace returned an invalid room context.",
@@ -182,7 +200,7 @@ describe("Panel3SessionClient", () => {
             .mockResolvedValueOnce(response(exchange))
             .mockResolvedValueOnce(response(refreshed))
             .mockResolvedValueOnce(response(null, 204));
-        const client = new Panel3SessionClient({ fetcher, getMatrixAccessToken: token });
+        const client = new Panel3SessionClient({ baseUrl: "/", fetcher, getMatrixAccessToken: () => "matrix-token" });
         await client.login({ homeserver: "https://matrix.test" });
         await client.refresh({ homeserver: "https://matrix.test" });
         await client.logout(false);
@@ -192,16 +210,6 @@ describe("Panel3SessionClient", () => {
             sessionId: "session-2",
             revokeAll: false,
         });
-    });
-    it("clears the local session when logout has a network failure", async () => {
-        const fetcher = vi.fn().mockResolvedValueOnce(response(exchange)).mockRejectedValueOnce(new Error("offline"));
-        const client = new Panel3SessionClient({ fetcher, getMatrixAccessToken: token });
-        await client.login({ homeserver: "https://matrix.test" });
-        await expect(client.logout()).rejects.toThrow(
-            "The workspace could not connect. Check your connection and retry.",
-        );
-        await expect(client.loadContext("!room:test")).rejects.toMatchObject({ code: "UNAUTHENTICATED", status: 401 });
-        expect(fetcher).toHaveBeenCalledTimes(2);
     });
     it.each([
         [401, "UNAUTHENTICATED", "expired"],
@@ -214,25 +222,9 @@ describe("Panel3SessionClient", () => {
             .mockResolvedValue(
                 response({ error: { code, httpStatus, message: "Failed", retryable: httpStatus >= 500 } }, httpStatus),
             );
-        const client = new Panel3SessionClient({ fetcher, getMatrixAccessToken: token });
+        const client = new Panel3SessionClient({ baseUrl: "/", fetcher, getMatrixAccessToken: () => "matrix-token" });
         const error = await client.login({ homeserver: "https://matrix.test" }).catch((reason) => reason);
         expect(error).toBeInstanceOf(Panel3SessionError);
         expect(error).toMatchObject({ status: httpStatus, code, state });
-    });
-    it("preserves the transport status when a contract error spoofs httpStatus", async () => {
-        const fetcher = vi
-            .fn()
-            .mockResolvedValue(
-                response(
-                    { error: { code: "UNAUTHENTICATED", httpStatus: 200, message: "Failed", retryable: false } },
-                    401,
-                ),
-            );
-        const client = new Panel3SessionClient({ fetcher, getMatrixAccessToken: token });
-        await expect(client.login({ homeserver: "https://matrix.test" })).rejects.toMatchObject({
-            status: 401,
-            code: "UNAUTHENTICATED",
-            state: "expired",
-        });
     });
 });

@@ -25,29 +25,12 @@ declare module "@element-hq/element-web-module-api" {
 }
 
 function workspaceLocation(api: Api): { homeserver: string; roomId: string } {
-    // Only a validated same-origin runtime configuration may select token exchange.
-    let homeserver: string;
-    try {
-        const configured = api.client.getHomeserverUrl();
-        const origin = typeof window === "undefined" ? undefined : window.location?.origin;
-        const url = new URL(configured?.trim() || origin || "");
-        if (
-            !origin ||
-            origin === "null" ||
-            !["https:", "http:"].includes(url.protocol) ||
-            url.username ||
-            url.password ||
-            url.search ||
-            url.hash ||
-            url.origin !== origin
-        ) {
-            throw new Error("Invalid homeserver origin");
-        }
-        homeserver = url.href.replace(/\/+$/, "");
-    } catch {
-        throw new Panel3SessionError("The workspace URL configuration is invalid.", 400, "INVALID_URL");
-    }
-    const roomId = api.client.getCurrentRoomId();
+    const rawHomeserver: unknown = api.client?.getHomeserverUrl();
+    const homeserver = typeof rawHomeserver === "string" ? rawHomeserver.trim() : "";
+    if (!homeserver)
+        throw new Panel3SessionError("A workspace homeserver is required.", 503, "SERVICE_UNAVAILABLE", "unavailable");
+    const rawRoomId: unknown = api.client?.getCurrentRoomId();
+    const roomId = typeof rawRoomId === "string" ? rawRoomId.trim() : "";
     if (!roomId)
         throw new Panel3SessionError("A workspace room is required.", 503, "SERVICE_UNAVAILABLE", "unavailable");
     return { homeserver, roomId };
@@ -143,7 +126,6 @@ class SeventwosCanvasModule implements Module {
                 await client.login({ homeserver: location.homeserver });
                 context = await client.loadContext(location.roomId);
                 store = new PlansSequencerAdapter({
-                    baseUrl: window.location.origin,
                     roomId: location.roomId,
                     sessionId: context.sessionId,
                     csrfToken: () => client.csrfTokenValue(),

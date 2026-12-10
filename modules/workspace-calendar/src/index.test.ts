@@ -23,7 +23,7 @@ describe("WorkspaceCalendarModule", () => {
 
         await new WorkspaceCalendarModule(api as never).load();
 
-        expect(registry.list("small")).toContainEqual(
+        expect(registry.list("medium")).toContainEqual(
             expect.objectContaining({ id: "calendar", source: "workspace-calendar", label: "Calendar" }),
         );
         expect(api.createRoot).not.toHaveBeenCalled();
@@ -34,7 +34,7 @@ describe("WorkspaceCalendarModule", () => {
 
         await new WorkspaceCalendarModule(api as never).load();
 
-        expect(getCanvasTabRegistry().list("small")).toContainEqual(
+        expect(getCanvasTabRegistry().list("medium")).toContainEqual(
             expect.objectContaining({ id: "calendar", source: "workspace-calendar", label: "Calendar" }),
         );
         expect(api.createRoot).not.toHaveBeenCalled();

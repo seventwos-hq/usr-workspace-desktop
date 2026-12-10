@@ -29,6 +29,7 @@ export interface CanvasTab {
     tierGate: CanvasTier;
     icon: string;
     source: string;
+    capability: string;
     component: ComponentType<CanvasViewProps>;
 }
 const rank: Record<CanvasTier, number> = { small: 0, medium: 1, large: 2, enterprise: 3 };
@@ -42,16 +43,25 @@ function normalizeCanvasTab(tab: unknown): CanvasTab {
     if (typeof candidate.label !== "string" || !candidate.label.trim()) throw new Error("Canvas tab label is required");
     if (typeof candidate.source !== "string" || !candidate.source.trim())
         throw new Error("Canvas tab source is required");
-    if (candidate.tierGate !== "small" && candidate.tierGate !== "medium" && candidate.tierGate !== "large" && candidate.tierGate !== "enterprise")
+    if (
+        candidate.tierGate !== "small" &&
+        candidate.tierGate !== "medium" &&
+        candidate.tierGate !== "large" &&
+        candidate.tierGate !== "enterprise"
+    )
         throw new Error("Invalid canvas tier");
     if (typeof candidate.icon !== "string" || !candidate.icon.trim()) throw new Error("Canvas tab icon is required");
     if (typeof candidate.component !== "function") throw new Error("Canvas tab component is required");
+    if (typeof candidate.capability !== "string" || !candidate.capability.trim()) {
+        throw new Error("Canvas tab capability is required");
+    }
     return {
         id: candidate.id.trim(),
         label: candidate.label.trim(),
         source: candidate.source.trim(),
         tierGate: candidate.tierGate,
         icon: candidate.icon.trim(),
+        capability: candidate.capability.trim(),
         component: candidate.component,
     };
 }
@@ -62,7 +72,8 @@ function isSameCanvasTab(left: CanvasTab, right: CanvasTab): boolean {
         left.label === right.label &&
         left.source === right.source &&
         left.tierGate === right.tierGate &&
-        left.icon === right.icon
+        left.icon === right.icon &&
+        left.capability === right.capability
     );
 }
 
@@ -100,6 +111,7 @@ export class CanvasTabRegistry {
                 label: "Plans",
                 tierGate: "small",
                 icon: "plans",
+                capability: "panel3.plans",
                 component: PlansView,
             },
             {
@@ -108,6 +120,7 @@ export class CanvasTabRegistry {
                 label: "Overview",
                 tierGate: "small",
                 icon: "overview",
+                capability: "panel3.overview",
                 component: OverviewView,
             },
             {
@@ -116,6 +129,7 @@ export class CanvasTabRegistry {
                 label: "Kanban",
                 tierGate: "small",
                 icon: "board",
+                capability: "panel3.kanban",
                 component: KanbanView,
             },
             {
@@ -124,6 +138,7 @@ export class CanvasTabRegistry {
                 label: "Gantt",
                 tierGate: "small",
                 icon: "timeline",
+                capability: "panel3.gantt",
                 component: GanttView,
             },
             {
@@ -132,6 +147,7 @@ export class CanvasTabRegistry {
                 label: "Files & Memory",
                 tierGate: "small",
                 icon: "files",
+                capability: "panel3.files_memory",
                 component: FilesMemoryView,
             },
         ],
@@ -148,7 +164,11 @@ export class CanvasTabRegistry {
         if (notify) window.dispatchEvent(new CustomEvent("seventwos:canvas-tab-registered"));
         return this;
     }
-    public list(tier: CanvasTier): CanvasTab[] {
-        return [...this.tabs.values()].filter((tab) => tab.id !== "calendar" || tier !== "small").filter((tab) => rank[tab.tierGate] <= rank[tier]);
+    /** List tabs for a tier, optionally restricted to the supplied capabilities. */
+    public list(tier: CanvasTier, capabilities?: string[]): CanvasTab[] {
+        return [...this.tabs.values()]
+            .filter((tab) => tab.id !== "calendar" || tier !== "small")
+            .filter((tab) => rank[tab.tierGate] <= rank[tier])
+            .filter((tab) => !capabilities || capabilities.includes(tab.capability));
     }
 }

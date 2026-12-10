@@ -15,6 +15,7 @@ export const calendarCanvasTab: CanvasTab = {
     label: "Calendar",
     tierGate: "small",
     icon: "calendar",
+    capability: "panel3.calendar",
     component: Calendar,
 };
 class WorkspaceCalendarModule implements Module {

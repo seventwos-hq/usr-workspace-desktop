@@ -10,7 +10,11 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CanvasShell, PANEL_WIDTH_KEY, type CanvasShellProps } from "./CanvasShell";
 
-const base: CanvasShellProps = { getAccessToken: () => "token", tier: "small" };
+const base: CanvasShellProps = {
+    getAccessToken: () => "token",
+    tier: "small",
+    capabilities: ["panel3.overview", "panel3.plans", "panel3.kanban", "panel3.gantt", "panel3.files_memory"],
+};
 beforeEach(() => { localStorage.clear(); Object.defineProperty(window, "innerWidth", { value: 1280, configurable: true }); });
 
 describe("CanvasShell", () => {
@@ -37,6 +41,17 @@ describe("CanvasShell", () => {
         fireEvent.keyDown(overview, { key: "ArrowRight" });
         expect(screen.getByRole("tab", { name: "Kanban" })).toHaveFocus();
         expect(screen.getByRole("tab", { name: "Kanban" })).toHaveAttribute("aria-selected", "true");
+    });
+    it("fails closed when the server grants no view capabilities", () => {
+        render(<CanvasShell {...base} capabilities={[]} />);
+        expect(screen.getByText("No workspace views are available.")).toBeInTheDocument();
+        expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    });
+    it("shows tabs before view capabilities are available", () => {
+        const { capabilities: _capabilities, ...withoutCapabilities } = base;
+        render(<CanvasShell {...withoutCapabilities} />);
+        expect(screen.getByRole("tab", { name: "Plans" })).toBeInTheDocument();
+        expect(screen.queryByText("No workspace views are available.")).not.toBeInTheDocument();
     });
     it("updates the width limit when the viewport changes", () => {
         render(<CanvasShell {...base} />); const splitter = screen.getByRole("slider", { name: "Resize workspace canvas" });

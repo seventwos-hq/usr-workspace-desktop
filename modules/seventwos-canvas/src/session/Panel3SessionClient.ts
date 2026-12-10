@@ -98,34 +98,6 @@ const errorSchema = z.object({
     retryAfterSeconds: z.number().optional(),
 });
 
-function currentBrowserOrigin(): string {
-    try {
-        const origin = typeof window === "undefined" ? undefined : window.location?.origin;
-        if (origin && origin !== "null") return origin;
-    } catch {
-        // Fall through to a contract error rather than exposing a runtime failure.
-    }
-    throw new Panel3SessionError("The workspace URL configuration is invalid.", 400, "INVALID_URL");
-}
-function httpUrl(value: string, requiredOrigin?: string): URL {
-    let url: URL;
-    try {
-        url = new URL(value.trim());
-    } catch {
-        throw new Panel3SessionError("The workspace URL configuration is invalid.", 400, "INVALID_URL");
-    }
-    if (
-        !["https:", "http:"].includes(url.protocol) ||
-        url.username ||
-        url.password ||
-        url.search ||
-        url.hash ||
-        (requiredOrigin && url.origin !== requiredOrigin)
-    ) {
-        throw new Panel3SessionError("The workspace URL configuration is invalid.", 400, "INVALID_URL");
-    }
-    return url;
-}
 function failure(response: Response, payload: unknown): Panel3SessionError {
     const detail =
         payload && typeof payload === "object" && "error" in payload
@@ -141,10 +113,38 @@ function failure(response: Response, payload: unknown): Panel3SessionError {
             : state === "unavailable"
               ? "This workspace is unavailable."
               : "The workspace request failed.");
-    return new Panel3SessionError(message, status, detail?.code ?? "REQUEST_FAILED", state, detail?.retryable ?? false);
+    return new Panel3SessionError(message, status, detail?.code, state, detail?.retryable ?? false);
+}
+function trustedProxyBase(baseUrl: string): string | undefined {
+    if (!baseUrl) return undefined;
+    if (typeof location === "undefined") {
+        throw new Panel3SessionError("The workspace endpoint requires a browser origin.");
+    }
+    try {
+        const browserOrigin = new URL(location.origin);
+        const rootRelative = baseUrl.startsWith("/") && !baseUrl.startsWith("//");
+        const absoluteHttp = /^https?:\/\//i.test(baseUrl);
+        const target = new URL(baseUrl, browserOrigin);
+        if (
+            (!rootRelative && !absoluteHttp) ||
+            !["http:", "https:"].includes(browserOrigin.protocol) ||
+            target.origin !== browserOrigin.origin ||
+            target.username ||
+            target.password ||
+            target.search ||
+            target.hash
+        ) {
+            throw new Panel3SessionError("The workspace endpoint is not trusted.");
+        }
+        return `${target.origin}${target.pathname.replace(/\/$/, "")}`;
+    } catch (error) {
+        if (error instanceof Panel3SessionError) throw error;
+        throw new Panel3SessionError("The workspace endpoint is not trusted.");
+    }
 }
 export class Panel3SessionClient {
-    private readonly baseUrl?: URL;
+    private readonly baseUrl?: string;
+    private credentialTarget?: string;
     private readonly fetcher: NonNullable<Panel3SessionClientOptions["fetcher"]>;
     private readonly getMatrixAccessToken: Panel3SessionClientOptions["getMatrixAccessToken"];
     private readonly clientVersion: string;
@@ -156,7 +156,8 @@ export class Panel3SessionClient {
         getMatrixAccessToken,
         clientVersion = "1.0.0",
     }: Panel3SessionClientOptions) {
-        this.baseUrl = baseUrl ? httpUrl(baseUrl, currentBrowserOrigin()) : undefined;
+        this.baseUrl = trustedProxyBase(baseUrl);
+        this.credentialTarget = this.baseUrl;
         this.fetcher = fetcher;
         this.getMatrixAccessToken = getMatrixAccessToken;
         this.clientVersion = clientVersion;
@@ -168,21 +169,42 @@ export class Panel3SessionClient {
         return this.exchange(options);
     }
     private async exchange({ homeserver }: { homeserver: string }): Promise<SessionExchangeResult> {
-        const normalizedHomeserver = httpUrl(homeserver).href.replace(/\/$/, "");
+        if (!this.baseUrl) throw new Panel3SessionError("The workspace endpoint is not trusted.");
+        this.credentialTarget = this.baseUrl;
+        let homeserverUrl: URL;
+        try {
+            homeserverUrl = new URL(homeserver);
+        } catch {
+            throw new Panel3SessionError("The workspace homeserver is not trusted.");
+        }
+        const localHttp =
+            import.meta.env.DEV &&
+            homeserverUrl.protocol === "http:" &&
+            ["localhost", "127.0.0.1", "::1"].includes(homeserverUrl.hostname);
+        if ((homeserverUrl.protocol !== "https:" && !localHttp) || homeserverUrl.username || homeserverUrl.password) {
+            throw new Panel3SessionError("The workspace homeserver is not trusted.");
+        }
+        this.credentialTarget = this.baseUrl;
+        const exchangeUrl = `${this.credentialTarget}/api/session/v1/exchange`;
         const matrixAccessToken = await this.getMatrixAccessToken();
-        if (!matrixAccessToken?.trim())
+        if (!matrixAccessToken?.trim()) {
             throw new Panel3SessionError("Sign in again to open this workspace.", 401, "UNAUTHENTICATED", "expired");
+        }
         const body = {
             contractVersion: "v1",
             kind: "session.exchange.request",
             requestId: crypto.randomUUID(),
-            matrixAccessToken,
-            homeserver: normalizedHomeserver,
+            homeserver,
             client: { name: "seventwos-canvas", version: this.clientVersion },
         };
-        const payload = await this.request("/api/session/v1/exchange", { method: "POST", body: JSON.stringify(body) });
-        if (!exchangeSchema.safeParse(payload).success)
+        const payload = await this.exchangeRequest(exchangeUrl, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${matrixAccessToken}` },
+            body: JSON.stringify(body),
+        });
+        if (!exchangeSchema.safeParse(payload).success) {
             throw new Panel3SessionError("The workspace returned an invalid session.");
+        }
         const result = payload as SessionExchangeResult;
         this.exchangeResult = result;
         this.csrfToken = result.csrfToken;
@@ -235,21 +257,37 @@ export class Panel3SessionClient {
             this.csrfToken = undefined;
         }
     }
+    private async exchangeRequest(exchangeUrl: string, init: RequestInit): Promise<unknown> {
+        const headers = new Headers(init.headers);
+        headers.set("Accept", "application/json");
+        headers.set("Content-Type", "application/json");
+        let response: Response;
+        try {
+            response = await this.fetcher(exchangeUrl, { ...init, headers, credentials: "include" });
+        } catch {
+            throw new Panel3SessionError("The workspace could not connect. Check your connection and retry.");
+        }
+        return this.readResponse(response);
+    }
     private async request(path: string, init: RequestInit, csrfToken?: string, allowEmpty = false): Promise<unknown> {
         const headers = new Headers(init.headers);
         headers.set("Accept", "application/json");
         headers.set("Content-Type", "application/json");
         if (csrfToken) headers.set("X-CSRF-Token", csrfToken);
-        const baseUrl = this.baseUrl;
-        const requestUrl = baseUrl
-            ? new URL(`${baseUrl.pathname.replace(/\/$/, "")}${path}`, baseUrl.origin).href
-            : path;
+        if (!this.credentialTarget) throw new Panel3SessionError("The workspace endpoint is not trusted.");
         let response: Response;
         try {
-            response = await this.fetcher(requestUrl, { ...init, headers, credentials: "include" });
+            response = await this.fetcher(`${this.credentialTarget}${path}`, {
+                ...init,
+                headers,
+                credentials: "include",
+            });
         } catch {
             throw new Panel3SessionError("The workspace could not connect. Check your connection and retry.");
         }
+        return this.readResponse(response, allowEmpty);
+    }
+    private async readResponse(response: Response, allowEmpty = false): Promise<unknown> {
         let payload: unknown;
         try {
             payload = await response.text().then((text) => (text ? JSON.parse(text) : undefined));

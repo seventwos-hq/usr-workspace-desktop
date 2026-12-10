@@ -13,16 +13,33 @@ import { KanbanView } from "./KanbanView";
 import { GanttView } from "./GanttView";
 import { PlansView } from "./PlansView";
 
-const item = task({ id: "1", name: "Launch", assignee: "Alex", start: "2026-01-01", end: "2026-01-03", status: "In Progress", kanbanColumn: "In Progress" });
+const item = task({
+    id: "1",
+    name: "Launch",
+    assignee: "Alex",
+    start: "2026-01-01",
+    end: "2026-01-03",
+    status: "In Progress",
+    kanbanColumn: "In Progress",
+});
 
 describe("persisted plan views", () => {
     it("moves a Kanban task only after sequencer confirmation", async () => {
         let confirm!: () => void;
-        const mutate = vi.fn(() => new Promise<void>((resolve) => { confirm = resolve; }));
+        const mutate = vi.fn(
+            () =>
+                new Promise<void>((resolve) => {
+                    confirm = resolve;
+                }),
+        );
         const view = render(<KanbanView tasks={[item]} onMutate={mutate} />);
         fireEvent.change(screen.getByLabelText("Move Launch"), { target: { value: "Done" } });
         expect(screen.getByText("In Progress", { selector: "option" })).toBeInTheDocument();
-        expect(mutate).toHaveBeenCalledWith({ kind: "task.column.set", taskId: "1", kanbanColumn: "Done" } satisfies PlansMutation);
+        expect(mutate).toHaveBeenCalledWith({
+            kind: "task.column.set",
+            taskId: "1",
+            kanbanColumn: "Done",
+        } satisfies PlansMutation);
         view.rerender(<KanbanView tasks={[item]} onMutate={mutate} />);
         expect(screen.getByLabelText("Move Launch")).toHaveValue("In Progress");
         confirm();

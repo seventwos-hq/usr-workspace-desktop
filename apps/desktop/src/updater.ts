@@ -177,6 +177,17 @@ function ipcChannelSendUpdateStatus(status: boolean | string): void {
     global.mainWindow?.webContents.send("check_updates", status);
 }
 
+function redactUrlSecrets(message: string): string {
+    return message.replace(/https?:\/\/[^\s]+/g, (candidate) => {
+        try {
+            const url = new URL(candidate);
+            return `${url.origin}${url.pathname}`;
+        } catch {
+            return "[redacted URL]";
+        }
+    });
+}
+
 interface ICachedUpdate {
     releaseNotes: string;
     releaseName: string;
@@ -201,7 +212,7 @@ autoUpdater
         }
     })
     .on("error", function (error) {
-        ipcChannelSendUpdateStatus(error.message);
+        ipcChannelSendUpdateStatus(redactUrlSecrets(error.message));
     });
 
 autoUpdater.on("update-downloaded", (ev, releaseNotes, releaseName, releaseDate, updateURL) => {

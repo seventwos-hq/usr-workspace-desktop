@@ -15,14 +15,23 @@ jobs:
     timeout-minutes: 20
     env:
       PR_BASE: ${{ github.event.pull_request.base.ref }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 1
       - run: git config --global --add safe.directory "$PWD"
       - name: Verify upstream import
         run: |
-          git fetch --no-tags origin "+refs/heads/${PR_BASE}:refs/remotes/origin/${PR_BASE}"
+          git fetch --no-tags --depth=50 origin "$HEAD_SHA" "+refs/heads/${PR_BASE}:refs/remotes/origin/${PR_BASE}"
+          # Resolve against the PR head so long PR ranges cannot remain truncated.
+          while ! git merge-base "origin/${PR_BASE}" "$HEAD_SHA" >/dev/null 2>&1; do
+            if [ "$(git rev-parse --is-shallow-repository)" != "true" ]; then
+              echo "error: cannot resolve PR merge base in a complete repository" >&2
+              exit 1
+            fi
+            git fetch --no-tags --deepen=200 origin "$HEAD_SHA" "+refs/heads/${PR_BASE}:refs/remotes/origin/${PR_BASE}" || git fetch --no-tags --unshallow origin
+          done
           git show "origin/${PR_BASE}:scripts/upstream/upstream_verify.py" > "$RUNNER_TEMP/upstream_verify.py" \
             || { echo "checker not found on base branch" >&2; exit 2; }
           python3 -c '

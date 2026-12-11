@@ -5,6 +5,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 Please see LICENSE files in the repository root for full details.
 */
 
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const signingEnvironment = [
@@ -115,5 +119,98 @@ describe("electron-builder Windows signing", () => {
             certificateSha1: "ABC123",
         });
         expect(config.extraMetadata.electron_windows_cert_sn).toBe("Legacy Publisher");
+    });
+});
+
+describe("injectPackagedTrustAnchors", () => {
+    const resourceKey = createHash("sha256").update("unit test resource key").digest("hex");
+    const otherResourceKey = createHash("sha256").update("other unit test resource key").digest("hex");
+    const modelKey = createHash("sha256").update("unit test model pin key").digest("hex");
+    let appDir: string;
+
+    beforeEach(async () => {
+        appDir = await mkdtemp(path.join(tmpdir(), "s2-trust-anchor-"));
+        await mkdir(path.join(appDir, "local-inference"));
+        await mkdir(path.join(appDir, "lib"));
+        await writeFile(
+            path.join(appDir, "local-inference", "resources.json"),
+            JSON.stringify({
+                format: "s2-desktop-resources-v1",
+                modelPinPublicKey: modelKey,
+                sidecarCommit: "ddb16abece721bcde89620e486bb102dd68ed60a",
+            }),
+        );
+        await writeFile(
+            path.join(appDir, "lib", "local-inference-bridge.js"),
+            'export const PACKAGED_RESOURCE_PUBLIC_KEY = "";\nexport const PACKAGED_MODEL_PIN_PUBLIC_KEY = "";\n',
+        );
+    });
+
+    afterEach(async () => {
+        await rm(appDir, { recursive: true, force: true });
+    });
+
+    it("reads local-inference/resources.json and succeeds idempotently when both keys match", async () => {
+        const { injectPackagedTrustAnchors } = await import("../electron-builder.js");
+        const env = {
+            PACKAGED_RESOURCE_PUBLIC_KEY: resourceKey,
+            PACKAGED_MODEL_PIN_PUBLIC_KEY: modelKey,
+        };
+
+        await injectPackagedTrustAnchors(appDir, env);
+        const firstPass = await readFile(path.join(appDir, "lib", "local-inference-bridge.js"), "utf8");
+        expect(firstPass).toContain(`export const PACKAGED_RESOURCE_PUBLIC_KEY = "${resourceKey}";`);
+        expect(firstPass).toContain(`export const PACKAGED_MODEL_PIN_PUBLIC_KEY = "${modelKey}";`);
+
+        // Second pass (macOS build:universal) must succeed idempotently.
+        await injectPackagedTrustAnchors(appDir, env);
+        const secondPass = await readFile(path.join(appDir, "lib", "local-inference-bridge.js"), "utf8");
+        expect(secondPass).toBe(firstPass);
+    });
+
+    it("rejects mismatched already-injected keys, partial injections, duplicates, and placeholder keys", async () => {
+        const { injectPackagedTrustAnchors } = await import("../electron-builder.js");
+        const bundlePath = path.join(appDir, "lib", "local-inference-bridge.js");
+
+        await expect(
+            injectPackagedTrustAnchors(appDir, {
+                PACKAGED_RESOURCE_PUBLIC_KEY: "0".repeat(64),
+                PACKAGED_MODEL_PIN_PUBLIC_KEY: modelKey,
+            }),
+        ).rejects.toThrow("64 lowercase");
+
+        await injectPackagedTrustAnchors(appDir, {
+            PACKAGED_RESOURCE_PUBLIC_KEY: resourceKey,
+            PACKAGED_MODEL_PIN_PUBLIC_KEY: modelKey,
+        });
+
+        await expect(
+            injectPackagedTrustAnchors(appDir, {
+                PACKAGED_RESOURCE_PUBLIC_KEY: otherResourceKey,
+                PACKAGED_MODEL_PIN_PUBLIC_KEY: modelKey,
+            }),
+        ).rejects.toThrow("mismatched");
+
+        await writeFile(
+            bundlePath,
+            `export const PACKAGED_RESOURCE_PUBLIC_KEY = "${resourceKey}";\nexport const PACKAGED_MODEL_PIN_PUBLIC_KEY = "";\n`,
+        );
+        await expect(
+            injectPackagedTrustAnchors(appDir, {
+                PACKAGED_RESOURCE_PUBLIC_KEY: resourceKey,
+                PACKAGED_MODEL_PIN_PUBLIC_KEY: modelKey,
+            }),
+        ).rejects.toThrow("partially injected");
+
+        await writeFile(
+            bundlePath,
+            `export const PACKAGED_RESOURCE_PUBLIC_KEY = "${resourceKey}";\nexport const PACKAGED_RESOURCE_PUBLIC_KEY = "${resourceKey}";\nexport const PACKAGED_MODEL_PIN_PUBLIC_KEY = "${modelKey}";\n`,
+        );
+        await expect(
+            injectPackagedTrustAnchors(appDir, {
+                PACKAGED_RESOURCE_PUBLIC_KEY: resourceKey,
+                PACKAGED_MODEL_PIN_PUBLIC_KEY: modelKey,
+            }),
+        ).rejects.toThrow("missing or ambiguous");
     });
 });

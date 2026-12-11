@@ -288,6 +288,19 @@ jobs:
                   tenant-id: ${{ secrets.AZURE_TENANT_ID }}
                   subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
+            - name: Unpack staged local-inference resources
+              working-directory: apps/desktop
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test -f local-inference.tar
+                  rm -rf local-inference
+                  tar -xf local-inference.tar
+                  rm -f local-inference.tar
+                  test -f local-inference/s2-infer-bridge.exe
+                  test -f local-inference/models.lock
+                  test -f local-inference/resources.json
+
             - name: Build App
               working-directory: apps/desktop
               run: pnpm run build --publish never $BUILD_ARGS -w $TARGETS

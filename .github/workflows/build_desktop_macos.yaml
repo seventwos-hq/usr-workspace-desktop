@@ -122,6 +122,21 @@ jobs:
               working-directory: apps/desktop
               run: pnpm run build:native:universal
 
+            - name: Unpack staged local-inference resources
+              working-directory: apps/desktop
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test -f local-inference.tar
+                  rm -rf local-inference
+                  tar -xpf local-inference.tar
+                  rm -f local-inference.tar
+                  test -f local-inference/s2-infer-bridge
+                  test -x local-inference/s2-infer-bridge
+                  test -f local-inference/models.lock
+                  test -f local-inference/resources.json
+                  python3 -c 'import pathlib; assert all((p.stat().st_mode & 0o022) == 0 for p in pathlib.Path("local-inference").iterdir())'
+
             - name: Build unsigned app
               working-directory: apps/desktop
               run: |

@@ -76,13 +76,15 @@ jobs:
                   import { injectPackagedTrustAnchors } from "./apps/desktop/electron-builder.ts";
                   const { createHash } = await import("node:crypto");
                   const resourceKey = createHash("sha256").update("test resource key").digest("hex");
+                  const otherResourceKey = createHash("sha256").update("different resource key").digest("hex");
                   const modelKey = createHash("sha256").update("test model pin key").digest("hex");
                   const root = await mkdtemp(path.join(tmpdir(), "trust-anchor-test-"));
                   try {
                       await mkdir(path.join(root, "local-inference"));
                       await mkdir(path.join(root, "lib"));
-                      const manifest = path.join(root, "local-inference", "resources.manifest.json");
+                      const manifest = path.join(root, "local-inference", "resources.json");
                       await writeFile(manifest, JSON.stringify({
+                          format: "s2-desktop-resources-v1",
                           modelPinPublicKey: modelKey,
                           sidecarCommit: "ddb16abece721bcde89620e486bb102dd68ed60a",
                       }));
@@ -91,6 +93,10 @@ jobs:
                       await assert.rejects(injectPackagedTrustAnchors(root, {}), /PACKAGED_RESOURCE_PUBLIC_KEY/);
                       await assert.rejects(injectPackagedTrustAnchors(root, {
                           PACKAGED_RESOURCE_PUBLIC_KEY: resourceKey.toUpperCase(),
+                          PACKAGED_MODEL_PIN_PUBLIC_KEY: modelKey,
+                      }), /64 lowercase/);
+                      await assert.rejects(injectPackagedTrustAnchors(root, {
+                          PACKAGED_RESOURCE_PUBLIC_KEY: "0".repeat(64),
                           PACKAGED_MODEL_PIN_PUBLIC_KEY: modelKey,
                       }), /64 lowercase/);
                       await assert.rejects(injectPackagedTrustAnchors(root, {
@@ -105,11 +111,30 @@ jobs:
                       assert.match(injected, new RegExp(resourceKey));
                       assert.match(injected, new RegExp(modelKey));
                       assert.doesNotMatch(injected, /PUBLIC_KEY = ""/);
+                      // Repeat injection with identical keys must succeed idempotently (macOS build:universal).
+                      await injectPackagedTrustAnchors(root, {
+                          PACKAGED_RESOURCE_PUBLIC_KEY: resourceKey,
+                          PACKAGED_MODEL_PIN_PUBLIC_KEY: modelKey,
+                      });
+                      assert.equal(await readFile(bundle, "utf8"), injected);
+                      // Mismatched already-injected keys must still fail closed.
+                      await assert.rejects(injectPackagedTrustAnchors(root, {
+                          PACKAGED_RESOURCE_PUBLIC_KEY: otherResourceKey,
+                          PACKAGED_MODEL_PIN_PUBLIC_KEY: modelKey,
+                      }), /mismatched/);
+                      // Partially injected declarations must fail closed.
+                      await writeFile(bundle, `export const PACKAGED_RESOURCE_PUBLIC_KEY = "${resourceKey}";\nexport const PACKAGED_MODEL_PIN_PUBLIC_KEY = "";\n`);
+                      await assert.rejects(injectPackagedTrustAnchors(root, {
+                          PACKAGED_RESOURCE_PUBLIC_KEY: resourceKey,
+                          PACKAGED_MODEL_PIN_PUBLIC_KEY: modelKey,
+                      }), /partially injected/);
+                      // Duplicate declarations must fail closed.
+                      await writeFile(bundle, `export const PACKAGED_RESOURCE_PUBLIC_KEY = "${resourceKey}";\nexport const PACKAGED_RESOURCE_PUBLIC_KEY = "${resourceKey}";\nexport const PACKAGED_MODEL_PIN_PUBLIC_KEY = "${modelKey}";\n`);
                       await assert.rejects(injectPackagedTrustAnchors(root, {
                           PACKAGED_RESOURCE_PUBLIC_KEY: resourceKey,
                           PACKAGED_MODEL_PIN_PUBLIC_KEY: modelKey,
                       }), /missing or ambiguous/);
-                      console.log("packaged trust-anchor negative-path regressions passed");
+                      console.log("packaged trust-anchor negative-path and idempotency regressions passed");
                   } finally {
                       await rm(root, { recursive: true, force: true });
                   }
@@ -126,41 +151,42 @@ jobs:
             - name: Stage verified pinned sidecar
               shell: bash
               env:
-                  SIDECAR_URL: https://github.com/seventwos-hq/usr-sidecar/releases/download/sidecar-v0.1.4/sidecar-v0.1.4.tar.gz
-                  SIDECAR_SHA256: c18e47e6ecdd78f962c7e310abddafe03eb6f779b8bb89664b31c46271d34e
+                  # Source lives in Forgejo openclaw/s2-infer-bridge @ ddb16abece721bcde89620e486bb102dd68ed60a.
+                  # Configure repository variables once an authenticated release archive is published;
+                  # never hardcode a placeholder digest or an unpublished repository URL.
+                  SIDECAR_URL: ${{ vars.SIDECAR_URL }}
+                  SIDECAR_SHA256: ${{ vars.SIDECAR_SHA256 }}
                   PACKAGED_RESOURCE_PUBLIC_KEY: ${{ vars.PACKAGED_RESOURCE_PUBLIC_KEY }}
                   PACKAGED_MODEL_PIN_PUBLIC_KEY: ${{ vars.PACKAGED_MODEL_PIN_PUBLIC_KEY }}
               run: |
                   set -euo pipefail
-                  [[ "$PACKAGED_RESOURCE_PUBLIC_KEY" =~ ^[[:xdigit:]]{64}$ ]]
-                  [[ "$PACKAGED_RESOURCE_PUBLIC_KEY" != *[!0-9a-f]* ]]
+                  python3 scripts/release/sidecar_resources.py validate-pin
+                  [[ "$SIDECAR_SHA256" =~ ^[0-9a-f]{64}$ ]]
                   test ! -e apps/desktop/local-inference
+                  test ! -e apps/desktop/local-inference.tar
                   archive="$(mktemp)"
-                  destination="$(mktemp -d)"
+                  trap 'rm -f "$archive"' EXIT
                   curl --fail --location --silent --show-error --proto '=https' --tlsv1.2 \
                     --retry 3 --output "$archive" "$SIDECAR_URL"
                   printf '%s  %s\n' "$SIDECAR_SHA256" "$archive" | sha256sum --check --strict
-                  tar -xzf "$archive" -C "$destination"
-                  test "$(find "$destination" -mindepth 1 -maxdepth 1 | wc -l)" -eq 1
-                  test -d "$destination/local-inference"
-                  mv "$destination/local-inference" apps/desktop/local-inference
-                  python3 - <<'PY'
-                  import json
-                  from pathlib import Path
-                  root = Path("apps/desktop/local-inference")
-                  manifest = json.loads((root / "resources.manifest.json").read_text())
-                  assert manifest["format"] == "s2-desktop-resources-v1"
-                  assert manifest["sidecarCommit"] == "ddb16abece721bcde89620e486bb102dd68ed60a"
-                  assert manifest["modelPinPublicKey"] == __import__("os").environ["PACKAGED_MODEL_PIN_PUBLIC_KEY"]
-                  expected = {"sidecar", "models.lock.json", "resources.manifest.json"}
-                  assert {p.name for p in root.iterdir()} == expected
-                  for name in expected:
-                      path = root / name
-                      assert path.is_file() and not path.is_symlink()
-                  assert __import__("re").fullmatch(r"[0-9a-f]{64}", __import__("os").environ["PACKAGED_RESOURCE_PUBLIC_KEY"])
-                  PY
-                  rm -f "$archive"
-                  rm -rf "$destination"
+                  python3 scripts/release/sidecar_resources.py stage \
+                    --archive "$archive" \
+                    --output apps/desktop/local-inference.tar
+                  tar -xOf apps/desktop/local-inference.tar local-inference/resources.json | node --input-type=module -e '
+                  import { createPublicKey, verify } from "node:crypto";
+                  import { readFileSync } from "node:fs";
+                  const raw = readFileSync(0, "utf8");
+                  const { signature, ...signedPayload } = JSON.parse(raw);
+                  const pubHex = process.env.PACKAGED_RESOURCE_PUBLIC_KEY ?? "";
+                  const key = createPublicKey({
+                      key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(pubHex, "hex")]),
+                      format: "der",
+                      type: "spki",
+                  });
+                  if (!verify(null, Buffer.from(JSON.stringify(signedPayload)), key, Buffer.from(signature, "hex"))) {
+                      throw new Error("Invalid Ed25519 signature on staged local-inference/resources.json");
+                  }
+                  '
 
             - name: Generate native cache inputs
               working-directory: apps/desktop
@@ -179,7 +205,7 @@ jobs:
                   path: |
                       apps/desktop/webapp.asar
                       apps/desktop/webapp.provenance.json
-                      apps/desktop/local-inference
+                      apps/desktop/local-inference.tar
                       apps/desktop/electronVersion
                       apps/desktop/hakHash
                       apps/desktop/variant.json

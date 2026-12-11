@@ -436,4 +436,31 @@ describe("LocalInferenceSidecar", () => {
         expect(internalErr.message).toBe("local-inference:internal");
         expect(internalErr.message).not.toContain("/private/host/path");
     });
+
+    it("verifies cross-platform staged resources.json containing both s2-infer-bridge and s2-infer-bridge.exe", async () => {
+        const unixExecutable = path.join(root, "s2-infer-bridge");
+        await writeFile(unixExecutable, "signed-unix-sidecar-fixture", { mode: 0o755 });
+        await writeManifest({
+            resources: {
+                "s2-infer-bridge": createHash("sha256")
+                    .update(await readFile(unixExecutable))
+                    .digest("hex"),
+                "s2-infer-bridge.exe": createHash("sha256")
+                    .update(await readFile(executable))
+                    .digest("hex"),
+                "models.lock": createHash("sha256")
+                    .update(await readFile(modelsLock))
+                    .digest("hex"),
+            },
+        });
+
+        await expect(verifyLocalInferenceResources({ ...config, executablePath: unixExecutable })).resolves.toEqual({
+            executablePath: await realpath(unixExecutable),
+            modelsLockPath: await realpath(modelsLock),
+        });
+        await expect(verifyLocalInferenceResources(config)).resolves.toEqual({
+            executablePath: await realpath(executable),
+            modelsLockPath: await realpath(modelsLock),
+        });
+    });
 });

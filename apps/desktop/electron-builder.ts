@@ -106,15 +106,19 @@ export async function injectPackagedTrustAnchors(
     env: { PACKAGED_RESOURCE_PUBLIC_KEY?: string; PACKAGED_MODEL_PIN_PUBLIC_KEY?: string },
 ): Promise<void> {
     const root = path.join(appDir, "local-inference");
-    const manifest = JSON.parse(await fsp.readFile(path.join(root, "resources.manifest.json"), "utf8"));
+    const manifest = JSON.parse(await fsp.readFile(path.join(root, "resources.json"), "utf8"));
     const resourceKey = env.PACKAGED_RESOURCE_PUBLIC_KEY;
     const modelKey = env.PACKAGED_MODEL_PIN_PUBLIC_KEY;
     const keyPattern = /^[0-9a-f]{64}$/;
-    if (!resourceKey || !keyPattern.test(resourceKey)) {
+    const allZeroKeyPattern = /^0{64}$/;
+    if (!resourceKey || !keyPattern.test(resourceKey) || allZeroKeyPattern.test(resourceKey)) {
         throw new Error("PACKAGED_RESOURCE_PUBLIC_KEY must be exactly 64 lowercase hexadecimal characters");
     }
-    if (!modelKey || !keyPattern.test(modelKey)) {
+    if (!modelKey || !keyPattern.test(modelKey) || allZeroKeyPattern.test(modelKey)) {
         throw new Error("PACKAGED_MODEL_PIN_PUBLIC_KEY must be exactly 64 lowercase hexadecimal characters");
+    }
+    if (manifest.format !== "s2-desktop-resources-v1") {
+        throw new Error("Staged resources manifest format must be s2-desktop-resources-v1");
     }
     if (manifest.modelPinPublicKey !== modelKey) {
         throw new Error("PACKAGED_MODEL_PIN_PUBLIC_KEY does not match the verified resources manifest");
@@ -124,14 +128,38 @@ export async function injectPackagedTrustAnchors(
     }
     const bundlePath = path.join(appDir, "lib", "local-inference-bridge.js");
     let bundle = await fsp.readFile(bundlePath, "utf8");
-    for (const [name, value] of [
+    const entries = [
         ["PACKAGED_RESOURCE_PUBLIC_KEY", resourceKey],
         ["PACKAGED_MODEL_PIN_PUBLIC_KEY", modelKey],
-    ] as const) {
-        const declaration = `export const ${name} = "";`;
-        if (bundle.split(declaration).length !== 2) {
+    ] as const;
+
+    const states = entries.map(([name, value]) => {
+        const anyDeclPattern = new RegExp(`export const ${name}\\b`, "g");
+        const exactPattern = new RegExp(`export const ${name} = "([^"]*)";`, "g");
+        const anyMatches = [...bundle.matchAll(anyDeclPattern)];
+        const exactMatches = [...bundle.matchAll(exactPattern)];
+        if (anyMatches.length !== 1 || exactMatches.length !== 1) {
             throw new Error(`${name} declaration is missing or ambiguous in ${bundlePath}`);
         }
+        const currentValue = exactMatches[0][1];
+        if (currentValue === "") {
+            return { name, value, status: "empty" as const };
+        }
+        if (currentValue === value) {
+            return { name, value, status: "matched" as const };
+        }
+        throw new Error(`${name} is already injected with a mismatched value in ${bundlePath}`);
+    });
+
+    if (states.every((entry) => entry.status === "matched")) {
+        return;
+    }
+    if (!states.every((entry) => entry.status === "empty")) {
+        throw new Error(`Packaged trust-anchor declarations are partially injected in ${bundlePath}`);
+    }
+
+    for (const { name, value } of states) {
+        const declaration = `export const ${name} = "";`;
         bundle = bundle.replace(declaration, `export const ${name} = "${value}";`);
     }
     if (/export const PACKAGED_(?:RESOURCE|MODEL_PIN)_PUBLIC_KEY = "";/.test(bundle)) {

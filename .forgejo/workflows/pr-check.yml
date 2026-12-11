@@ -10,8 +10,15 @@ jobs:
   # Both job statuses are required: pr-check retains its original context while
   # lint-and-gates preserves lint/type/gates coverage in its own required status.
   lint-and-gates:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: dev-vm-heavy
-    container: node:24-bookworm
+    container:
+      image: s2internalcode7f9c2a.azurecr.io/s2-ci-node-py@sha256:29cc6c3c8bfdd4c78a00db643fd0d477052b3b69fc2d0fc03d20397e89f0269b
+      credentials:
+        username: ${{ vars.ACR_PULL_USERNAME }}
+        password: ${{ secrets.ACR_PULL_PASSWORD }}
     timeout-minutes: 40
     env:
       # registry.npmjs.org is slow/flaky from the dev VM: retry hard, fewer parallel fetches
@@ -38,8 +45,19 @@ jobs:
           restore-keys: electron-${{ runner.os }}-
       - name: Report Electron cache status
         run: echo "electron_cache_hit=${{ steps.electron-cache.outputs.cache-hit }}"
-      - run: |
-          corepack enable
+      # The golden image ships Node.js without pnpm on PATH and its bundled Corepack
+      # cannot bootstrap pnpm 12.x (it looks for bin/pnpm.cjs, but pnpm 12 ships
+      # bin/pnpm.mjs). Install the exact version pinned in devEngines with npm from a
+      # neutral directory (running npm inside the package trips EBADDEVENGINES because
+      # devEngines pins the package manager to pnpm), then invoke pnpm directly.
+      - name: Install pinned pnpm
+        run: |
+          pnpm_version="$(node -e "process.stdout.write(require('./package.json').devEngines.packageManager.version)")"
+          npm_prefix="$(cd / && npm prefix -g)"
+          ( cd / && npm install --global --no-fund --no-audit "pnpm@${pnpm_version}" )
+          echo "${npm_prefix}/bin" >> "$GITHUB_PATH"
+          export PATH="${npm_prefix}/bin:$PATH"
+          pnpm --version
           pnpm config set --location=global store-dir /tmp/pnpm-store
           pnpm install --frozen-lockfile --network-concurrency=6
       - run: pnpm lint:js
@@ -48,8 +66,15 @@ jobs:
         run: bash scripts/run_ci_gates.sh
 
   pr-check:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: dev-vm-heavy
-    container: node:24-bookworm
+    container:
+      image: s2internalcode7f9c2a.azurecr.io/s2-ci-node-py@sha256:29cc6c3c8bfdd4c78a00db643fd0d477052b3b69fc2d0fc03d20397e89f0269b
+      credentials:
+        username: ${{ vars.ACR_PULL_USERNAME }}
+        password: ${{ secrets.ACR_PULL_PASSWORD }}
     timeout-minutes: 40
     env:
       # registry.npmjs.org is slow/flaky from the dev VM: retry hard, fewer parallel fetches
@@ -76,8 +101,17 @@ jobs:
           restore-keys: electron-${{ runner.os }}-
       - name: Report Electron cache status
         run: echo "electron_cache_hit=${{ steps.electron-cache.outputs.cache-hit }}"
-      - run: |
-          corepack enable
+      # Install pinned pnpm from npm (see lint-and-gates note): the image has no pnpm
+      # on PATH and bundled Corepack cannot bootstrap pnpm 12.x. Run npm from / to avoid
+      # devEngines EBADDEVENGINES, then put the global bin on PATH.
+      - name: Install pinned pnpm
+        run: |
+          pnpm_version="$(node -e "process.stdout.write(require('./package.json').devEngines.packageManager.version)")"
+          npm_prefix="$(cd / && npm prefix -g)"
+          ( cd / && npm install --global --no-fund --no-audit "pnpm@${pnpm_version}" )
+          echo "${npm_prefix}/bin" >> "$GITHUB_PATH"
+          export PATH="${npm_prefix}/bin:$PATH"
+          pnpm --version
           pnpm config set --location=global store-dir /tmp/pnpm-store
           pnpm install --frozen-lockfile --network-concurrency=6
           # Electron downloads lazily on first import; resolve it before parallel Vitest workers.
@@ -89,32 +123,26 @@ jobs:
   # Semgrep CE (OSS CLI, no login/app/metrics). REPORT-ONLY: never fails the check.
   # Plan: propose making it blocking (drop `|| true`, use --error) after 2 weeks of reports.
   semgrep:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: dev-vm
-    container: python:3.12-bookworm
+    container:
+      image: s2internalcode7f9c2a.azurecr.io/s2-ci-node-py@sha256:29cc6c3c8bfdd4c78a00db643fd0d477052b3b69fc2d0fc03d20397e89f0269b
+      credentials:
+        username: ${{ vars.ACR_PULL_USERNAME }}
+        password: ${{ secrets.ACR_PULL_PASSWORD }}
     timeout-minutes: 20
     continue-on-error: true
     env:
-      SEMGREP_VERSION: "1.185.0"
       SEMGREP_SEND_METRICS: "off"
     steps:
-      - run: apt-get update && apt-get install -y --no-install-recommends nodejs git || true
       - uses: actions/checkout@v4
-      - name: Cache Semgrep venv
-        id: semgrep-cache
-        uses: actions/cache@v4
-        with:
-          path: /tmp/sg
-          key: ${{ runner.os }}-semgrep-${{ env.SEMGREP_VERSION }}
-      - name: Install Semgrep
-        if: steps.semgrep-cache.outputs.cache-hit != 'true'
-        run: |
-          rm -rf /tmp/sg && python3 -m venv --clear /tmp/sg
-          /tmp/sg/bin/pip install --quiet "semgrep==${SEMGREP_VERSION}"
       - name: Semgrep CE scan (report-only)
         run: |
-          /tmp/sg/bin/semgrep --version
-          /tmp/sg/bin/semgrep scan --config p/default --metrics=off --disable-version-check \
-            --jobs 1 --max-memory 1500 --timeout 20 --quiet --text --output /tmp/semgrep.txt || true
+          semgrep --version
+          semgrep scan --config p/default --metrics=off --disable-version-check \
+            --jobs 1 --max-memory 1500 --timeout 20 --error=false --quiet --text --output /tmp/semgrep.txt || true
           echo "=== Semgrep findings (report-only) ==="
           tail -n 200 /tmp/semgrep.txt || true
           grep -cE '^ +❯❯' /tmp/semgrep.txt || true

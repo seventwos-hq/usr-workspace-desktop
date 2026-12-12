@@ -50,6 +50,7 @@ import { getIconPath } from "./icon.js";
 import { getArgs } from "./args.js";
 import { type ConfigOptions, loadConfig } from "./config.js";
 import { stopLocalInferenceSidecar } from "./local-inference-bridge.js";
+import { stopWhisperService } from "./whisper.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -428,7 +429,7 @@ app.on("will-quit", (event) => {
     if (sidecarStopped) return;
     event.preventDefault();
     sidecarStopped = true;
-    void stopLocalInferenceSidecar().finally(() => app.quit());
+    void Promise.all([stopLocalInferenceSidecar(), stopWhisperService()]).finally(() => app.quit());
 });
 autoUpdater.on("before-quit-for-update", beforeQuit);
 

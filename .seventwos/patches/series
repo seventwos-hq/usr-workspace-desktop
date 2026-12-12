@@ -22,3 +22,5 @@
 0017-reject-url-control-whitespace.patch  Reject URL control whitespace before parsing
 0018-email-validator-restore.patch  Restore email validation regression coverage
 0019-panel3-session-api.patch  Expose authenticated Matrix session and active room through the host client API
+0020-audio-player-transcription.patch  Wire local whisper transcription into the audio player tile
+

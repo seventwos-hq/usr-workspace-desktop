@@ -13,6 +13,7 @@ import type { ConfigOptions } from "./config.js" with { "resolution-mode": "impo
 import type { LocalInferenceRequest, LocalInferenceStatus } from "./local-inference-bridge.js" with {
     "resolution-mode": "import",
 };
+import type { WhisperProgress, WhisperStatus } from "./whisper.js" with { "resolution-mode": "import" };
 
 // Expose only expected IPC wrapper APIs to the renderer process to avoid
 // handing out generalised messaging access.
@@ -37,6 +38,12 @@ const CHANNELS = [
     "homeserverUrl",
     "serverSupportedVersions",
     "showToast",
+    "whisper:getStatus",
+    "whisper:ensureModel",
+    "whisper:transcribe",
+    "whisper:cancel",
+    "whisper:deleteModel",
+    "whisper:progress",
 ];
 
 contextBridge.exposeInMainWorld("electron", {
@@ -88,6 +95,20 @@ contextBridge.exposeInMainWorld("electron", {
     },
     async cancelLocalInference(): Promise<void> {
         await ipcRenderer.invoke("localInference", { action: "cancel" });
+    },
+
+    whisper: {
+        getStatus: (): Promise<WhisperStatus> => ipcRenderer.invoke("whisper:getStatus"),
+        ensureModel: (): Promise<void> => ipcRenderer.invoke("whisper:ensureModel"),
+        transcribe: (wav: ArrayBuffer | Uint8Array): Promise<{ text: string }> =>
+            ipcRenderer.invoke("whisper:transcribe", wav),
+        cancel: (): Promise<void> => ipcRenderer.invoke("whisper:cancel"),
+        deleteModel: (): Promise<void> => ipcRenderer.invoke("whisper:deleteModel"),
+        onProgress: (listener: (progress: WhisperProgress) => void): (() => void) => {
+            const wrapped = (_event: IpcRendererEvent, progress: WhisperProgress): void => listener(progress);
+            ipcRenderer.on("whisper:progress", wrapped);
+            return () => ipcRenderer.removeListener("whisper:progress", wrapped);
+        },
     },
 
     async getVerifiedTheme(sessionKey?: string): Promise<unknown> {

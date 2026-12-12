@@ -118,10 +118,34 @@ def pinned_tag_at(ref: str):
         return None
 
 
-def check_allowlist(paths: list[str]) -> list[str]:
+def in_import_scope(path: str) -> bool:
+    """Paths whose content must match the pinned upstream tarball byte-for-byte.
+
+    Only the import prefixes and the import manifests are in scope. A change that
+    merely *touches* an import prefix (e.g. a feature that adds files under
+    ``packages/``) must not force unrelated local paths, such as ``apps/desktop/``,
+    to be byte-identical upstream.
+    """
+    return under_import_prefix(path) or path in IMPORT_FILES
+
+
+def check_allowlist(paths: list[str], *, importing: bool) -> list[str]:
+    """Paths in an upstream import that are outside the allowlist.
+
+    ``importing`` is whether the change as a whole is an upstream import (see
+    :func:`is_import`). A pure feature change that happens to add files under an
+    import prefix is *not* an import, so the local-only paths it also touches
+    (``apps/desktop/**``, ``scripts/**``) are simply not part of the byte-identical
+    comparison and must not be reported as allowlist violations. Once the change *is*
+    an import, every non-allowlisted path it touches is a violation, which is what
+    keeps the imported tree honest.
+    """
     # A version bump may refresh our patches in the same change; they are checked after the import.
-    return [p for p in paths if not (p.startswith(IMPORT_PREFIXES + ALLOWED_PREFIXES + (PATCH_DIR + "/",))
-                                     or p in ALLOWED_FILES)]
+    allowed = IMPORT_PREFIXES + ALLOWED_PREFIXES + (PATCH_DIR + "/",)
+    if not importing:
+        return [p for p in paths
+                if in_import_scope(p) and not (p.startswith(allowed) or p in ALLOWED_FILES)]
+    return [p for p in paths if not (p.startswith(allowed) or p in ALLOWED_FILES)]
 
 
 def download(url: str) -> bytes:
@@ -408,7 +432,7 @@ def verify_import(base: str, head: str, fetch=download, *, paths: list[str] | No
         paths = changed_paths(base, head)
     if not is_import(paths, base, head):
         return "pass: no upstream import in this change"
-    outside = check_allowlist(paths)
+    outside = check_allowlist(paths, importing=True)
     if outside:
         raise VerifyError("upstream import changes paths outside the allowlist: " + ", ".join(outside[:20]))
     if pinned_tag_at(head) != pin["tag"]:

@@ -1,0 +1,347 @@
+diff --git a/packages/shared-components/src/room/timeline/event-tile/body/AudioPlayerView/AudioPlayerView.module.css b/packages/shared-components/src/room/timeline/event-tile/body/AudioPlayerView/AudioPlayerView.module.css
+index 905719eedf..81eb08fef4 100644
+--- a/packages/shared-components/src/room/timeline/event-tile/body/AudioPlayerView/AudioPlayerView.module.css
++++ b/packages/shared-components/src/room/timeline/event-tile/body/AudioPlayerView/AudioPlayerView.module.css
+@@ -34,3 +34,16 @@
+ .error {
+     color: var(--cpd-color-text-critical-primary);
+ }
++
++.transcription {
++    margin-top: var(--cpd-space-2x);
++    font: var(--cpd-font-body-sm-regular);
++}
++
++.transcription button {
++    margin-inline-end: var(--cpd-space-2x);
++}
++
++.transcription p {
++    white-space: pre-wrap;
++}
+diff --git a/packages/shared-components/src/room/timeline/event-tile/body/AudioPlayerView/AudioPlayerView.test.tsx b/packages/shared-components/src/room/timeline/event-tile/body/AudioPlayerView/AudioPlayerView.test.tsx
+index 9fadbc76ba..c45bddbf92 100644
+--- a/packages/shared-components/src/room/timeline/event-tile/body/AudioPlayerView/AudioPlayerView.test.tsx
++++ b/packages/shared-components/src/room/timeline/event-tile/body/AudioPlayerView/AudioPlayerView.test.tsx
+@@ -5,7 +5,7 @@
+  * Please see LICENSE files in the repository root for full details.
+  */
+ 
+-import { render, screen } from "@test-utils";
++import { render, screen, waitFor } from "@test-utils";
+ import { composeStories } from "@storybook/react-vite";
+ import React from "react";
+ import userEvent from "@testing-library/user-event";
+@@ -18,10 +18,30 @@ import { MockViewModel } from "../../../../../core/viewmodel/MockViewModel.ts";
+ import { I18nContext } from "../../../../../core/i18n/i18nContext.ts";
+ import { I18nApi } from "../../../../../core/i18n/I18nApi.ts";
+ 
++function encodedWav(): ArrayBuffer {
++    const buffer = new ArrayBuffer(46);
++    const view = new DataView(buffer);
++    const bytes = new Uint8Array(buffer);
++    bytes.set(new TextEncoder().encode("RIFF"), 0);
++    view.setUint32(4, 38, true);
++    bytes.set(new TextEncoder().encode("WAVEfmt "), 8);
++    view.setUint32(16, 16, true);
++    view.setUint16(20, 1, true);
++    view.setUint16(22, 1, true);
++    view.setUint32(24, 16_000, true);
++    view.setUint32(28, 32_000, true);
++    view.setUint16(32, 2, true);
++    view.setUint16(34, 16, true);
++    bytes.set(new TextEncoder().encode("data"), 36);
++    view.setUint32(40, 2, true);
++    return buffer;
++}
++
+ const { Default, NoMediaName, NoSize, HasError } = composeStories(stories);
+ 
+ describe("AudioPlayerView", () => {
+     afterEach(() => {
++        Reflect.deleteProperty(window, "electron");
+         vi.clearAllMocks();
+     });
+ 
+@@ -53,6 +73,7 @@ describe("AudioPlayerView", () => {
+         public onKeyDown = onKeyDown;
+         public togglePlay = togglePlay;
+         public onSeekbarChange = onSeekbarChange;
++        public getAudioData?: () => Promise<ArrayBuffer>;
+     }
+ 
+     it("should attach vm methods", async () => {
+@@ -80,4 +101,64 @@ describe("AudioPlayerView", () => {
+         await user.type(screen.getByLabelText("Audio player"), "{arrowup}");
+         expect(onKeyDown).toHaveBeenCalledWith(expect.objectContaining({ key: "ArrowUp" }));
+     });
++
++    it("transcribes locally and supports cancellation", async () => {
++        const user = userEvent.setup();
++        const whisper = {
++            ensureModel: vi.fn().mockResolvedValue(undefined),
++            transcribe: vi.fn().mockResolvedValue({ text: "A local transcript" }),
++            cancel: vi.fn().mockResolvedValue(undefined),
++            onProgress: vi.fn().mockReturnValue(vi.fn()),
++        };
++        Object.assign(window, { electron: { whisper } });
++        const vm = new AudioPlayerViewModel({
++            playbackState: "stopped",
++            durationSeconds: 10,
++            playedSeconds: 0,
++            percentComplete: 0,
++            error: false,
++        });
++        vm.getAudioData = vi.fn().mockResolvedValue(encodedWav());
++        render(<AudioPlayerView vm={vm} />, {
++            wrapper: ({ children }) => <I18nContext.Provider value={new I18nApi()}>{children}</I18nContext.Provider>,
++        });
++
++        await user.click(screen.getByRole("button", { name: "Transcribe locally" }));
++        await waitFor(() => expect(screen.getByTestId("local-transcript")).toHaveTextContent("A local transcript"));
++        expect(whisper.ensureModel).toHaveBeenCalledOnce();
++        expect(whisper.transcribe).toHaveBeenCalledWith(expect.any(Uint8Array));
++
++        whisper.transcribe.mockReturnValueOnce(new Promise(() => undefined));
++        await user.click(screen.getByRole("button", { name: "Transcribe locally" }));
++        await user.click(screen.getByRole("button", { name: "Cancel" }));
++        expect(whisper.cancel).toHaveBeenCalled();
++    });
++
++    it("shows local transcription errors inline", async () => {
++        const user = userEvent.setup();
++        Object.assign(window, {
++            electron: {
++                whisper: {
++                    ensureModel: vi.fn().mockRejectedValue(new Error("Model download failed")),
++                    transcribe: vi.fn(),
++                    cancel: vi.fn().mockResolvedValue(undefined),
++                    onProgress: vi.fn().mockReturnValue(vi.fn()),
++                },
++            },
++        });
++        const vm = new AudioPlayerViewModel({
++            playbackState: "stopped",
++            durationSeconds: 10,
++            playedSeconds: 0,
++            percentComplete: 0,
++            error: false,
++        });
++        vm.getAudioData = vi.fn().mockResolvedValue(new ArrayBuffer(8));
++        render(<AudioPlayerView vm={vm} />, {
++            wrapper: ({ children }) => <I18nContext.Provider value={new I18nApi()}>{children}</I18nContext.Provider>,
++        });
++
++        await user.click(screen.getByRole("button", { name: "Transcribe locally" }));
++        await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Model download failed"));
++    });
+ });
+diff --git a/packages/shared-components/src/room/timeline/event-tile/body/AudioPlayerView/AudioPlayerView.tsx b/packages/shared-components/src/room/timeline/event-tile/body/AudioPlayerView/AudioPlayerView.tsx
+index 4311034131..46cf6112db 100644
+--- a/packages/shared-components/src/room/timeline/event-tile/body/AudioPlayerView/AudioPlayerView.tsx
++++ b/packages/shared-components/src/room/timeline/event-tile/body/AudioPlayerView/AudioPlayerView.tsx
+@@ -17,6 +17,7 @@ import { useI18n } from "../../../../../core/i18n/i18nContext";
+ import { formatBytes } from "../../../../../core/utils/FormattingUtils";
+ import { Clock } from "../../../../../audio/Clock";
+ import { SeekBar } from "../../../../../audio/SeekBar";
++import { getWhisperBridge, LocalTranscription } from "./LocalTranscription";
+ 
+ export interface AudioPlayerViewSnapshot {
+     /**
+@@ -65,6 +66,8 @@ export interface AudioPlayerViewActions {
+      * Handles changes to the seek bar.
+      */
+     onSeekbarChange: ChangeEventHandler<HTMLInputElement>;
++    /** Returns the encoded media bytes for optional desktop local transcription. */
++    getAudioData?: () => Promise<ArrayBuffer>;
+ }
+ 
+ /**
+@@ -139,6 +142,9 @@ export function AudioPlayerView({ vm }: Readonly<AudioPlayerViewProps>): JSX.Ele
+                 </Flex>
+             </MediaBody>
+             {error && <span className={styles.error}>{_t("timeline|m.audio|error_downloading_audio")}</span>}
++            {getWhisperBridge() && vm.getAudioData && (
++                <LocalTranscription getAudioData={vm.getAudioData} whisper={getWhisperBridge()!} />
++            )}
+         </>
+     );
+ }
+diff --git a/packages/shared-components/src/room/timeline/event-tile/body/AudioPlayerView/LocalTranscription.tsx b/packages/shared-components/src/room/timeline/event-tile/body/AudioPlayerView/LocalTranscription.tsx
+new file mode 100644
+index 0000000000..f7bb967728
+--- /dev/null
++++ b/packages/shared-components/src/room/timeline/event-tile/body/AudioPlayerView/LocalTranscription.tsx
+@@ -0,0 +1,118 @@
++/*
++ * Copyright 2026 Seventwos
++ *
++ * SPDX-License-Identifier: AGPL-3.0-only OR GPL-3.0-only OR LicenseRef-Element-Commercial
++ * Please see LICENSE files in the repository root for full details.
++ */
++
++import React, { useEffect, useRef, useState, type JSX } from "react";
++
++import { audioToWhisperWav } from "./audioToWhisperWav";
++import styles from "./AudioPlayerView.module.css";
++
++interface WhisperProgress {
++    type: "download";
++    received: number;
++    total?: number;
++}
++
++interface WhisperBridge {
++    ensureModel(): Promise<void>;
++    transcribe(wav: ArrayBuffer | Uint8Array): Promise<{ text: string }>;
++    cancel(): Promise<void>;
++    onProgress(listener: (progress: WhisperProgress) => void): () => void;
++}
++
++interface LocalTranscriptionProps {
++    getAudioData: () => Promise<ArrayBuffer>;
++    whisper: WhisperBridge;
++}
++
++type TranscriptionState =
++    | { kind: "idle" }
++    | { kind: "running"; progress?: WhisperProgress }
++    | { kind: "complete"; text: string }
++    | { kind: "error"; message: string };
++
++export function LocalTranscription({ getAudioData, whisper }: Readonly<LocalTranscriptionProps>): JSX.Element {
++    const [state, setState] = useState<TranscriptionState>({ kind: "idle" });
++    const cancelled = useRef(false);
++    const mounted = useRef(true);
++
++    useEffect(
++        () => () => {
++            mounted.current = false;
++            void whisper.cancel();
++        },
++        [whisper],
++    );
++
++    useEffect(() => {
++        if (state.kind !== "running") return;
++        return whisper.onProgress((progress) => {
++            if (mounted.current) setState({ kind: "running", progress });
++        });
++    }, [state.kind, whisper]);
++
++    const transcribe = async (): Promise<void> => {
++        cancelled.current = false;
++        setState({ kind: "running" });
++        try {
++            const [audio] = await Promise.all([getAudioData(), whisper.ensureModel()]);
++            if (cancelled.current) return;
++            const result = await whisper.transcribe(await audioToWhisperWav(audio));
++            if (mounted.current && !cancelled.current) setState({ kind: "complete", text: result.text });
++        } catch (error) {
++            if (mounted.current && !cancelled.current) {
++                setState({ kind: "error", message: error instanceof Error ? error.message : "Transcription failed" });
++            }
++        }
++    };
++
++    const cancel = async (): Promise<void> => {
++        cancelled.current = true;
++        setState({ kind: "idle" });
++        await whisper.cancel();
++    };
++
++    if (state.kind === "complete") {
++        return (
++            <div className={styles.transcription}>
++                <button type="button" onClick={() => void transcribe()}>
++                    Transcribe locally
++                </button>
++                <p data-testid="local-transcript">{state.text}</p>
++            </div>
++        );
++    }
++    if (state.kind === "running") {
++        const progress = state.progress;
++        const percent = progress?.total
++            ? Math.min(100, Math.round((progress.received / progress.total) * 100))
++            : undefined;
++        return (
++            <div className={styles.transcription} aria-live="polite">
++                <span>{percent === undefined ? "Transcribing locally" : `Downloading model: ${percent}%`}</span>
++                <button type="button" onClick={() => void cancel()}>
++                    Cancel
++                </button>
++            </div>
++        );
++    }
++    return (
++        <div className={styles.transcription}>
++            <button type="button" onClick={() => void transcribe()}>
++                Transcribe locally
++            </button>
++            {state.kind === "error" && (
++                <p className={styles.error} role="alert">
++                    {state.message}
++                </p>
++            )}
++        </div>
++    );
++}
++
++export function getWhisperBridge(): WhisperBridge | undefined {
++    return (window as Window & { electron?: { whisper?: WhisperBridge } }).electron?.whisper;
++}
+diff --git a/packages/shared-components/src/room/timeline/event-tile/body/AudioPlayerView/audioToWhisperWav.ts b/packages/shared-components/src/room/timeline/event-tile/body/AudioPlayerView/audioToWhisperWav.ts
+new file mode 100644
+index 0000000000..92e92f7e7c
+--- /dev/null
++++ b/packages/shared-components/src/room/timeline/event-tile/body/AudioPlayerView/audioToWhisperWav.ts
+@@ -0,0 +1,48 @@
++/*
++ * Copyright 2026 Seventwos
++ *
++ * SPDX-License-Identifier: AGPL-3.0-only OR GPL-3.0-only OR LicenseRef-Element-Commercial
++ * Please see LICENSE files in the repository root for full details.
++ */
++
++const SAMPLE_RATE = 16_000;
++
++function writeAscii(view: DataView, offset: number, value: string): void {
++    for (let index = 0; index < value.length; index++) view.setUint8(offset + index, value.charCodeAt(index));
++}
++
++/** Decode compressed audio and render a 16 kHz mono, 16-bit PCM WAV entirely in the renderer. */
++export async function audioToWhisperWav(encodedAudio: ArrayBuffer): Promise<Uint8Array> {
++    const decoder = new OfflineAudioContext(1, 1, SAMPLE_RATE);
++    const decoded = await decoder.decodeAudioData(encodedAudio.slice(0));
++    const frameCount = Math.max(1, Math.ceil(decoded.duration * SAMPLE_RATE));
++    const renderer = new OfflineAudioContext(1, frameCount, SAMPLE_RATE);
++    const source = renderer.createBufferSource();
++    source.buffer = decoded;
++    source.connect(renderer.destination);
++    source.start();
++    const mono = await renderer.startRendering();
++    const samples = mono.getChannelData(0);
++    const dataBytes = samples.length * 2;
++    const wav = new ArrayBuffer(44 + dataBytes);
++    const view = new DataView(wav);
++
++    writeAscii(view, 0, "RIFF");
++    view.setUint32(4, 36 + dataBytes, true);
++    writeAscii(view, 8, "WAVE");
++    writeAscii(view, 12, "fmt ");
++    view.setUint32(16, 16, true);
++    view.setUint16(20, 1, true);
++    view.setUint16(22, 1, true);
++    view.setUint32(24, SAMPLE_RATE, true);
++    view.setUint32(28, SAMPLE_RATE * 2, true);
++    view.setUint16(32, 2, true);
++    view.setUint16(34, 16, true);
++    writeAscii(view, 36, "data");
++    view.setUint32(40, dataBytes, true);
++    for (let index = 0; index < samples.length; index++) {
++        const sample = Math.max(-1, Math.min(1, samples[index]));
++        view.setInt16(44 + index * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
++    }
++    return new Uint8Array(wav);
++}

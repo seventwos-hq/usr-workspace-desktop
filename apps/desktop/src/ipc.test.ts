@@ -12,7 +12,7 @@ import { getConfig } from "./config.js";
 import { consumeDisplayMediaCallback } from "./displayMediaCallback.js";
 import { clearData } from "./store.js";
 
-const { ipcHandlers, mockStore, mockThemeService, send, randomArray } = vi.hoisted(() => ({
+const { ipcHandlers, mockStore, mockThemeService, send, randomArray, whisperService } = vi.hoisted(() => ({
     ipcHandlers: {} as Record<string, (...args: unknown[]) => unknown>,
     mockStore: {
         isSecretUndecryptable: vi.fn<(key: string) => Promise<boolean>>(),
@@ -29,6 +29,13 @@ const { ipcHandlers, mockStore, mockThemeService, send, randomArray } = vi.hoist
     },
     send: vi.fn(),
     randomArray: vi.fn<(len: number) => Promise<string>>(),
+    whisperService: {
+        getStatus: vi.fn(),
+        ensureModel: vi.fn(),
+        transcribe: vi.fn(),
+        cancel: vi.fn(),
+        deleteModel: vi.fn(),
+    },
 }));
 
 vi.mock("electron", () => ({
@@ -76,6 +83,10 @@ vi.mock("./displayMediaCallback.js", () => ({
     consumeDisplayMediaCallback: vi.fn(),
 }));
 vi.mock("./config.js");
+vi.mock("./whisper.js", () => ({
+    getWhisperService: () => whisperService,
+    stopWhisperService: vi.fn(),
+}));
 
 await import("./ipc.js");
 
@@ -383,6 +394,82 @@ describe("ipcCall: callDisplayMediaCallback", () => {
         await callIpc("callDisplayMediaCallback", 14, [{}]);
 
         expect(send).toHaveBeenCalledWith("ipcReply", { id: 14, reply: null });
+    });
+});
+
+describe("whisper IPC bridge", () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        const trusted = { send };
+        (global as unknown as { mainWindow: unknown }).mainWindow = { webContents: trusted };
+        whisperService.getStatus.mockResolvedValue({
+            state: "ready",
+            model: "ggml-base-q5_1.bin",
+            modelDownloaded: true,
+        });
+        whisperService.transcribe.mockResolvedValue({ text: "transcript" });
+    });
+
+    function trustedEvent() {
+        return {
+            sender: (global as unknown as { mainWindow: { webContents: unknown } }).mainWindow.webContents,
+            senderFrame: { url: "vector://vector/webapp/" },
+        };
+    }
+
+    it("routes all operations and trusts only the main window app frame", async () => {
+        const event = trustedEvent();
+        await expect(ipcHandlers["whisper:getStatus"](event)).resolves.toMatchObject({ state: "ready" });
+        await ipcHandlers["whisper:ensureModel"](event);
+        await expect(ipcHandlers["whisper:transcribe"](event, new Uint8Array([1]))).resolves.toEqual({
+            text: "transcript",
+        });
+        await ipcHandlers["whisper:cancel"](event);
+        await ipcHandlers["whisper:deleteModel"](event);
+        expect(whisperService.ensureModel).toHaveBeenCalledOnce();
+        expect(whisperService.cancel).toHaveBeenCalledOnce();
+        expect(whisperService.deleteModel).toHaveBeenCalledOnce();
+
+        expect(() => ipcHandlers["whisper:getStatus"]({ sender: {} })).toThrow("Invalid IPC sender");
+    });
+
+    it("rejects non-app frames for every operation", () => {
+        const event = { ...trustedEvent(), senderFrame: { url: "https://attacker.example/" } };
+        for (const channel of [
+            "whisper:getStatus",
+            "whisper:ensureModel",
+            "whisper:transcribe",
+            "whisper:cancel",
+            "whisper:deleteModel",
+        ]) {
+            expect(() => ipcHandlers[channel](event, new Uint8Array([1]))).toThrow("Invalid IPC sender");
+        }
+        for (const operation of Object.values(whisperService)) expect(operation).not.toHaveBeenCalled();
+    });
+
+    it("rejects non-audio payloads", () => {
+        expect(() => ipcHandlers["whisper:transcribe"](trustedEvent(), "not audio")).toThrow(
+            "Audio must be a WAV file",
+        );
+    });
+
+    it("rejects a DataView and non-Uint8 views at the boundary", () => {
+        expect(() => ipcHandlers["whisper:transcribe"](trustedEvent(), new DataView(new ArrayBuffer(4)))).toThrow(
+            "Audio must be a WAV file",
+        );
+        expect(() => ipcHandlers["whisper:transcribe"](trustedEvent(), new Int16Array([1, 2]))).toThrow(
+            "Audio must be a WAV file",
+        );
+    });
+
+    it("rejects an empty or oversized buffer before touching the service", () => {
+        expect(() => ipcHandlers["whisper:transcribe"](trustedEvent(), new Uint8Array(0))).toThrow(
+            "Audio must be a WAV file",
+        );
+        const oversized = new Uint8Array(25 * 1024 * 1024 + 1);
+        expect(() => ipcHandlers["whisper:transcribe"](trustedEvent(), oversized)).toThrow(
+            "Audio must be a WAV file",
+        );
     });
 });
 

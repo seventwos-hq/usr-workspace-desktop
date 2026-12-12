@@ -22,6 +22,7 @@ import {
     sanitizeLocalInferenceError,
     type LocalInferenceRequest,
 } from "./local-inference-bridge.js";
+import { getWhisperService } from "./whisper.js";
 
 let themeService: SeventwosThemeService | undefined;
 function getThemeService(): SeventwosThemeService {
@@ -283,6 +284,42 @@ ipcMain.handle("submitFeedback", async (ev, input: unknown) => {
     }
     return feedbackBroker.submit(input, { appVersion: app.getVersion(), platform: process.platform });
 });
+
+function getTrustedWhisperService(ev: Electron.IpcMainInvokeEvent): ReturnType<typeof getWhisperService> {
+    if (!isThemeIpcSender(ev.sender) || !isAppFrameUrl(ev.senderFrame?.url ?? "")) {
+        throw new Error("Invalid IPC sender");
+    }
+    return getWhisperService((progress) => global.mainWindow?.webContents.send("whisper:progress", progress));
+}
+
+// The renderer is a lower-trust context: reject an oversized or wrongly-typed audio payload at
+// the IPC boundary, before whisper.transcribe() (or wavBytes()) ever touches it. Structured-clone
+// already materialised the buffer, but refusing here stops it entering the WAV parser / temp file.
+const MAX_WHISPER_AUDIO_BYTES = 25 * 1024 * 1024;
+function assertWhisperAudio(input: unknown): asserts input is ArrayBuffer | Uint8Array {
+    let byteLength: number;
+    if (input instanceof ArrayBuffer) {
+        byteLength = input.byteLength;
+    } else if (input instanceof Uint8Array) {
+        byteLength = input.byteLength;
+    } else {
+        // Reject DataView and non-Uint8 typed arrays: only a plain Uint8Array view is accepted.
+        throw new Error("Audio must be a WAV file");
+    }
+    if (byteLength === 0 || byteLength > MAX_WHISPER_AUDIO_BYTES) {
+        throw new Error("Audio must be a WAV file");
+    }
+}
+
+ipcMain.handle("whisper:getStatus", (ev) => getTrustedWhisperService(ev).getStatus());
+ipcMain.handle("whisper:ensureModel", (ev) => getTrustedWhisperService(ev).ensureModel());
+ipcMain.handle("whisper:transcribe", (ev, input: unknown) => {
+    const whisper = getTrustedWhisperService(ev);
+    assertWhisperAudio(input);
+    return whisper.transcribe(input);
+});
+ipcMain.handle("whisper:cancel", (ev) => getTrustedWhisperService(ev).cancel());
+ipcMain.handle("whisper:deleteModel", (ev) => getTrustedWhisperService(ev).deleteModel());
 
 ipcMain.handle("localInference", async (ev, request: unknown) => {
     if (!isThemeIpcSender(ev.sender) || !isAppFrameUrl(ev.senderFrame?.url ?? "")) {

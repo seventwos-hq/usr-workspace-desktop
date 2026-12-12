@@ -8,10 +8,24 @@ Please see LICENSE files in the repository root for full details.
 import { type BrowserWindow } from "electron";
 
 import { type AppLocalization } from "../language-helper.js";
+import { type WhisperProgress, type WhisperStatus } from "../whisper.js";
 
 // global type extensions need to use var for whatever reason
 declare global {
     var mainWindow: BrowserWindow | null;
     var appQuitting: boolean;
     var appLocalization: AppLocalization;
+
+    interface Window {
+        electron: {
+            whisper: {
+                getStatus(): Promise<WhisperStatus>;
+                ensureModel(): Promise<void>;
+                transcribe(wav: ArrayBuffer | Uint8Array): Promise<{ text: string }>;
+                cancel(): Promise<void>;
+                deleteModel(): Promise<void>;
+                onProgress(listener: (progress: WhisperProgress) => void): () => void;
+            };
+        };
+    }
 }

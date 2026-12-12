@@ -98,6 +98,8 @@ interface StoreData {
     safeStorageBackendMigrate?: boolean;
     /** whether to open the app at login minimised, only valid when app.openAtLogin is true */
     openAtLoginMinimised: boolean;
+    /** Optional whisper.cpp model selection; defaults are hardware-aware. */
+    whisperModel?: string;
 }
 
 /**
@@ -349,6 +351,10 @@ class Store extends ElectronStore<StoreData> {
                 openAtLoginMinimised: {
                     type: "boolean",
                     default: true,
+                },
+                whisperModel: {
+                    type: "string",
+                    enum: ["ggml-base-q5_1.bin", "ggml-small-q5_1.bin"],
                 },
             },
         });

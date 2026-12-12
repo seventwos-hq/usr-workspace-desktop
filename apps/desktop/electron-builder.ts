@@ -204,6 +204,19 @@ const config: Omit<Writable<Configuration>, "electronFuses"> & {
         "build/icon.*",
         "webapp.asar",
         { from: "local-inference", to: "local-inference" },
+        ...(fs.existsSync(
+            path.join(import.meta.dirname, "whisper", process.platform === "win32" ? "whisper-cli.exe" : "whisper-cli"),
+        )
+            ? [
+                  {
+                      from: "whisper",
+                      to: "whisper",
+                      // Ship only the binary for THIS platform, so a stale cross-compiled
+                      // counterpart (e.g. whisper-cli.exe left over on macOS) is never bundled.
+                      filter: [process.platform === "win32" ? "whisper-cli.exe" : "whisper-cli"],
+                  },
+              ]
+            : []),
         {
             from: "../../LICENSE-AGPL-3.0",
             to: "LICENSE-AGPL-3.0",

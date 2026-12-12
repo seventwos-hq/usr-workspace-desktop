@@ -45,6 +45,47 @@ def make_tarball(files: dict) -> bytes:
     return buf.getvalue()
 
 
+class ImportScopeTests(unittest.TestCase):
+    """The import gate must only constrain paths that are part of the upstream import."""
+
+    mod = UV
+
+    def test_local_only_paths_are_not_allowlist_violations(self):
+        # A feature adding files under an import prefix used to flip the whole PR into
+        # import mode and then flag unrelated local apps, e.g. apps/desktop.
+        outside = self.mod.check_allowlist(
+            [
+                "packages/shared-components/src/x/New.tsx",
+                "apps/desktop/src/whisper.ts",
+                "apps/desktop/package.json",
+            ],
+            importing=False,
+        )
+        self.assertEqual(outside, [])
+
+    def test_real_import_still_rejects_local_only_paths(self):
+        # Negative path: once the change *is* an import, every non-allowlisted path it
+        # touches must be reported, including local-only apps.
+        outside = self.mod.check_allowlist(
+            ["packages/x/y.ts", "apps/desktop/src/whisper.ts", "scripts/evil.py"], importing=True
+        )
+        self.assertEqual(outside, ["apps/desktop/src/whisper.ts", "scripts/evil.py"])
+        # Allowed import prefixes and patch files never count as violations.
+        self.assertEqual(
+            self.mod.check_allowlist(["apps/web/src/index.ts", ".seventwos/patches/0001.patch"], importing=True), []
+        )
+
+    def test_in_import_scope_matches_prefixes_and_manifests_only(self):
+        self.assertTrue(self.mod.in_import_scope("apps/web/src/a.ts"))
+        self.assertTrue(self.mod.in_import_scope("packages/x/y.ts"))
+        self.assertTrue(self.mod.in_import_scope("package.json"))
+        self.assertTrue(self.mod.in_import_scope("oxlint.config.ts"))
+        self.assertFalse(self.mod.in_import_scope("apps/desktop/package.json"))
+        self.assertFalse(self.mod.in_import_scope("apps/desktop/src/ipc.ts"))
+        self.assertFalse(self.mod.in_import_scope("scripts/upstream/upstream_verify.py"))
+        self.assertFalse(self.mod.in_import_scope("patches/dependency.patch"))
+
+
 class UpstreamVerifyTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

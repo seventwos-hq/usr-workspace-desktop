@@ -39,10 +39,26 @@ const TARGETS = {
         sha256: SOURCE_SHA256,
         architecture: "x86_64",
     },
+    // The macOS release ships one universal app, so its bundled whisper-cli must be a fat
+    // binary. CMake builds a universal Mach-O directly when given both architectures.
+    "darwin-universal": {
+        archive: "b5907.tar.gz",
+        member: "build/bin/whisper-cli",
+        sha256: SOURCE_SHA256,
+        architecture: "arm64;x86_64",
+    },
     "linux-x64": {
         archive: "whisper-bin-ubuntu-x64.tar.gz",
         member: "whisper-cli",
         sha256: "a6199027fe5b4239c84171d2bca4c0ff44ec86a515494d5a39b237b212d429bd",
+    },
+    // No prebuilt Linux arm64 release: build from the same pinned source on the native runner.
+    "linux-arm64": {
+        archive: "b5907.tar.gz",
+        member: "build/bin/whisper-cli",
+        sha256: SOURCE_SHA256,
+        architecture: "aarch64",
+        platform: "linux",
     },
 } as const;
 
@@ -125,7 +141,11 @@ export async function fetchWhisper(target: Target, destination: string): Promise
                     "-B",
                     path.join(temporary, "build"),
                     "-DCMAKE_BUILD_TYPE=Release",
-                    `-DCMAKE_OSX_ARCHITECTURES=${artifact.architecture}`,
+                    // macOS needs explicit OSX architectures (and both for a universal binary);
+                    // on Linux the native runner already targets the right arch.
+                    ...("platform" in artifact && artifact.platform === "linux"
+                        ? []
+                        : [`-DCMAKE_OSX_ARCHITECTURES=${artifact.architecture}`]),
                     "-DWHISPER_BUILD_TESTS=OFF",
                     "-DWHISPER_BUILD_EXAMPLES=ON",
                     "-DWHISPER_BUILD_SERVER=OFF",

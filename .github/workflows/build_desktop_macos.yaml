@@ -137,6 +137,15 @@ jobs:
                   test -f local-inference/resources.json
                   python3 -c 'import pathlib; assert all((p.stat().st_mode & 0o022) == 0 for p in pathlib.Path("local-inference").iterdir())'
 
+            - name: Fetch whisper.cpp binary
+              working-directory: apps/desktop
+              run: |
+                  set -euo pipefail
+                  pnpm run fetch:whisper darwin-universal
+                  test -f whisper/whisper-cli
+                  # A universal app needs a fat whisper-cli; fail fast if it is single-arch.
+                  lipo -info whisper/whisper-cli | grep -q "x86_64 arm64\|arm64 x86_64"
+
             - name: Build unsigned app
               working-directory: apps/desktop
               run: |

@@ -301,6 +301,16 @@ jobs:
                   test -f local-inference/models.lock
                   test -f local-inference/resources.json
 
+            - name: Fetch whisper.cpp binary
+              working-directory: apps/desktop
+              shell: pwsh
+              run: |
+                  $target = if ("${{ inputs.arch }}" -eq "arm64") { "win-arm64" } else { "win-x64" }
+                  pnpm run fetch:whisper $target
+                  if (-not (Test-Path -PathType Leaf "whisper/whisper-cli.exe")) {
+                      throw "whisper-cli.exe missing after fetch — refusing to build a bundle without local transcription"
+                  }
+
             - name: Build App
               working-directory: apps/desktop
               run: pnpm run build --publish never $BUILD_ARGS -w $TARGETS

@@ -23,6 +23,7 @@ import {
     type LocalInferenceRequest,
 } from "./local-inference-bridge.js";
 import { getWhisperService } from "./whisper.js";
+import { trustedFactCheckUrl, validateFactCheckItem, verifyFactCheckItem } from "./factcheck.js";
 
 let themeService: SeventwosThemeService | undefined;
 function getThemeService(): SeventwosThemeService {
@@ -267,6 +268,15 @@ ipcMain.on("ipcCall", async function (_ev: IpcMainEvent, payload) {
 });
 
 ipcMain.handle("getConfig", getConfig);
+
+ipcMain.handle("factCheck:verifyItem", async (ev, raw: unknown) => {
+    if (!isThemeIpcSender(ev.sender) || !isAppFrameUrl(ev.senderFrame?.url ?? "")) {
+        throw new Error("Invalid IPC sender");
+    }
+    const item = validateFactCheckItem(raw);
+    if (!item || !trustedFactCheckUrl(item.canonical_url)) throw new TypeError("fact-check:invalid-request");
+    return verifyFactCheckItem(item);
+});
 
 const feedbackBroker = new FeedbackBroker();
 function isAppFrameUrl(url: string): boolean {

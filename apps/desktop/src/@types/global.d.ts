@@ -9,6 +9,7 @@ import { type BrowserWindow } from "electron";
 
 import { type AppLocalization } from "../language-helper.js";
 import { type WhisperProgress, type WhisperStatus } from "../whisper.js";
+import { type FactCheckItem, type FactCheckVerdict } from "../factcheck.js";
 
 // global type extensions need to use var for whatever reason
 declare global {
@@ -18,6 +19,9 @@ declare global {
 
     interface Window {
         electron: {
+            factCheck: {
+                verifyItem(item: FactCheckItem): Promise<FactCheckVerdict>;
+            };
             whisper: {
                 getStatus(): Promise<WhisperStatus>;
                 ensureModel(): Promise<void>;

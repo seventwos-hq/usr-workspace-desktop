@@ -5,6 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 Please see LICENSE files in the repository root for full details.
 */
 
+import { readFileSync } from "node:fs";
 import { expect, describe, it, beforeEach, afterEach, vi } from "vitest";
 import { desktopCapturer, nativeImage, TouchBar } from "electron";
 
@@ -12,8 +13,12 @@ import { getConfig } from "./config.js";
 import { consumeDisplayMediaCallback } from "./displayMediaCallback.js";
 import { clearData } from "./store.js";
 
-const { ipcHandlers, mockStore, mockThemeService, send, randomArray, whisperService } = vi.hoisted(() => ({
+const { ipcHandlers, mockStore, mockThemeService, send, randomArray, whisperService, factCheckVerify, exposedBridge, ipcInvoke, ipcSend } = vi.hoisted(() => ({
     ipcHandlers: {} as Record<string, (...args: unknown[]) => unknown>,
+    factCheckVerify: vi.fn(),
+    exposedBridge: {} as Record<string, unknown>,
+    ipcInvoke: vi.fn(),
+    ipcSend: vi.fn(),
     mockStore: {
         isSecretUndecryptable: vi.fn<(key: string) => Promise<boolean>>(),
         setSecret: vi.fn<(key: string, secret: string) => Promise<void>>(),
@@ -39,6 +44,8 @@ const { ipcHandlers, mockStore, mockThemeService, send, randomArray, whisperServ
 }));
 
 vi.mock("electron", () => ({
+    contextBridge: { exposeInMainWorld: vi.fn((_name: string, bridge: Record<string, unknown>) => Object.assign(exposedBridge, bridge)) },
+    ipcRenderer: { invoke: ipcInvoke, send: ipcSend, on: vi.fn(), emit: vi.fn(), removeListener: vi.fn() },
     app: { getVersion: vi.fn(() => "1.0.0"), getPath: vi.fn(() => "/tmp/theme-test") },
     autoUpdater: { getFeedURL: vi.fn() },
     desktopCapturer: { getSources: vi.fn() },
@@ -86,6 +93,10 @@ vi.mock("./config.js");
 vi.mock("./whisper.js", () => ({
     getWhisperService: () => whisperService,
     stopWhisperService: vi.fn(),
+}));
+vi.mock("./factcheck.js", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("./factcheck.js")>()),
+    verifyFactCheckItem: factCheckVerify,
 }));
 
 await import("./ipc.js");
@@ -504,5 +515,49 @@ describe("localInference IPC error sanitization", () => {
                 { action: "status" },
             ),
         ).rejects.toThrow(/^local-inference:integrity$/);
+    });
+});
+
+describe("factCheck IPC bridge", () => {
+    const item = {
+        upstream_id: "item-1",
+        canonical_url: "https://www.sec.gov/item/1",
+        canonical_title: "Official title",
+        raw_excerpt_sha256: "a".repeat(64),
+    };
+    function trustedEvent() {
+        const trusted = { send };
+        (global as unknown as { mainWindow: unknown }).mainWindow = { webContents: trusted };
+        return { sender: trusted, senderFrame: { url: "vector://vector/webapp/" } };
+    }
+    beforeEach(() => {
+        vi.clearAllMocks();
+        factCheckVerify.mockResolvedValue({ verdict: "VERIFIED_LOCAL" });
+    });
+    it("accepts a valid payload", async () => {
+        await expect(ipcHandlers["factCheck:verifyItem"](trustedEvent(), item)).resolves.toEqual({ verdict: "VERIFIED_LOCAL" });
+        expect(factCheckVerify).toHaveBeenCalledWith(item);
+    });
+    it.each([
+        null,
+        "bad",
+        { ...item, upstream_id: 4 },
+        { ...item, canonical_title: "x".repeat(100_001) },
+        { ...item, upstream_id: "x".repeat(2049) },
+        { ...item, extra: true },
+    ])("rejects malformed payload %#", async (payload) => {
+        await expect(ipcHandlers["factCheck:verifyItem"](trustedEvent(), payload)).rejects.toThrow("fact-check:invalid-request");
+        expect(factCheckVerify).not.toHaveBeenCalled();
+    });
+    it("rejects an off-allowlist domain at the IPC boundary", async () => {
+        await expect(ipcHandlers["factCheck:verifyItem"](trustedEvent(), { ...item, canonical_url: "https://evil.example/x" })).rejects.toThrow("fact-check:invalid-request");
+        expect(factCheckVerify).not.toHaveBeenCalled();
+    });
+    it("registers only the explicit channel in the preload allowlist", () => {
+        const preload = readFileSync(new URL("./preload.cts", import.meta.url), "utf8");
+        const channels = preload.match(/const CHANNELS = \[([\s\S]*?)\];/)?.[1] ?? "";
+        expect(channels).toContain('"factCheck:verifyItem"');
+        expect(channels).not.toContain('"factCheck:verifyItem:notAllowed"');
+        expect(preload).toContain("if (!CHANNELS.includes(channel))");
     });
 });

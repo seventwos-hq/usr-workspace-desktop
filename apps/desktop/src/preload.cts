@@ -14,6 +14,7 @@ import type { LocalInferenceRequest, LocalInferenceStatus } from "./local-infere
     "resolution-mode": "import",
 };
 import type { WhisperProgress, WhisperStatus } from "./whisper.js" with { "resolution-mode": "import" };
+import type { FactCheckItem, FactCheckVerdict } from "./factcheck.js" with { "resolution-mode": "import" };
 
 // Expose only expected IPC wrapper APIs to the renderer process to avoid
 // handing out generalised messaging access.
@@ -44,6 +45,7 @@ const CHANNELS = [
     "whisper:cancel",
     "whisper:deleteModel",
     "whisper:progress",
+    "factCheck:verifyItem",
 ];
 
 contextBridge.exposeInMainWorld("electron", {
@@ -85,6 +87,10 @@ contextBridge.exposeInMainWorld("electron", {
             ipcRenderer.invoke("getSupportedSettings"),
         ]);
         return { protocol, sessionId, config, supportedSettings, supportsBadgeOverlay: process.platform === "win32" };
+    },
+
+    factCheck: {
+        verifyItem: (item: FactCheckItem): Promise<FactCheckVerdict> => ipcRenderer.invoke("factCheck:verifyItem", item),
     },
 
     async localInference(request: LocalInferenceRequest): Promise<unknown> {

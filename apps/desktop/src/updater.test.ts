@@ -139,4 +139,69 @@ describe("updater", () => {
         expect(status).not.toContain("user@");
         expect(status).toContain("https://updates.example.invalid/releases.json");
     });
+
+    it("replaces unparseable URLs with a placeholder in updater errors", () => {
+        mocks.autoUpdaterHandlers.error(new Error("Bad feed https://[not-a-url"));
+
+        expect(mocks.send).toHaveBeenCalledWith("check_updates", "Bad feed [redacted URL]");
+    });
+
+    it("registers the manual update and install IPC channels", () => {
+        expect(Object.keys(mocks.ipcHandlers)).toEqual(expect.arrayContaining(["install_update", "check_updates"]));
+    });
+
+    it("flags the app as quitting before installing an update", () => {
+        (global as any).appQuitting = false;
+
+        mocks.ipcHandlers.install_update();
+
+        expect((global as any).appQuitting).toBe(true);
+        expect(mocks.autoUpdater.quitAndInstall).toHaveBeenCalledOnce();
+    });
+
+    it("forwards an available update to the renderer", () => {
+        mocks.autoUpdaterHandlers["update-available"](new Event("update-available"));
+
+        expect(mocks.send).toHaveBeenCalledWith("check_updates", true);
+    });
+
+    it("reports no update to the renderer when nothing has been downloaded", () => {
+        mocks.autoUpdaterHandlers["update-not-available"](new Event("update-not-available"));
+
+        expect(mocks.send).toHaveBeenCalledWith("check_updates", false);
+    });
+
+    it("caches a downloaded update and forwards it to the renderer", () => {
+        const releaseDate = new Date("2026-01-01T00:00:00Z");
+        const update = {
+            releaseNotes: "notes",
+            releaseName: "2.0.0",
+            releaseDate,
+            updateURL: "https://updates.example.invalid/2.0.0",
+        };
+
+        mocks.autoUpdaterHandlers["update-downloaded"](new Event("update-downloaded"), ...Object.values(update));
+
+        expect(mocks.send).toHaveBeenCalledWith("update-downloaded", update);
+    });
+
+    it("re-sends the cached download instead of checking again when an update is pending", async () => {
+        const releaseDate = new Date("2026-01-01T00:00:00Z");
+        const update = {
+            releaseNotes: "notes",
+            releaseName: "2.0.0",
+            releaseDate,
+            updateURL: "https://updates.example.invalid/2.0.0",
+        };
+        await start("https://updates.example.invalid/stable");
+        mocks.autoUpdaterHandlers["update-downloaded"](new Event("update-downloaded"), ...Object.values(update));
+        mocks.send.mockClear();
+
+        await mocks.ipcHandlers.check_updates();
+        mocks.autoUpdaterHandlers["update-not-available"](new Event("update-not-available"));
+
+        expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+        expect(mocks.send).toHaveBeenCalledWith("update-downloaded", update);
+        expect(mocks.send).toHaveBeenCalledTimes(2);
+    });
 });

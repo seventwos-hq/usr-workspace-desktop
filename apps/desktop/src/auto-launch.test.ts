@@ -44,6 +44,36 @@ beforeEach(() => {
 });
 
 describe("AutoLaunch", () => {
+    describe("getState", () => {
+        it("reports disabled when auto launch is not registered with the OS", async () => {
+            isEnabled.mockResolvedValue(false);
+            const autoLaunch = AutoLaunch.instance;
+            autoLaunch.opts.isHiddenOnLaunch = true;
+
+            await expect(autoLaunch.getState()).resolves.toBe("disabled");
+        });
+
+        it("reports minimised when enabled with a hidden launch", async () => {
+            isEnabled.mockResolvedValue(true);
+            const autoLaunch = AutoLaunch.instance;
+            autoLaunch.opts.isHiddenOnLaunch = true;
+
+            await expect(autoLaunch.getState()).resolves.toBe("minimised");
+        });
+
+        it("reports enabled when enabled without a hidden launch", async () => {
+            isEnabled.mockResolvedValue(true);
+            const autoLaunch = AutoLaunch.instance;
+            autoLaunch.opts.isHiddenOnLaunch = false;
+
+            await expect(autoLaunch.getState()).resolves.toBe("enabled");
+        });
+    });
+
+    it("returns the same instance on repeated access", () => {
+        expect(AutoLaunch.instance).toBe(AutoLaunch.instance);
+    });
+
     it.each([
         ["enabled", false, true],
         ["minimised", true, true],

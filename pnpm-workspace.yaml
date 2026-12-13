@@ -15,7 +15,7 @@ catalog:
     # typescript
     "typescript": 7.0.2
     "@typescript/native": npm:typescript@7.0.2
-    "@types/node": ts7.0
+    "@types/node": ts6.0
     # react
     react: ^19.0.0
     react-dom: ^19.0.0

@@ -32,6 +32,26 @@ describe("_t", () => {
         vi.restoreAllMocks();
     });
 
+    it("should reject prototype-chain keys without translating or polluting Object.prototype", () => {
+        const dangerousKey = "__proto__.polluted" as Parameters<typeof _t>[0];
+
+        expect(_t(dangerousKey, { count: 2 })).toBe(dangerousKey);
+        expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+        expect(counterpart.translate).not.toHaveBeenCalled();
+        expect(console.warn).toHaveBeenCalledWith(
+            "Blocked translation key containing a prototype-chain segment: __proto__.polluted",
+        );
+    });
+
+    it("should reject prototype-chain keys using the '|' separator (counterpart split)", () => {
+        for (const dangerousKey of ["foo|__proto__", "__proto__|x", "a|constructor|x", "a.b|prototype"]) {
+            const k = dangerousKey as Parameters<typeof _t>[0];
+            expect(_t(k, { count: 1 })).toBe(dangerousKey);
+        }
+        expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+        expect(counterpart.translate).not.toHaveBeenCalled();
+    });
+
     it("should translate a key with no variables", () => {
         expect(_t(KEY)).toBe(`T:${KEY}`);
         expect(counterpart.translate).toHaveBeenCalledTimes(1);

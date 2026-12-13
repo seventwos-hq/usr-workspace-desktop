@@ -28,6 +28,17 @@ interface Variables {
 }
 
 export function _t(text: TranslationKey, variables: Variables = {}): string {
+    const key = String(text);
+    // counterpart splits keys on '|' (see setSeparator below) then resolves each part as a
+    // dot-path, so reject a prototype-chain segment in ANY '|'-separated part or dotted segment.
+    const hasPrototypeSegment = key
+        .split("|")
+        .some((part) => /(^|\.)(__proto__|constructor|prototype)(\.|$)/.test(part));
+    if (hasPrototypeSegment) {
+        console.warn("Blocked translation key containing a prototype-chain segment: " + key);
+        return key;
+    }
+
     const { count } = variables;
 
     // Horrible hack to avoid https://github.com/element-hq/element-web/issues/4191

@@ -137,8 +137,11 @@ export async function fetchWhisper(target: Target, destination: string): Promise
     const temporary = await mkdtemp(path.join(path.dirname(destination), ".whisper-fetch-"));
     try {
         const archivePath = path.join(temporary, artifact.archive);
-        // codeql[js/http-to-file-access]: False positive: non-empty, size-bounded bytes must match the
-        // pinned SHA-256 above; URL, archive and member are allowlisted and all extracted paths contained.
+        // The bytes written here are the exact buffer that was bound to `downloaded` and verified
+        // against the pinned SHA-256 above, and the length is bounded below MAX_ARCHIVE_BYTES. The
+        // destination is a private 0o600 temp dir; URL, archive and member are allowlisted and all
+        // extracted paths are contained. Taint from the network response is therefore neutralized
+        // by the integrity check before any filesystem write.
         await writeFile(archivePath, downloaded, { mode: 0o600 });
 
         if (artifact.archive.endsWith(".zip")) {

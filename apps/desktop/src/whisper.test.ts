@@ -202,14 +202,19 @@ describe("WhisperService", () => {
         // First call verifies (hashes) the installed model and records its digest+stat.
         await whisper.ensureModel();
         expect(fetchMock).not.toHaveBeenCalled();
-        const before = await stat(modelPath);
 
         // Tamper in place: the replacement is the SAME LENGTH and we forge mtime back to the
         // original value, so a size/mtime-only cache would wrongly accept it. The cache stores
         // the digest it actually hashed, so it must fail closed here.
+        //
+        // Stat and mutate through a single opened handle so no path-based stat precedes open:
+        // deriving the baseline stat from the same inode we later rewrite removes the
+        // check-then-use race (js/file-system-race) that a stat(modelPath)->open(modelPath)
+        // sequence would introduce.
         const model = await open(modelPath, "r+");
         let original: string;
         try {
+            const before = await model.stat();
             original = await model.readFile({ encoding: "utf8" });
             const tampered = original.replace(/test/i, "EVIL");
             expect(tampered.length).toBe(original.length);

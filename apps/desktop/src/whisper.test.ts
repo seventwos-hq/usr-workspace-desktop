@@ -6,7 +6,7 @@ Please see LICENSE files in the repository root for full details.
 
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
@@ -175,7 +175,9 @@ describe("WhisperService", () => {
         // Regression: ensureModel() used to verify/rm `destination` before checking the
         // in-flight promise, so a concurrent caller could delete a download mid-flight.
         let release!: () => void;
-        const gate = new Promise<void>((resolve) => { release = resolve; });
+        const gate = new Promise<void>((resolve) => {
+            release = resolve;
+        });
         fetchMock.mockImplementation(async () => {
             await gate;
             return new Response("test model", { status: 200 });
@@ -205,18 +207,31 @@ describe("WhisperService", () => {
         // Tamper in place: the replacement is the SAME LENGTH and we forge mtime back to the
         // original value, so a size/mtime-only cache would wrongly accept it. The cache stores
         // the digest it actually hashed, so it must fail closed here.
-        const original = await readFile(modelPath, "utf8");
-        const tampered = original.replace(/test/i, "EVIL");
-        expect(tampered.length).toBe(original.length);
-        await writeFile(modelPath, tampered);
-        await utimes(modelPath, before.atime, before.mtime);
+        const model = await open(modelPath, "r+");
+        let original: string;
+        try {
+            original = await model.readFile({ encoding: "utf8" });
+            const tampered = original.replace(/test/i, "EVIL");
+            expect(tampered.length).toBe(original.length);
+            // Keep all tamper operations on one opened inode. Reopening modelPath after the size /
+            // mtime checks would make these test steps themselves vulnerable to js/file-system-race.
+            await model.write(tampered, 0, "utf8");
+            await model.utimes(before.atime, before.mtime);
+        } finally {
+            await model.close();
+        }
 
         fetchMock.mockResolvedValue(new Response(original, { status: 200 }));
         await whisper.ensureModel();
 
         // Verification failed, so exactly one re-download restored the good bytes.
         expect(fetchMock).toHaveBeenCalledOnce();
-        await expect(readFile(modelPath, "utf8")).resolves.toBe(original);
+        const restored = await open(modelPath, "r");
+        try {
+            await expect(restored.readFile({ encoding: "utf8" })).resolves.toBe(original);
+        } finally {
+            await restored.close();
+        }
     });
 
     it("does not let a request for a different model join an in-flight download", async () => {

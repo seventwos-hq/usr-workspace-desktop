@@ -116,11 +116,18 @@ describe("fetch-whisper tar entry filter", () => {
 describe("fetch-whisper download integrity", () => {
     it("rejects a payload whose SHA-256 does not match the pinned manifest", async () => {
         const originalFetch = globalThis.fetch;
+        let requested = "";
         // 32 bytes of zeroes will not match any pinned target hash.
-        globalThis.fetch = async () => new Response(new Uint8Array(32), { status: 200 });
+        globalThis.fetch = async (input) => {
+            requested = input instanceof Request ? input.url : String(input);
+            return new Response(new Uint8Array(32), { status: 200 });
+        };
         const dir = await mkdtemp(path.join(tmpdir(), ".whisper-dl-"));
         try {
             await expect(fetchWhisper("linux-x64", path.join(dir, "whisper-cli"))).rejects.toThrow(/SHA-256 mismatch/);
+            expect(requested).toBe(
+                "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-ubuntu-x64.tar.gz",
+            );
             // No output file should have been produced after a rejected download.
             await expect(readFile(path.join(dir, "whisper-cli"))).rejects.toThrow(/ENOENT/);
         } finally {
@@ -140,4 +147,43 @@ describe("fetch-whisper download integrity", () => {
             await rm(dir, { recursive: true, force: true });
         }
     });
+
+    it("rejects an oversized declared payload before reading its body", async () => {
+        const originalFetch = globalThis.fetch;
+        globalThis.fetch = async () =>
+            new Response(new Uint8Array(0), {
+                status: 200,
+                headers: { "Content-Length": String(128 * 1024 * 1024 + 1) },
+            });
+        const dir = await mkdtemp(path.join(tmpdir(), ".whisper-dl-"));
+        try {
+            await expect(fetchWhisper("linux-x64", path.join(dir, "whisper-cli"))).rejects.toThrow(
+                /exceeds the 128 MiB limit/,
+            );
+            await expect(readFile(path.join(dir, "whisper-cli"))).rejects.toThrow(/ENOENT/);
+        } finally {
+            globalThis.fetch = originalFetch;
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
+
+    it.each(["https://evil.invalid/payload", "linux-x64; touch pwned", "../linux-x64"])(
+        "rejects untrusted target input without fetching or executing: %s",
+        async (target) => {
+            const originalFetch = globalThis.fetch;
+            let called = false;
+            globalThis.fetch = async () => {
+                called = true;
+                return new Response(new Uint8Array(0), { status: 200 });
+            };
+            try {
+                await expect(
+                    fetchWhisper(target as Parameters<typeof fetchWhisper>[0], path.join(tmpdir(), "whisper-cli")),
+                ).rejects.toThrow(/Unsupported Whisper target/);
+                expect(called).toBe(false);
+            } finally {
+                globalThis.fetch = originalFetch;
+            }
+        },
+    );
 });

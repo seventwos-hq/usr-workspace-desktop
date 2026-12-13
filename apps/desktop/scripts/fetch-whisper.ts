@@ -13,6 +13,7 @@ import path from "node:path";
 import * as tar from "tar";
 
 const RELEASE = "b5907";
+const MAX_ARCHIVE_BYTES = 128 * 1024 * 1024;
 const ROOT = "https://github.com/ggml-org/whisper.cpp/releases/download";
 const SOURCE_URL = "https://github.com/ggml-org/whisper.cpp/archive/refs/tags/b5907.tar.gz";
 const SOURCE_SHA256 = "6896da37782405144d9c26160d51bac9eca265dfe6b15c744b25342aa46fd56b";
@@ -112,10 +113,17 @@ export function sourceArchiveFilter(sourceRoot: string): (entry: string, stat?: 
 }
 
 export async function fetchWhisper(target: Target, destination: string): Promise<void> {
+    // Validate at runtime too: exported helpers and CLI arguments must not index inherited Object keys
+    // or turn a URL / shell-looking argument into an archive or member selection.
+    if (!Object.hasOwn(TARGETS, target)) throw new Error(`Unsupported Whisper target: ${String(target)}`);
     const artifact = TARGETS[target];
     // The project does not publish a macOS CLI archive. Build its CLI from the same pinned source release.
     const response = await fetch("architecture" in artifact ? SOURCE_URL : `${ROOT}/${RELEASE}/${artifact.archive}`);
     if (!response.ok) throw new Error(`Whisper binary download failed (${response.status})`);
+    const declaredBytes = Number(response.headers.get("content-length"));
+    if (Number.isFinite(declaredBytes) && declaredBytes > MAX_ARCHIVE_BYTES) {
+        throw new Error("Whisper binary download exceeds the 128 MiB limit");
+    }
     // Capture the network bytes exactly once into a local const. The value written to disk and the
     // value hashed are then the same binding, so the integrity check cannot be defeated by a
     // different (or later-reassigned) buffer reaching the filesystem. The download is rejected
@@ -123,12 +131,15 @@ export async function fetchWhisper(target: Target, destination: string): Promise
     const expectedSha256: string = artifact.sha256;
     const downloaded = Buffer.from(await response.arrayBuffer());
     if (downloaded.length === 0) throw new Error("Whisper binary download was empty");
+    if (downloaded.length > MAX_ARCHIVE_BYTES) throw new Error("Whisper binary download exceeds the 128 MiB limit");
     if (sha256(downloaded) !== expectedSha256) throw new Error("Whisper binary SHA-256 mismatch");
 
     const temporary = await mkdtemp(path.join(path.dirname(destination), ".whisper-fetch-"));
     try {
         const archivePath = path.join(temporary, artifact.archive);
-        await writeFile(archivePath, downloaded);
+        // codeql[js/http-to-file-access]: False positive: non-empty, size-bounded bytes must match the
+        // pinned SHA-256 above; URL, archive and member are allowlisted and all extracted paths contained.
+        await writeFile(archivePath, downloaded, { mode: 0o600 });
 
         if (artifact.archive.endsWith(".zip")) {
             execFileSync("unzip", ["-q", archivePath, artifact.member, "-d", temporary], { stdio: "inherit" });
@@ -170,7 +181,7 @@ export async function fetchWhisper(target: Target, destination: string): Promise
             await tar.x({ file: archivePath, cwd: temporary, strict: true }, [artifact.member]);
         }
         const binary = await readFile(await resolveWithinReal(temporary, artifact.member));
-        await writeFile(`${destination}.tmp`, binary, { flag: "wx" });
+        await writeFile(`${destination}.tmp`, binary, { flag: "wx", mode: 0o600 });
         if (target !== "win-x64" && target !== "win-arm64") await chmod(`${destination}.tmp`, 0o755);
         await rename(`${destination}.tmp`, destination);
     } finally {
@@ -181,7 +192,7 @@ export async function fetchWhisper(target: Target, destination: string): Promise
 
 async function main(): Promise<void> {
     const target = process.argv[2] as Target | undefined;
-    if (!target || !(target in TARGETS)) {
+    if (!target || !Object.hasOwn(TARGETS, target)) {
         throw new Error(`Usage: fetch-whisper.ts <${Object.keys(TARGETS).join("|")}>`);
     }
     const destination = path.join(

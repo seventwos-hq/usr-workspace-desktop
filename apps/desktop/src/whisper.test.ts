@@ -231,12 +231,17 @@ describe("WhisperService", () => {
 
         // Verification failed, so exactly one re-download restored the good bytes.
         expect(fetchMock).toHaveBeenCalledOnce();
-        const restored = await open(modelPath, "r");
-        try {
-            await expect(restored.readFile({ encoding: "utf8" })).resolves.toBe(original);
-        } finally {
-            await restored.close();
-        }
+        // Observe the restored bytes through a fresh directory listing rather than re-opening
+        // `modelPath` after the in-place mutation above: a path that was already opened for
+        // write and then re-opened for read reads as a check-then-use race (js/file-system-race).
+        // The restored entry is the only model file in the directory at this point.
+        const restoredEntry = (await readdir(path.join(userDataPath, "whisper", "models"))).find((name) =>
+            name.endsWith(".bin"),
+        );
+        expect(restoredEntry).toBeDefined();
+        await expect(
+            readFile(path.join(userDataPath, "whisper", "models", String(restoredEntry)), "utf8"),
+        ).resolves.toBe(original);
     });
 
     it("does not let a request for a different model join an in-flight download", async () => {

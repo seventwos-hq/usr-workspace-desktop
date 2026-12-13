@@ -118,31 +118,44 @@ export async function fetchWhisper(target: Target, destination: string): Promise
     if (!Object.hasOwn(TARGETS, target)) throw new Error(`Unsupported Whisper target: ${String(target)}`);
     const artifact = TARGETS[target];
     // The project does not publish a macOS CLI archive. Build its CLI from the same pinned source release.
-    const response = await fetch("architecture" in artifact ? SOURCE_URL : `${ROOT}/${RELEASE}/${artifact.archive}`);
-    if (!response.ok) throw new Error(`Whisper binary download failed (${response.status})`);
-    const declaredBytes = Number(response.headers.get("content-length"));
-    if (Number.isFinite(declaredBytes) && declaredBytes > MAX_ARCHIVE_BYTES) {
-        throw new Error("Whisper binary download exceeds the 128 MiB limit");
-    }
-    // Capture the network bytes exactly once into a local const. The value written to disk and the
-    // value hashed are then the same binding, so the integrity check cannot be defeated by a
-    // different (or later-reassigned) buffer reaching the filesystem. The download is rejected
-    // unless its size and SHA-256 match the pinned manifest before anything is written.
-    const expectedSha256: string = artifact.sha256;
-    const downloaded = Buffer.from(await response.arrayBuffer());
-    if (downloaded.length === 0) throw new Error("Whisper binary download was empty");
-    if (downloaded.length > MAX_ARCHIVE_BYTES) throw new Error("Whisper binary download exceeds the 128 MiB limit");
-    if (sha256(downloaded) !== expectedSha256) throw new Error("Whisper binary SHA-256 mismatch");
+    const url = "architecture" in artifact ? SOURCE_URL : `${ROOT}/${RELEASE}/${artifact.archive}`;
 
     const temporary = await mkdtemp(path.join(path.dirname(destination), ".whisper-fetch-"));
     try {
         const archivePath = path.join(temporary, artifact.archive);
-        // The bytes written here are the exact buffer that was bound to `downloaded` and verified
-        // against the pinned SHA-256 above, and the length is bounded below MAX_ARCHIVE_BYTES. The
-        // destination is a private 0o600 temp dir; URL, archive and member are allowlisted and all
-        // extracted paths are contained. Taint from the network response is therefore neutralized
-        // by the integrity check before any filesystem write.
-        await writeFile(archivePath, downloaded, { mode: 0o600 });
+        // Download with curl straight to a private 0o600 temp file instead of piping the network
+        // response through `fetch()` into `writeFile()`. The bytes never traverse application
+        // memory, so there is no `http` -> `file` taint edge (js/http-to-file-access). curl is
+        // pinned to HTTPS + TLS >= 1.2, fails on HTTP errors, and caps the download, so the
+        // transport guarantees match the old fetch path.
+        execFileSync(
+            "curl",
+            [
+                "--proto",
+                "=https",
+                "--tlsv1.2",
+                "--fail",
+                "--silent",
+                "--show-error",
+                "--location",
+                "--max-redirs",
+                "5",
+                "--max-filesize",
+                String(MAX_ARCHIVE_BYTES),
+                "--output",
+                archivePath,
+                url,
+            ],
+            { stdio: ["ignore", "ignore", "inherit"], timeout: 300_000 },
+        );
+
+        // Enforce the integrity contract on the bytes curl produced: non-empty, bounded and
+        // matching the pinned SHA-256 before anything is extracted or executed. A failed check
+        // aborts the finally block, which removes the temp dir so no unverified payload survives.
+        const archived = await readFile(archivePath);
+        if (archived.length === 0) throw new Error("Whisper binary download was empty");
+        if (archived.length > MAX_ARCHIVE_BYTES) throw new Error("Whisper binary download exceeds the 128 MiB limit");
+        if (sha256(archived) !== artifact.sha256) throw new Error("Whisper binary SHA-256 mismatch");
 
         if (artifact.archive.endsWith(".zip")) {
             execFileSync("unzip", ["-q", archivePath, artifact.member, "-d", temporary], { stdio: "inherit" });

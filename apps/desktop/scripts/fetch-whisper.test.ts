@@ -7,11 +7,11 @@ Please see LICENSE files in the repository root for full details.
 
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { resolveWithin, resolveWithinReal, sourceArchiveFilter } from "./fetch-whisper.js";
+import { fetchWhisper, resolveWithin, resolveWithinReal, sourceArchiveFilter } from "./fetch-whisper.js";
 
 // The extraction path feeds a CMake configure/build, so containment is a security boundary:
 // archive members must never be able to steer us outside the temporary download directory.
@@ -107,5 +107,37 @@ describe("fetch-whisper tar entry filter", () => {
         expect(filter("whisper.cpp-b5907/link", { type: "SymbolicLink" })).toBe(false);
         // a hardlink whose linkpath escapes must never be extracted
         expect(filter("whisper.cpp-b5907/hard", { type: "Link" })).toBe(false);
+    });
+});
+
+// The download path must reject tampered bytes before anything reaches the filesystem. This is
+// the negative path for the body-to-disk sink: a mismatch between the fetched payload and the
+// pinned manifest hash has to abort the write, not merely warn.
+describe("fetch-whisper download integrity", () => {
+    it("rejects a payload whose SHA-256 does not match the pinned manifest", async () => {
+        const originalFetch = globalThis.fetch;
+        // 32 bytes of zeroes will not match any pinned target hash.
+        globalThis.fetch = async () => new Response(new Uint8Array(32), { status: 200 });
+        const dir = await mkdtemp(path.join(tmpdir(), ".whisper-dl-"));
+        try {
+            await expect(fetchWhisper("linux-x64", path.join(dir, "whisper-cli"))).rejects.toThrow(/SHA-256 mismatch/);
+            // No output file should have been produced after a rejected download.
+            await expect(readFile(path.join(dir, "whisper-cli"))).rejects.toThrow(/ENOENT/);
+        } finally {
+            globalThis.fetch = originalFetch;
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
+
+    it("rejects an empty payload before hashing", async () => {
+        const originalFetch = globalThis.fetch;
+        globalThis.fetch = async () => new Response(new Uint8Array(0), { status: 200 });
+        const dir = await mkdtemp(path.join(tmpdir(), ".whisper-dl-"));
+        try {
+            await expect(fetchWhisper("linux-x64", path.join(dir, "whisper-cli"))).rejects.toThrow(/empty/);
+        } finally {
+            globalThis.fetch = originalFetch;
+            await rm(dir, { recursive: true, force: true });
+        }
     });
 });

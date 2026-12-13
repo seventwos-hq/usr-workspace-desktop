@@ -116,13 +116,20 @@ export async function fetchWhisper(target: Target, destination: string): Promise
     // The project does not publish a macOS CLI archive. Build its CLI from the same pinned source release.
     const response = await fetch("architecture" in artifact ? SOURCE_URL : `${ROOT}/${RELEASE}/${artifact.archive}`);
     if (!response.ok) throw new Error(`Whisper binary download failed (${response.status})`);
-    const archive = new Uint8Array(await response.arrayBuffer());
-    if (sha256(archive) !== artifact.sha256) throw new Error("Whisper binary SHA-256 mismatch");
+    // Capture the network bytes exactly once into a local const. The value written to disk and the
+    // value hashed are then the same binding, so the integrity check cannot be defeated by a
+    // different (or later-reassigned) buffer reaching the filesystem. The download is rejected
+    // unless its size and SHA-256 match the pinned manifest before anything is written.
+    const expectedSha256: string = artifact.sha256;
+    const downloaded = Buffer.from(await response.arrayBuffer());
+    if (downloaded.length === 0) throw new Error("Whisper binary download was empty");
+    if (sha256(downloaded) !== expectedSha256) throw new Error("Whisper binary SHA-256 mismatch");
 
     const temporary = await mkdtemp(path.join(path.dirname(destination), ".whisper-fetch-"));
     try {
         const archivePath = path.join(temporary, artifact.archive);
-        await writeFile(archivePath, archive);
+        await writeFile(archivePath, downloaded);
+
         if (artifact.archive.endsWith(".zip")) {
             execFileSync("unzip", ["-q", archivePath, artifact.member, "-d", temporary], { stdio: "inherit" });
         } else if ("architecture" in artifact) {

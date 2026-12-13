@@ -1,0 +1,16 @@
+fix(desktop): correct raw-text and declaration handling in htmlToText
+
+Address review findings on the new tokenizer:
+
+- Match raw-text open tags (script/style) case-insensitively AND require a
+  tag-name boundary, so <scripture>/<stylesheet> are ordinary stripped tags
+  rather than raw-text elements whose close tag is never found.
+- Close raw-text bodies case-insensitively and tolerate whitespace or
+  attributes before the closing angle (</SCRIPT>, </script >), so trailing
+  page text is no longer discarded.
+- Strip markup declarations (doctype, comments, processing instructions)
+  entirely, matching legacy behaviour, including a doctype with an internal
+  [... ] subset, so ordinary pages keep identical excerpt hashes.
+
+Add regression tests: uppercase/split close tags, script-prefixed tag names,
+and doctype (plain and subset) stripping.

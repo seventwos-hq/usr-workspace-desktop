@@ -1,3 +1,12 @@
+# The root manifest is a byte-identical import of the pinned upstream bundle
+# (see .seventwos/upstream-pin.json and scripts/upstream/upstream_verify.py), so the
+# dependencies declared with a fixed version there cannot be bumped independently: the
+# import check requires package.json to match the pinned tarball exactly. Dependabot
+# bumps for those packages always end in ERR_PNPM_PATCH_FAILED or a content mismatch.
+# They are ignored here; upstream dependency versions only move when the pin is
+# re-pinned. Catalog-backed dependencies (declared as "catalog:" in the manifest, e.g.
+# nx, vite, @types/node) still update normally, because only pnpm-workspace.yaml and
+# the lockfile change for those.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -11,6 +20,26 @@ updates:
         update-types:
           - minor
           - patch
+    ignore:
+      # Fixed-version dependencies in the upstream-pinned root manifest.
+      - dependency-name: "@action-validator/cli"
+      - dependency-name: "@action-validator/core"
+      - dependency-name: "@nx-tools/nx-container"
+      - dependency-name: "@types/node"
+      - dependency-name: "cronstrue"
+      - dependency-name: "eslint-plugin-react-web-api"
+      - dependency-name: "eslint-plugin-storybook"
+      - dependency-name: "husky"
+      - dependency-name: "knip"
+      - dependency-name: "lint-staged"
+      - dependency-name: "lodash"
+      - dependency-name: "mermaid"
+      - dependency-name: "minimist"
+      - dependency-name: "oxfmt"
+      - dependency-name: "oxlint-tsgolint"
+      - dependency-name: "vitepress"
+      - dependency-name: "vitepress-plugin-mermaid"
+      - dependency-name: "yaml"
 
   - package-ecosystem: github-actions
     directory: "/"

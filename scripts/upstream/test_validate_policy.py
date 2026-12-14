@@ -380,6 +380,62 @@ class ValidatePolicyTests(unittest.TestCase):
         }
 
 
+class DependabotScopeTests(unittest.TestCase):
+    """Dependabot must not bump dependencies the upstream pin fixes in package.json.
+
+    The root manifest is a byte-identical import of the pinned upstream bundle, checked
+    by ``upstream_verify.py``. Dependencies declared there with a fixed version can only
+    change when the pin is re-pinned, so a Dependabot bump for them cannot land. This
+    keeps the ignore list exactly in sync with the manifest: every fixed-version
+    dependency must be ignored, and catalog-backed ones must stay eligible.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        import yaml
+
+        root = Path(__file__).resolve().parents[2]
+        cls.manifest = json.loads((root / "package.json").read_text(encoding="utf-8"))
+        cls.config = yaml.safe_load((root / ".github/dependabot.yml").read_text(encoding="utf-8"))
+
+    @classmethod
+    def fixed_version_dependencies(cls) -> set[str]:
+        """Dependencies pinned to a concrete version in the manifest (not catalog:/workspace:/git)."""
+        fixed: set[str] = set()
+        for section in ("dependencies", "devDependencies"):
+            for name, spec in (cls.manifest.get(section) or {}).items():
+                spec = str(spec)
+                if spec.startswith(("catalog:", "workspace:", "github:", "file:", "link:")):
+                    continue
+                fixed.add(name)
+        return fixed
+
+    def update_for(self, ecosystem: str) -> dict:
+        for update in self.config["updates"]:
+            if update["package-ecosystem"] == ecosystem and update["directory"] == "/":
+                return update
+        raise AssertionError(f"no root {ecosystem} update entry")
+
+    def test_every_fixed_version_dependency_is_ignored(self) -> None:
+        ignored = {entry["dependency-name"] for entry in self.update_for("npm").get("ignore", [])}
+        missing = self.fixed_version_dependencies() - ignored
+        self.assertFalse(
+            missing,
+            f"fixed-version dependencies must be ignored by Dependabot: {sorted(missing)}",
+        )
+
+    def test_ignore_list_has_no_stale_names(self) -> None:
+        ignored = {entry["dependency-name"] for entry in self.update_for("npm").get("ignore", [])}
+        declared = set(self.manifest.get("dependencies", {})) | set(self.manifest.get("devDependencies", {}))
+        stale = ignored - declared
+        self.assertFalse(stale, f"ignored dependencies not present in the manifest: {sorted(stale)}")
+
+    def test_github_actions_updates_stay_enabled(self) -> None:
+        actions = self.update_for("github-actions")
+        ignored = {entry["dependency-name"] for entry in actions.get("ignore", [])}
+        self.assertNotIn("*", ignored, "GitHub Actions updates are not upstream-pinned")
+
+
 def subprocess_result(returncode: int, stdout: str = "", stderr: str = ""):
     return VALIDATOR.subprocess.CompletedProcess([], returncode, stdout, stderr)
 

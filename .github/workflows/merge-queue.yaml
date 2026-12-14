@@ -20,7 +20,7 @@ jobs:
             # and Github doesn't support conditional checks between PR & merge queue.
             # This is fine to do as a PR won't make it to merge queue until it has license/cla passing.
             - name: Skip license/cla on merge queues
-              uses: guibranco/github-status-action-v2@9bfa8773cdbdc6c185747fd43cd7faa9d7c32f09
+              uses: guibranco/github-status-action-v2@474afe32c6b6d5441a2432a2589776d18a93238b
               with:
                   authToken: ${{ secrets.GITHUB_TOKEN }}
                   state: success

@@ -410,18 +410,52 @@ class DependabotScopeTests(unittest.TestCase):
                 fixed.add(name)
         return fixed
 
+    @classmethod
+    def locally_declared_dependencies(cls) -> set[str]:
+        """Dependencies declared by a local workspace outside the upstream import.
+
+        Only ``apps/web/`` and ``packages/`` are the upstream import; other workspace
+        packages (``apps/desktop``, ``modules``) are ours, so their own Dependabot
+        updates must keep flowing and a root-level ignore must not hide them.
+        """
+        root = Path(__file__).resolve().parents[2]
+        workspace_globs = ("apps/*", "packages/*", "modules")
+        manifests: set[Path] = set()
+        for pattern in workspace_globs:
+            for manifest_path in root.glob(f"{pattern}/package.json"):
+                manifests.add(manifest_path)
+
+        declared: set[str] = set()
+        for manifest_path in manifests:
+            relative = manifest_path.relative_to(root).as_posix()
+            if relative.startswith(("apps/web/", "packages/")):
+                continue
+            workspace_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            for section in ("dependencies", "devDependencies"):
+                declared.update(workspace_manifest.get(section) or {})
+        return declared
+
     def update_for(self, ecosystem: str) -> dict:
         for update in self.config["updates"]:
             if update["package-ecosystem"] == ecosystem and update["directory"] == "/":
                 return update
         raise AssertionError(f"no root {ecosystem} update entry")
 
-    def test_every_fixed_version_dependency_is_ignored(self) -> None:
+    def test_every_upstream_fixed_dependency_is_ignored(self) -> None:
         ignored = {entry["dependency-name"] for entry in self.update_for("npm").get("ignore", [])}
-        missing = self.fixed_version_dependencies() - ignored
+        required = self.fixed_version_dependencies() - self.locally_declared_dependencies()
+        missing = required - ignored
         self.assertFalse(
             missing,
-            f"fixed-version dependencies must be ignored by Dependabot: {sorted(missing)}",
+            f"upstream-pinned dependencies must be ignored by Dependabot: {sorted(missing)}",
+        )
+
+    def test_locally_shared_dependencies_stay_updateable(self) -> None:
+        ignored = {entry["dependency-name"] for entry in self.update_for("npm").get("ignore", [])}
+        shared = ignored & self.locally_declared_dependencies()
+        self.assertFalse(
+            shared,
+            f"dependencies also used by a local workspace must not be ignored globally: {sorted(shared)}",
         )
 
     def test_ignore_list_has_no_stale_names(self) -> None:

@@ -5,8 +5,12 @@
 # bumps for those packages always end in ERR_PNPM_PATCH_FAILED or a content mismatch.
 # They are ignored here; upstream dependency versions only move when the pin is
 # re-pinned. Catalog-backed dependencies (declared as "catalog:" in the manifest, e.g.
-# nx, vite, @types/node) still update normally, because only pnpm-workspace.yaml and
-# the lockfile change for those.
+# nx, vite) still update normally, because only pnpm-workspace.yaml and the lockfile
+# change for those.
+#
+# A dependency listed here is only skipped for the root importer. Packages that are also
+# declared by a local workspace (for example minimist in apps/desktop) are deliberately
+# left out, so their in-workspace security updates keep flowing.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -25,7 +29,6 @@ updates:
       - dependency-name: "@action-validator/cli"
       - dependency-name: "@action-validator/core"
       - dependency-name: "@nx-tools/nx-container"
-      - dependency-name: "@types/node"
       - dependency-name: "cronstrue"
       - dependency-name: "eslint-plugin-react-web-api"
       - dependency-name: "eslint-plugin-storybook"
@@ -34,7 +37,6 @@ updates:
       - dependency-name: "lint-staged"
       - dependency-name: "lodash"
       - dependency-name: "mermaid"
-      - dependency-name: "minimist"
       - dependency-name: "oxfmt"
       - dependency-name: "oxlint-tsgolint"
       - dependency-name: "vitepress"

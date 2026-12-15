@@ -34,7 +34,7 @@
         "@action-validator/core": "^0.6.0",
         "@nx-tools/nx-container": "^7.2.1",
         "@playwright/test": "catalog:",
-        "@types/node": "26",
+        "@types/node": "25",
         "@typescript/native": "catalog:",
         "@vitest/coverage-v8": "catalog:",
         "@vitest/ui": "catalog:",

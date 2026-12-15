@@ -47,7 +47,7 @@ catalog:
     # nx
     nx: 24.1.1
     # oxc
-    oxlint: 1.97.0
+    oxlint: 1.88.0
 
 catalogs:
     ts6:

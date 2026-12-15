@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   upstream-verify:
-    runs-on: dev-vm
+    runs-on: fangtooth-dind-light
     timeout-minutes: 20
     env:
       PR_BASE: ${{ github.event.pull_request.base.ref }}

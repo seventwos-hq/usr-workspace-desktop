@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   disclosure:
-    runs-on: dev-vm
+    runs-on: fangtooth-dind-light
     steps:
       - uses: actions/checkout@v4
         with:

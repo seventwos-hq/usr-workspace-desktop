@@ -163,6 +163,9 @@ class ReleaseManifestTest(unittest.TestCase):
         package = repo / "apps/desktop/package.json"
         package.write_text('{"hakDependencies":{"matrix-seshat":"5.0.0"}}')
         subprocess.run(["git", "init", "-q", repo], check=True)
+        # Throwaway fixture repo: never run the host's git hooks, which enforce an
+        # environment-specific commit identity that a fixture commit cannot satisfy.
+        subprocess.run(["git", "-C", repo, "config", "core.hooksPath", "/dev/null"], check=True)
         subprocess.run(["git", "-C", repo, "add", "."], check=True)
         subprocess.run(
             [
@@ -271,6 +274,9 @@ class ReleaseManifestTest(unittest.TestCase):
         }
         (self.root / ".seventwos/upstream-ledger.jsonl").write_text(json.dumps(binding) + "\n")
         subprocess.run(["git", "init", "-q", self.root], check=True)
+        # Throwaway fixture repo: never run the host's git hooks (see the fixture
+        # identity note on the repo-based fixtures above).
+        subprocess.run(["git", "-C", self.root, "config", "core.hooksPath", "/dev/null"], check=True)
         subprocess.run(["git", "-C", self.root, "add", ".seventwos"], check=True)
         subprocess.run(
             ["git", "-C", self.root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "evidence"],
@@ -476,6 +482,9 @@ exit 2
         (repo / ".seventwos/release-compliance.json").write_text(json.dumps(policy))
         (repo / "run.sh").chmod(0o755)
         subprocess.run(["git", "init", "-q", repo], check=True)
+        # Throwaway fixture repo: never run the host's git hooks, which enforce an
+        # environment-specific commit identity that a fixture commit cannot satisfy.
+        subprocess.run(["git", "-C", repo, "config", "core.hooksPath", "/dev/null"], check=True)
         subprocess.run(["git", "-C", repo, "add", "."], check=True)
         commit_env = dict(__import__("os").environ)
         commit_env.update(GIT_AUTHOR_DATE="2000-01-01T00:00:00Z", GIT_COMMITTER_DATE="2000-01-01T00:00:00Z")

@@ -415,11 +415,11 @@ class DependabotScopeTests(unittest.TestCase):
         """Dependencies declared by a local workspace outside the upstream import.
 
         Only ``apps/web/`` and ``packages/`` are the upstream import; other workspace
-        packages (``apps/desktop``, ``modules``) are ours, so their own Dependabot
+        packages (``apps/desktop``, ``modules/*``) are ours, so their own Dependabot
         updates must keep flowing and a root-level ignore must not hide them.
         """
         root = Path(__file__).resolve().parents[2]
-        workspace_globs = ("apps/*", "packages/*", "modules")
+        workspace_globs = ("apps/*", "packages/*", "modules", "modules/*")
         manifests: set[Path] = set()
         for pattern in workspace_globs:
             for manifest_path in root.glob(f"{pattern}/package.json"):
@@ -458,9 +458,41 @@ class DependabotScopeTests(unittest.TestCase):
             f"dependencies also used by a local workspace must not be ignored globally: {sorted(shared)}",
         )
 
+    @classmethod
+    def upstream_import_manifest_dependencies(cls) -> set[str]:
+        """Every dependency declared by an upstream-import-only manifest.
+
+        ``apps/web/`` and ``packages/**/package.json`` are byte-identical imports of the
+        pinned release (see ``upstream_verify.py``), so their declared versions can only
+        move when the pin is re-pinned. A Dependabot bump there is a guaranteed content
+        mismatch, exactly like a bump in the root manifest, so each must be ignored too.
+        """
+        root = Path(__file__).resolve().parents[2]
+        manifests = [root / "package.json"]
+        manifests.extend(sorted(root.glob("packages/*/package.json")))
+        declared: set[str] = set()
+        for manifest_path in manifests:
+            if not manifest_path.exists():
+                continue
+            workspace_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            for section in ("dependencies", "devDependencies"):
+                declared.update(workspace_manifest.get(section) or {})
+        return declared
+
+    def test_upstream_import_manifest_dependencies_are_ignored(self) -> None:
+        ignored = {entry["dependency-name"] for entry in self.update_for("npm").get("ignore", [])}
+        required = self.upstream_import_manifest_dependencies() - self.locally_declared_dependencies()
+        missing = required - ignored
+        self.assertFalse(
+            missing,
+            "dependencies declared by upstream-import-only manifests must be ignored by "
+            f"Dependabot: {sorted(missing)}",
+        )
+
     def test_ignore_list_has_no_stale_names(self) -> None:
         ignored = {entry["dependency-name"] for entry in self.update_for("npm").get("ignore", [])}
         declared = set(self.manifest.get("dependencies", {})) | set(self.manifest.get("devDependencies", {}))
+        declared |= self.upstream_import_manifest_dependencies()
         stale = ignored - declared
         self.assertFalse(stale, f"ignored dependencies not present in the manifest: {sorted(stale)}")
 

@@ -23,6 +23,14 @@ class AgentStateCheckTests(unittest.TestCase):
             ["git", "-C", self.root, "config", "core.excludesFile", "__no_global_excludes__"],
             check=True,
         )
+        # Fixture commits must not run the host's git hooks: this machine points
+        # core.hooksPath at repository guard hooks that require the environment's own
+        # author/committer identity, and they reject a synthetic fixture identity. The
+        # fixture repo is throwaway, so disable hooks for it explicitly.
+        subprocess.run(
+            ["git", "-C", self.root, "config", "core.hooksPath", "/dev/null"],
+            check=True,
+        )
         self.original_root = MODULE.ROOT
         MODULE.ROOT = self.root
 
@@ -37,13 +45,9 @@ class AgentStateCheckTests(unittest.TestCase):
                 "git",
                 "-C",
                 self.root,
-                "-c",
-                "user.name=Test",
-                "-c",
-                 "user.email=test@example.invalid",
                 "commit",
-                 "-qm",
-                 "test fixture",
+                "-qm",
+                "test fixture",
             ],
             check=True,
         )

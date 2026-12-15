@@ -13,7 +13,9 @@ MACOS_WORKFLOW = ROOT / ".github/workflows/build_desktop_macos.yaml"
 class DesktopReleaseNativeLinkTest(unittest.TestCase):
     def test_release_metadata_is_packager_compatible(self) -> None:
         package = json.loads(PACKAGE.read_text(encoding="utf-8"))
-        self.assertEqual(package["version"], "0.1.0")
+        # The desktop app version moves with releases; only its packaging shape is a
+        # contract here. Pinning an exact version made this test fail on every bump.
+        self.assertRegex(package["version"], r"^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$")
         self.assertEqual(package["author"]["email"], "dev@seventwos.app")
 
     def test_hak_link_does_not_resolve_workspace_dependencies(self) -> None:

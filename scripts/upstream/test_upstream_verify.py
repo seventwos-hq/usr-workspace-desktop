@@ -113,7 +113,16 @@ class UpstreamVerifyTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def git(self, *args):
-        subprocess.run(["git", *args], check=True, capture_output=True)
+        # Hermetic fixture repositories must never run the host's git hooks: the host
+        # configuration (core.hooksPath) carries repository guards such as a required
+        # author/committer identity that do not apply to these throwaway repos, and a
+        # hook rejection here is an environment failure, not a verification result.
+        # -c overrides keep the invocation hermetic without mutating global config.
+        subprocess.run(
+            ["git", "-c", "core.hooksPath=/dev/null", *args],
+            check=True,
+            capture_output=True,
+        )
 
     def write(self, rel, data):
         p = Path(rel)

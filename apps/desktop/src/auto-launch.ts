@@ -50,7 +50,9 @@ export class AutoLaunch extends BaseAutoLaunch {
             }
             return await this.disable();
         } catch (error) {
-            Store.instance?.set("openAtLoginMinimised", previousOpenAtLoginMinimised);
+            if (previousOpenAtLoginMinimised !== undefined) {
+                Store.instance?.set("openAtLoginMinimised", previousOpenAtLoginMinimised);
+            }
             this.opts.isHiddenOnLaunch = previousIsHiddenOnLaunch;
             throw error;
         }

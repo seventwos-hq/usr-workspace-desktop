@@ -616,13 +616,16 @@ class Store extends ElectronStore<StoreData> {
         if (data) {
             // Encrypt everything before touching the store, so a failure part-way leaves the plaintext
             // data and its "plaintext" marker intact and the migration can simply be retried.
-            const encrypted = new Map<string, string>();
+            const encrypted = new Map<`safeStorage.${string}`, string>();
             for (const key in data) {
                 encrypted.set(secrets.getKey(key), await secrets.encrypt(data[key]));
             }
             // Persist the ciphertext and the backend marker in a single atomic store write, so a crash
             // can never leave ciphertext on disk under the "plaintext" marker.
-            this.set({ ...Object.fromEntries(encrypted), safeStorageBackend: backend } as unknown as StoreData);
+            this.set({
+                ...(Object.fromEntries(encrypted) as Record<`safeStorage.${string}`, string>),
+                safeStorageBackend: backend,
+            });
             return;
         }
         this.recordSafeStorageBackend(backend);

@@ -31,6 +31,14 @@ class AgentStateCheckTests(unittest.TestCase):
             ["git", "-C", self.root, "config", "core.hooksPath", "/dev/null"],
             check=True,
         )
+        subprocess.run(
+            ["git", "-C", self.root, "config", "user.name", "Test Fixture"],
+            check=True,
+        )
+        subprocess.run(
+            ["git", "-C", self.root, "config", "user.email", "test@example.com"],
+            check=True,
+        )
         self.original_root = MODULE.ROOT
         MODULE.ROOT = self.root
 

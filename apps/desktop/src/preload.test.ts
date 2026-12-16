@@ -52,7 +52,7 @@ beforeAll(async () => {
     };
     const result = await transformFileAsync(new URL("./preload.cts", import.meta.url).pathname, {
         presets: [
-            ["@babel/preset-typescript", { allowDeclareFields: true }],
+            "@babel/preset-typescript",
             ["@babel/preset-env", { modules: "commonjs", targets: { node: "current" } }],
         ],
     });

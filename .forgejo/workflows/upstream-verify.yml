@@ -23,6 +23,7 @@ jobs:
       - run: git config --global --add safe.directory "$PWD"
       - name: Verify upstream import
         run: |
+          [ -n "$HEAD_SHA" ] || { echo "error: HEAD_SHA is empty" >&2; exit 1; }
           git fetch --no-tags --depth=50 origin "$HEAD_SHA" "+refs/heads/${PR_BASE}:refs/remotes/origin/${PR_BASE}"
           # Resolve against the PR head so long PR ranges cannot remain truncated.
           while ! git merge-base "origin/${PR_BASE}" "$HEAD_SHA" >/dev/null 2>&1; do
@@ -51,4 +52,4 @@ jobs:
           script, *args = sys.argv[1:]
           sys.argv = [script, *args]
           runpy.run_path(script, run_name="__main__")
-          ' "$RUNNER_TEMP/upstream_verify.py" --base "origin/${PR_BASE}" --head HEAD
+          ' "$RUNNER_TEMP/upstream_verify.py" --base "origin/${PR_BASE}" --head "$HEAD_SHA"

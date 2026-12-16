@@ -10,16 +10,17 @@ concurrency:
 jobs:
   disclosure:
     runs-on: fangtooth-dind-light
+    env:
+      PR_BASE: ${{ github.base_ref || 'main' }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
       - run: git config --global --add safe.directory "$PWD"
       - name: Load checker from the base branch
-        env:
-          PR_BASE: ${{ github.base_ref || 'main' }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          [ -n "$HEAD_SHA" ] || { echo "error: HEAD_SHA is empty" >&2; exit 1; }
           git fetch --no-tags --depth=50 origin "$HEAD_SHA" "+refs/heads/${PR_BASE}:refs/remotes/origin/${PR_BASE}"
           # Resolve against the PR head (not the synthetic merge) so long PR ranges cannot remain truncated.
           while ! git merge-base "origin/${PR_BASE}" "$HEAD_SHA" >/dev/null 2>&1; do
@@ -29,6 +30,7 @@ jobs:
             fi
             git fetch --no-tags --deepen=200 origin "$HEAD_SHA" "+refs/heads/${PR_BASE}:refs/remotes/origin/${PR_BASE}" || git fetch --no-tags --unshallow origin
           done
+          git checkout --force --detach "$HEAD_SHA"
           if ! git show "origin/${PR_BASE}:.forgejo/scripts/disclosure_check.py" > "$RUNNER_TEMP/disclosure_check.py"; then
             echo "error: checker not found on the base branch; failing closed until it is merged there" >&2
             exit 1
@@ -38,12 +40,13 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_BRANCH: ${{ github.event.pull_request.head.ref }}
-          PR_BASE: ${{ github.base_ref || 'main' }}
           DISCLOSURE_DENYLIST: ${{ secrets.DISCLOSURE_DENYLIST }}
           DISCLOSURE_DENYLIST_FILE: ""
         run: |
+          [ -n "$HEAD_SHA" ] || { echo "error: HEAD_SHA is empty" >&2; exit 1; }
+          [ "$(git rev-parse HEAD)" = "$HEAD_SHA" ] || { echo "error: HEAD does not match HEAD_SHA" >&2; exit 1; }
           printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr_body.txt"
-          PR_BRANCH_NORMALIZED=$(printf %s "$PR_BRANCH" | sed -E s#^card/[0-9]+-##)
+          PR_BRANCH_NORMALIZED=$(printf %s "$PR_BRANCH" | sed -E -e s#^card/[0-9]+-## -e 's#[-_/]# #g')
           # added file lines fail closed once the base checker supports --content
           set --
           if grep -q -- '--content' "$RUNNER_TEMP/disclosure_check.py"; then
@@ -54,5 +57,5 @@ jobs:
             --title "$PR_TITLE" \
             --body-file "$RUNNER_TEMP/pr_body.txt" \
             --branch "$PR_BRANCH_NORMALIZED" \
-            --range "origin/${PR_BASE}..HEAD" \
+            --range "origin/${PR_BASE}..$HEAD_SHA" \
             "$@"

@@ -7,22 +7,55 @@ Please see LICENSE files in the repository root for full details.
 
 import { nativeImage, type NativeImage, type Session } from "electron";
 import fs from "node:fs";
+import path from "node:path";
+import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { randomUUID } from "node:crypto";
+
+import { LARGE_MEDIA_CONFIRM_BYTES } from "./media-cache.js";
 
 /**
  * Writes an Electron {@link NativeImage} to disk, encoding it based on the target file extension.
  * Falls back to PNG for unknown extensions.
  */
-export function writeNativeImage(filePath: string, img: NativeImage): Promise<void> {
-    switch (filePath.split(".").pop()?.toLowerCase()) {
-        case "jpg":
-        case "jpeg":
-            return fs.promises.writeFile(filePath, img.toJPEG(100));
-        case "bmp":
-            return fs.promises.writeFile(filePath, img.toBitmap());
-        case "png":
-        default:
-            return fs.promises.writeFile(filePath, img.toPNG());
+export async function writeNativeImage(filePath: string, img: NativeImage): Promise<void> {
+    const tempPath = temporaryPath(filePath);
+    try {
+        switch (filePath.split(".").pop()?.toLowerCase()) {
+            case "jpg":
+            case "jpeg":
+                await fs.promises.writeFile(tempPath, img.toJPEG(100));
+                break;
+            case "bmp":
+                await fs.promises.writeFile(tempPath, img.toBitmap());
+                break;
+            case "png":
+            default:
+                await fs.promises.writeFile(tempPath, img.toPNG());
+        }
+        await replaceFile(tempPath, filePath);
+    } catch (error) {
+        await removeTemporaryFile(tempPath);
+        throw error;
+    }
+}
+
+/** Generates a unique sibling path so the completed write can be promoted atomically. */
+function temporaryPath(filePath: string): string {
+    return path.join(path.dirname(filePath), `.${path.basename(filePath)}.${randomUUID()}.tmp`);
+}
+
+/** Replaces the destination after a completed write, deleting the temp file on rename failure. */
+async function replaceFile(tempPath: string, filePath: string): Promise<void> {
+    await fs.promises.rename(tempPath, filePath);
+}
+
+/** Best-effort cleanup must not hide the write/rename error that caused it. */
+async function removeTemporaryFile(tempPath: string): Promise<void> {
+    try {
+        await fs.promises.unlink(tempPath);
+    } catch {
+        // Preserve the original failure even if best-effort cleanup also fails.
     }
 }
 
@@ -40,13 +73,44 @@ export function writeNativeImage(filePath: string, img: NativeImage): Promise<vo
  * @param filePath - the destination path on disk
  * @param session - the Electron session whose `webRequest` interceptors should apply to the fetch
  */
-export async function saveImageToFile(url: string, filePath: string, session: Session): Promise<void> {
+export async function saveImageToFile(
+    url: string,
+    filePath: string,
+    session: Session,
+    maxBytes: number = LARGE_MEDIA_CONFIRM_BYTES,
+): Promise<void> {
     if (url.startsWith("data:")) {
         await writeNativeImage(filePath, nativeImage.createFromDataURL(url));
     } else {
         const resp = await session.fetch(url);
         if (!resp.ok) throw new Error(`unexpected response ${resp.statusText}`);
         if (!resp.body) throw new Error(`unexpected response has no body ${resp.statusText}`);
-        await pipeline(resp.body, fs.createWriteStream(filePath));
+        const contentLengthHeader = resp.headers?.get?.("content-length");
+        if (typeof contentLengthHeader !== "string" || !/^\d+$/.test(contentLengthHeader.trim())) {
+            throw new Error("missing or invalid Content-Length");
+        }
+        const declaredLength = Number(contentLengthHeader.trim());
+        if (!Number.isSafeInteger(declaredLength) || declaredLength < 0 || declaredLength > maxBytes) {
+            throw new Error(`image exceeds maximum allowed size (${declaredLength} > ${maxBytes})`);
+        }
+        const tempPath = temporaryPath(filePath);
+        try {
+            let receivedBytes = 0;
+            const limiter = new Transform({
+                transform(chunk: Buffer, _encoding, callback) {
+                    receivedBytes += chunk.byteLength;
+                    if (receivedBytes > maxBytes) {
+                        callback(new Error(`image stream exceeded maximum allowed size (${maxBytes})`));
+                        return;
+                    }
+                    callback(null, chunk);
+                },
+            });
+            await pipeline(resp.body, limiter, fs.createWriteStream(tempPath));
+            await replaceFile(tempPath, filePath);
+        } catch (error) {
+            await removeTemporaryFile(tempPath);
+            throw error;
+        }
     }
 }

@@ -49,6 +49,13 @@ import { getAsarPath } from "./asar.js";
 import { getIconPath } from "./icon.js";
 import { getArgs } from "./args.js";
 import { type ConfigOptions, loadConfig } from "./config.js";
+import {
+    EGRESS_POLL_INTERVAL_MS,
+    MediaCache,
+    nextEgressState,
+    type PersistedEgressState,
+    pollEgressStatus,
+} from "./media-cache.js";
 import { stopLocalInferenceSidecar } from "./local-inference-bridge.js";
 import { stopWhisperService } from "./whisper.js";
 
@@ -226,6 +233,37 @@ app.on("ready", async () => {
             path: absTarget,
         });
     });
+
+    const mediaCache = new MediaCache(app.getPath("userData"));
+    void mediaCache.init().catch((err) => {
+        console.error("Failed to initialize MediaCache:", err);
+    });
+
+    const persistedMode = Store.instance?.get("egressMode");
+    const persistedStatus = Store.instance?.get("egressStatus");
+    let lastEgressState: PersistedEgressState | undefined =
+        persistedMode === "normal" || persistedMode === "warning" || persistedMode === "strict"
+            ? {
+                  mode: persistedMode,
+                  status: persistedStatus && typeof persistedStatus === "object" ? persistedStatus : undefined,
+              }
+            : undefined;
+
+    if (config.web_base_url) {
+        const poll = async (): Promise<void> => {
+            const status = await pollEgressStatus(config.web_base_url);
+            const nextState = nextEgressState(status, lastEgressState);
+            lastEgressState = nextState;
+            Store.instance?.set("egressMode", nextState.mode);
+            if (nextState.status !== undefined) {
+                Store.instance?.set("egressStatus", nextState.status);
+            }
+            if (nextState.mode === "strict") Store.instance?.set("dataSaver", true);
+            global.mainWindow?.webContents.send("egress-status", nextState);
+        };
+        void poll();
+        setInterval(() => void poll(), EGRESS_POLL_INTERVAL_MS).unref();
+    }
 
     if (!args.update) {
         console.log("Auto update disabled via command line flag");

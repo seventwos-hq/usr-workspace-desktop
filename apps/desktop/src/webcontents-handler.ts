@@ -20,12 +20,15 @@ import {
     type IpcMainEvent,
     type Event,
 } from "electron";
-import url from "node:url";
 import path from "node:path";
 
 import { _t } from "./language-helper.js";
 import { saveImageToFile } from "./save-image.js";
 import { getConfig } from "./config.js";
+import { isLargeMedia, LARGE_MEDIA_CONFIRM_BYTES } from "./media-cache.js";
+import { isTrustedAppSender } from "./ipc-sender.js";
+
+const MAX_CONFIRMED_IMAGE_BYTES = 100 * 1024 * 1024;
 
 const MAILTO_PREFIX = "mailto:";
 
@@ -53,18 +56,46 @@ function saveDialogFilters(fileName: string): FileFilter[] | undefined {
 }
 
 function safeOpenURL(target: string): void {
-    // openExternal passes the target to open/start/xdg-open,
-    // so put fairly stringent limits on what can be opened
-    // (for instance, open /bin/sh does indeed open a terminal
-    // with a shell, albeit with no arguments)
-    const parsedUrl = url.parse(target);
-    if (PERMITTED_URL_SCHEMES.includes(parsedUrl.protocol!)) {
-        // explicitly use the URL re-assembled by the url library,
-        // so we know the url parser has understood all the parts
-        // of the input string
-        const newTarget = url.format(parsedUrl);
-        void shell.openExternal(newTarget);
+    let parsedUrl: URL;
+    try {
+        parsedUrl = new URL(target);
+    } catch {
+        notifyUnableToOpenURL();
+        return;
     }
+
+    if (
+        !PERMITTED_URL_SCHEMES.includes(parsedUrl.protocol) ||
+        ((parsedUrl.protocol === "http:" || parsedUrl.protocol === "https:") && !/^https?:\/\//i.test(target))
+    ) {
+        notifyUnableToOpenURL();
+        return;
+    }
+
+    try {
+        void Promise.resolve(shell.openExternal(parsedUrl.href)).catch(() => notifyUnableToOpenURL());
+    } catch {
+        notifyUnableToOpenURL();
+    }
+}
+
+let urlNotificationPending = false;
+
+function notifyUnableToOpenURL(): void {
+    if (urlNotificationPending) return;
+
+    urlNotificationPending = true;
+    void Promise.resolve(
+        dialog.showMessageBox({
+            type: "warning",
+            title: "Unable to open link",
+            message: "The link could not be opened safely.",
+        }),
+    )
+        .catch(() => undefined)
+        .finally(() => {
+            urlNotificationPending = false;
+        });
 }
 
 function onWindowOrNavigate(ev: Event, target: string): void {
@@ -157,7 +188,24 @@ function onLinkContextMenu(ev: Event, params: ContextMenuParams, webContents: We
                     if (!filePath) return; // user cancelled dialog
 
                     try {
-                        await saveImageToFile(url, filePath, webContents.session);
+                        const preview = await webContents.session.fetch(url, { method: "HEAD" });
+                        if (!preview.ok) {
+                            throw new Error(`unexpected response ${preview.status} ${preview.statusText}`);
+                        }
+                        let maxBytes = LARGE_MEDIA_CONFIRM_BYTES;
+                        if (isLargeMedia(preview.headers.get("content-length"))) {
+                            const { response } = await dialog.showMessageBox({
+                                type: "warning",
+                                title: "Large media download",
+                                message: "This image is larger than 10 MB. Download it now?",
+                                buttons: ["Cancel", "Download"],
+                                cancelId: 0,
+                                defaultId: 0,
+                            });
+                            if (response !== 1) return;
+                            maxBytes = MAX_CONFIRMED_IMAGE_BYTES;
+                        }
+                        await saveImageToFile(url, filePath, webContents.session, maxBytes);
                     } catch (err) {
                         console.error(err);
                         void dialog.showMessageBox({
@@ -266,14 +314,27 @@ function onEditableContextMenu(ev: Event, params: ContextMenuParams, webContents
 
 let userDownloadIndex = 0;
 const userDownloadMap = new Map<number, string>(); // Map from id to path
-ipcMain.on("userDownloadAction", async function (ev: IpcMainEvent, { id, open = false }) {
-    const path = userDownloadMap.get(id);
+ipcMain.on("userDownloadAction", async function (ev: IpcMainEvent, payload: unknown) {
+    if (!isTrustedAppSender(ev)) {
+        return;
+    }
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+        return;
+    }
+    const { id, open = false } = payload as { id?: unknown; open?: unknown };
+    if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 0 || typeof open !== "boolean") {
+        return;
+    }
+    const downloadPath = userDownloadMap.get(id);
+    if (!downloadPath) {
+        return;
+    }
     userDownloadMap.delete(id);
-    if (open && path) {
+    if (open) {
         // openPath resolves to a non-empty error string on failure, an empty one on success.
-        const error = await shell.openPath(path);
+        const error = await shell.openPath(downloadPath);
         if (error) {
-            console.error(`Failed to open downloaded file ${path}: ${error}`);
+            console.error(`Failed to open downloaded file ${downloadPath}: ${error}`);
             void dialog.showMessageBox({
                 type: "error",
                 title: _t("download|unable_to_open_title"),
@@ -310,6 +371,30 @@ export default (webContents: WebContents): void => {
         // before it puts the save dialog up.
         const filters = saveDialogFilters(item.getFilename());
         if (filters) item.setSaveDialogOptions({ filters });
+        if (isLargeMedia(item.getTotalBytes())) {
+            item.cancel();
+            void dialog.showMessageBox({
+                type: "warning",
+                title: "Large download blocked",
+                message: "This download is larger than 10 MB. Use the sender's explicit download flow to confirm it.",
+            });
+            return;
+        }
+
+        let cancelledForSize = false;
+        item.on?.("updated", () => {
+            if (cancelledForSize) return;
+            if (isLargeMedia(item.getReceivedBytes()) || isLargeMedia(item.getTotalBytes())) {
+                cancelledForSize = true;
+                item.cancel();
+                void dialog.showMessageBox({
+                    type: "warning",
+                    title: "Large download blocked",
+                    message:
+                        "This download is larger than 10 MB. Use the sender's explicit download flow to confirm it.",
+                });
+            }
+        });
 
         item.once("done", (event, state) => {
             if (state === "completed") {

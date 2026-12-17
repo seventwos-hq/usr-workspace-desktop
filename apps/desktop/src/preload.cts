@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 /*
 Copyright 2024 New Vector Ltd.
 Copyright 2018, 2019 , 2021 New Vector Ltd
@@ -15,6 +16,7 @@ import type { LocalInferenceRequest, LocalInferenceStatus } from "./local-infere
 };
 import type { WhisperProgress, WhisperStatus } from "./whisper.js" with { "resolution-mode": "import" };
 import type { FactCheckItem, FactCheckVerdict } from "./factcheck.js" with { "resolution-mode": "import" };
+import { installDataSaverPolicy, type DataSaverPolicyInput } from "./data-saver-policy.cjs";
 
 // Expose only expected IPC wrapper APIs to the renderer process to avoid
 // handing out generalised messaging access.
@@ -47,6 +49,63 @@ const CHANNELS = [
     "whisper:progress",
     "factCheck:verifyItem",
 ];
+
+type PolicyListener = (input: Partial<DataSaverPolicyInput>) => void;
+type EgressStatusListener = (state: { mode?: "normal" | "warning" | "strict"; status?: unknown }) => void;
+const policyListeners = new Set<PolicyListener>();
+const egressStatusListeners = new Set<EgressStatusListener>();
+
+function parseEgressPayload(value: unknown): { mode?: "normal" | "warning" | "strict"; status?: unknown } {
+    const candidate =
+        value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+    const mode =
+        candidate.mode === "normal" || candidate.mode === "warning" || candidate.mode === "strict"
+            ? candidate.mode
+            : undefined;
+    return { mode, status: candidate.status };
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+    installDataSaverPolicy(
+        async () => {
+            const [enabled, mode] = await Promise.all([
+                ipcRenderer.invoke("getSettingValue", "Electron.dataSaver"),
+                ipcRenderer.invoke("getEgressMode").catch(() => undefined),
+            ]);
+            const validMode = mode === "normal" || mode === "warning" || mode === "strict" ? mode : undefined;
+            return { enabled: enabled !== false, mode: validMode };
+        },
+        (listener) => {
+            policyListeners.add(listener);
+            return () => {
+                policyListeners.delete(listener);
+            };
+        },
+    );
+});
+
+ipcRenderer.on("egress-status", (_event, value: unknown) => {
+    const parsed = parseEgressPayload(value);
+    for (const listener of egressStatusListeners) {
+        try {
+            listener(parsed);
+        } catch {
+            // ignore renderer listener errors
+        }
+    }
+    void ipcRenderer
+        .invoke("getSettingValue", "Electron.dataSaver")
+        .then((enabled: unknown) => {
+            const update: Partial<DataSaverPolicyInput> = {
+                enabled: enabled !== false,
+                ...(parsed.mode ? { mode: parsed.mode } : {}),
+            };
+            for (const listener of policyListeners) {
+                listener(update);
+            }
+        })
+        .catch(() => undefined);
+});
 
 contextBridge.exposeInMainWorld("electron", {
     on(channel: string, listener: (event: IpcRendererEvent, ...args: any[]) => void): void {
@@ -90,7 +149,8 @@ contextBridge.exposeInMainWorld("electron", {
     },
 
     factCheck: {
-        verifyItem: (item: FactCheckItem): Promise<FactCheckVerdict> => ipcRenderer.invoke("factCheck:verifyItem", item),
+        verifyItem: (item: FactCheckItem): Promise<FactCheckVerdict> =>
+            ipcRenderer.invoke("factCheck:verifyItem", item),
     },
 
     async localInference(request: LocalInferenceRequest): Promise<unknown> {
@@ -133,5 +193,14 @@ contextBridge.exposeInMainWorld("electron", {
     },
     async getSettingValue(settingName: string): Promise<any> {
         return ipcRenderer.invoke("getSettingValue", settingName);
+    },
+    onEgressStatus(listener: EgressStatusListener): () => void {
+        if (typeof listener !== "function") {
+            throw new TypeError("listener must be a function");
+        }
+        egressStatusListeners.add(listener);
+        return () => {
+            egressStatusListeners.delete(listener);
+        };
     },
 });

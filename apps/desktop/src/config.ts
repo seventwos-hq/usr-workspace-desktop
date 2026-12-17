@@ -16,6 +16,43 @@ type SeventwosDesktopConfigJson = DesktopConfigJson & {
     enable_auto_update?: boolean;
 };
 
+const stringConfigProps = [
+    "brand",
+    "help_url",
+    "web_base_url",
+    "default_is_url",
+    "default_hs_url",
+    "default_server_name",
+    "update_base_url",
+] as const;
+
+const forbiddenConfigKeys = new Set(["__proto__", "constructor", "prototype"]);
+
+function containsForbiddenConfigKey(value: unknown): boolean {
+    if (value === null || typeof value !== "object") return false;
+
+    return Object.entries(value).some(
+        ([key, child]) => forbiddenConfigKeys.has(key) || containsForbiddenConfigKey(child),
+    );
+}
+
+function isConfigObject(value: unknown): value is SeventwosDesktopConfigJson {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+    if (containsForbiddenConfigKey(value)) return false;
+
+    const config = value as Record<string, unknown>;
+    if (stringConfigProps.some((key) => key in config && typeof config[key] !== "string")) return false;
+    if ("default_server_config" in config) {
+        const serverConfig = config.default_server_config;
+        if (serverConfig === null || typeof serverConfig !== "object" || Array.isArray(serverConfig)) return false;
+    }
+    if ("modules" in config) {
+        const modules = config.modules;
+        if (!Array.isArray(modules) || modules.some((module) => typeof module !== "string")) return false;
+    }
+    return !("enable_auto_update" in config && typeof config.enable_auto_update !== "boolean");
+}
+
 export type ConfigOptions = ResolveDefaults<DesktopConfigJson, typeof DEFAULTS> &
     Pick<SeventwosDesktopConfigJson, "enable_auto_update">;
 
@@ -59,8 +96,8 @@ export function loadConfig(localConfigPath: string | undefined): Promise<ConfigO
 
         try {
             console.log(`Loading app config: ${path.join(asarPath, ConfigFilename)}`);
-            // XXX: we trust that we built the package with a sane config, but should use something like zod here in future
-            const loadedConfig = loadJsonFile(asarPath, ConfigFilename) as unknown as SeventwosDesktopConfigJson;
+            const loadedConfig: unknown = loadJsonFile(asarPath, ConfigFilename);
+            if (!isConfigObject(loadedConfig)) throw new TypeError("Invalid app configuration shape");
             applyDefaults(loadedConfig);
             config = loadedConfig;
         } catch {
@@ -73,7 +110,8 @@ export function loadConfig(localConfigPath: string | undefined): Promise<ConfigO
 
         try {
             // Load local config and use it to override values from the one baked with the build
-            const localConfig = loadLocalConfigFile(localConfigPath);
+            const localConfig: unknown = loadLocalConfigFile(localConfigPath);
+            if (!isConfigObject(localConfig)) throw new TypeError("Invalid local configuration shape");
 
             // If the local config has a homeserver defined, don't use the homeserver from the build
             // config. This is to avoid a problem where Riot thinks there are multiple homeservers

@@ -107,6 +107,107 @@ describe("loadConfig", () => {
         expect(config.enable_auto_update).toBeUndefined();
     });
 
+    it.each([null, [], 42])("should use defaults for invalid app config root %j", async (invalidConfig) => {
+        vol.fromJSON(
+            {
+                "../webapp.asar/config.json": JSON.stringify(invalidConfig),
+            },
+            __dirname,
+        );
+
+        const config = await loadConfig(undefined);
+        expect(config.web_base_url).toBe("https://workspace.seventwos.com");
+        expect(config.brand).toBe("Seventwos Workspace");
+    });
+
+    it.each([
+        ["null root", null],
+        ["array root", []],
+        ["scalar root", 42],
+        ["brand type", { brand: 42 }],
+        ["help_url type", { help_url: false }],
+        ["web_base_url type", { web_base_url: [] }],
+        ["default_is_url type", { default_is_url: 42 }],
+        ["default_hs_url type", { default_hs_url: false }],
+        ["default_server_name type", { default_server_name: null }],
+        ["default_server_config type", { default_server_config: "server" }],
+        ["enable_auto_update type", { enable_auto_update: "false" }],
+    ])("should ignore a local config with invalid %s", async (_name, invalidConfig) => {
+        vol.fromJSON({
+            "/home/custom-config.json": JSON.stringify(invalidConfig),
+        });
+
+        const config = await loadConfig("/home/custom-config.json");
+        expect(config.web_base_url).toBe("https://chat.org.com");
+        expect(config.brand).toBe("Seventwos Workspace");
+    });
+
+    it("should ignore a local config with a non-array modules value", async () => {
+        vol.fromJSON({
+            "/home/custom-config.json": JSON.stringify({ modules: "module", invalid_marker: true }),
+        });
+
+        const config = await loadConfig("/home/custom-config.json");
+        expect(config.modules).toBeUndefined();
+        expect(config).not.toHaveProperty("invalid_marker");
+    });
+
+    it("should ignore a local config with a non-string modules element", async () => {
+        vol.fromJSON({
+            "/home/custom-config.json": JSON.stringify({ modules: ["module", 42], invalid_marker: true }),
+        });
+
+        const config = await loadConfig("/home/custom-config.json");
+        expect(config.modules).toBeUndefined();
+        expect(config).not.toHaveProperty("invalid_marker");
+    });
+
+    it("should ignore a local config with a non-string update_base_url", async () => {
+        vol.fromJSON({
+            "/home/custom-config.json": JSON.stringify({ update_base_url: 42, invalid_marker: true }),
+        });
+
+        const config = await loadConfig("/home/custom-config.json");
+        expect(config.update_base_url).toBeUndefined();
+        expect(config).not.toHaveProperty("invalid_marker");
+    });
+
+    it("should preserve unknown local config fields", async () => {
+        vol.fromJSON({
+            "/home/custom-config.json": JSON.stringify({ custom_setting: { nested: true } }),
+        });
+
+        const config = await loadConfig("/home/custom-config.json");
+        expect(config).toMatchObject({ custom_setting: { nested: true } });
+    });
+
+    it.each(["__proto__", "constructor", "prototype"])(
+        "should reject dangerous %s keys in app and local config objects",
+        async (dangerousKey) => {
+            const pollutionPayload = `{"${dangerousKey}":{"polluted":true}}`;
+            vol.fromJSON(
+                {
+                    "../webapp.asar/config.json": pollutionPayload,
+                },
+                __dirname,
+            );
+
+            let config = await loadConfig(undefined);
+            expect(config).not.toHaveProperty("polluted");
+            expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+
+            vi.resetModules();
+            ({ loadConfig } = await import("./config.js"));
+            vol.fromJSON({
+                "/home/custom-config.json": `{"nested":{"${dangerousKey}":{"polluted":true}},"invalid_marker":true}`,
+            });
+
+            config = await loadConfig("/home/custom-config.json");
+            expect(config).not.toHaveProperty("nested");
+            expect(config).not.toHaveProperty("invalid_marker");
+            expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+        },
+    );
     it("should handle key conflicts around default homeserver config", async () => {
         vol.fromJSON({
             "/home/custom-config.json": JSON.stringify({

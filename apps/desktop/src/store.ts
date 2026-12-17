@@ -89,6 +89,11 @@ interface StoreData {
     locale?: string | string[];
     disableHardwareAcceleration: boolean;
     enableContentProtection: boolean;
+    dataSaver: boolean;
+    egressMode?: "normal" | "warning" | "strict";
+    egressStatus?: { used?: number; limit?: number; percentage?: number };
+    updateEtag?: string;
+    updateEtagUrl?: string;
     safeStorage?: Record<string, string>;
     /** the safeStorage backend used for the safeStorage data as written */
     safeStorageBackend?: SafeStorageBackend;
@@ -335,6 +340,23 @@ class Store extends ElectronStore<StoreData> {
                 enableContentProtection: {
                     type: "boolean",
                     default: false,
+                },
+                dataSaver: {
+                    type: "boolean",
+                    default: true,
+                },
+                egressMode: {
+                    type: "string",
+                    enum: ["normal", "warning", "strict"],
+                },
+                egressStatus: {
+                    type: "object",
+                },
+                updateEtag: {
+                    type: "string",
+                },
+                updateEtagUrl: {
+                    type: "string",
                 },
                 safeStorage: {
                     type: "object",

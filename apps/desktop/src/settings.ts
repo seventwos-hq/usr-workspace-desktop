@@ -10,6 +10,7 @@ import { ipcMain } from "electron";
 import * as tray from "./tray.js";
 import Store from "./store.js";
 import { AutoLaunch, type AutoLaunchState } from "./auto-launch.js";
+import { isTrustedAppSender } from "./ipc-sender.js";
 
 interface Setting {
     read(): Promise<any>;
@@ -18,6 +19,24 @@ interface Setting {
 }
 
 const Settings: Record<string, Setting> = {
+    "Electron.dataSaver": {
+        async read(): Promise<boolean> {
+            return Store.instance?.get("dataSaver") ?? true;
+        },
+        async write(value: unknown): Promise<void> {
+            if (typeof value !== "boolean") {
+                throw new TypeError("Electron.dataSaver must be a boolean");
+            }
+            if (!value && Store.instance?.get("egressMode") === "strict") {
+                throw new Error("Data Saver cannot be disabled in strict egress mode");
+            }
+            Store.instance?.set("dataSaver", value);
+            global.mainWindow?.webContents.send("egress-status", {
+                mode: Store.instance?.get("egressMode"),
+                status: Store.instance?.get("egressStatus"),
+            });
+        },
+    },
     "Electron.autoLaunch": {
         async read(): Promise<AutoLaunchState> {
             return AutoLaunch.instance.getState();
@@ -97,7 +116,13 @@ ipcMain.handle("getSupportedSettings", async () => {
     }
     return supportedSettings;
 });
-ipcMain.handle("setSettingValue", async (_ev, settingName: string, value: any) => {
+ipcMain.handle("setSettingValue", async (ev, settingName: string, value: any) => {
+    if (!isTrustedAppSender(ev)) {
+        throw new Error("Invalid IPC sender");
+    }
+    if (typeof settingName !== "string") {
+        throw new TypeError("Invalid setting name");
+    }
     const setting = Settings[settingName];
     if (!setting) {
         throw new Error(`Unknown setting: ${settingName}`);
@@ -113,4 +138,8 @@ ipcMain.handle("getSettingValue", async (_ev, settingName: string) => {
     const value = await setting.read();
     console.debug(`Reading setting value for: ${settingName} = ${value}`);
     return value;
+});
+ipcMain.handle("getEgressMode", async () => {
+    const mode = Store.instance?.get("egressMode");
+    return mode === "normal" || mode === "warning" || mode === "strict" ? mode : "normal";
 });

@@ -42,6 +42,7 @@ const expectedChannels = [
 type PreloadApi = {
     on: (channel: string, listener: (...args: unknown[]) => void) => void;
     send: (channel: string, ...args: unknown[]) => void;
+    onEgressStatus: (listener: (payload: unknown) => void) => () => void;
 };
 
 let api: PreloadApi;
@@ -62,11 +63,11 @@ beforeAll(async () => {
         contextBridge: { exposeInMainWorld: mocks.exposeInMainWorld },
         ipcRenderer: mocks,
     };
-    vm.runInNewContext(`(function (require, module, exports) { ${result.code}\n })`, {
-        console,
-    })(
+    const eventWindow = { addEventListener: vi.fn(), dispatchEvent: vi.fn() };
+    vm.runInNewContext(`(function (require, module, exports) { ${result.code}\n })`, { console, window: eventWindow })(
         (id: string) => {
             if (id === "electron") return electron;
+            if (id === "./data-saver-policy.cjs") return { installDataSaverPolicy: vi.fn() };
             throw new Error(`Unexpected preload dependency: ${id}`);
         },
         { exports: {} },
@@ -102,5 +103,17 @@ describe("preload IPC channel allowlist", () => {
     it("rejects unknown channels before ipcRenderer.send is used", () => {
         api.send("unknown-channel", "argument");
         expect(mocks.send).not.toHaveBeenCalled();
+    });
+
+    it("restricts egress-status from generic on/send and exposes validated onEgressStatus", () => {
+        api.on("egress-status", vi.fn());
+        api.send("egress-status", "spoof");
+        expect(mocks.on).not.toHaveBeenCalled();
+        expect(mocks.send).not.toHaveBeenCalled();
+
+        const listener = vi.fn();
+        const unsubscribe = api.onEgressStatus(listener);
+        expect(typeof unsubscribe).toBe("function");
+        unsubscribe();
     });
 });

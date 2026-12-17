@@ -25,8 +25,23 @@ const mocks = vi.hoisted(() => {
         ipcHandlers: {} as Record<string, (...args: any[]) => unknown>,
         release: vi.fn(),
         send: vi.fn(),
+        storeData: {} as Record<string, unknown>,
     };
 });
+
+vi.mock("./store.js", () => ({
+    default: {
+        instance: {
+            get: vi.fn((key: string) => mocks.storeData[key]),
+            set: vi.fn((key: string, value: unknown) => {
+                mocks.storeData[key] = value;
+            }),
+            delete: vi.fn((key: string) => {
+                delete mocks.storeData[key];
+            }),
+        },
+    },
+}));
 
 vi.mock("electron", () => ({
     app: { getVersion: vi.fn(() => "1.2.3") },
@@ -60,6 +75,7 @@ function setProcessProperty(property: "platform" | "arch", value: string): void 
 describe("updater", () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        for (const key of Object.keys(mocks.storeData)) delete mocks.storeData[key];
         vi.useFakeTimers();
         setProcessProperty("platform", "darwin");
         setProcessProperty("arch", "x64");
@@ -101,13 +117,20 @@ describe("updater", () => {
     });
 
     it("checks for updates when the release feed contains a newer version", async () => {
-        vi.mocked(fetch).mockResolvedValue({ json: vi.fn().mockResolvedValue({ currentRelease: "2.0.0" }) } as any);
+        vi.mocked(fetch).mockResolvedValue({
+            headers: new Headers(),
+            ok: true,
+            status: 200,
+            json: vi.fn().mockResolvedValue({ currentRelease: "2.0.0" }),
+        } as any);
         await start("https://updates.example.invalid/stable");
         mocks.autoUpdater.getFeedURL.mockReturnValue("https://updates.example.invalid/stable/macos/releases.json");
 
         await vi.advanceTimersByTimeAsync(30_000);
 
-        expect(fetch).toHaveBeenCalledWith("https://updates.example.invalid/stable/macos/releases.json");
+        expect(fetch).toHaveBeenCalledWith("https://updates.example.invalid/stable/macos/releases.json", {
+            headers: undefined,
+        });
         expect(mocks.autoUpdater.checkForUpdates).toHaveBeenCalledOnce();
     });
 
@@ -169,6 +192,56 @@ describe("updater", () => {
         mocks.autoUpdaterHandlers["update-not-available"](new Event("update-not-available"));
 
         expect(mocks.send).toHaveBeenCalledWith("check_updates", false);
+    });
+
+    it("clears stored ETag when update_base_url changes and does not send stale If-None-Match", async () => {
+        mocks.storeData.updateEtag = '"old-etag"';
+        mocks.storeData.updateEtagUrl = "https://updates.example.invalid/old/macos/releases.json";
+        vi.mocked(fetch).mockResolvedValue({
+            headers: new Headers({ etag: '"new-etag"' }),
+            ok: true,
+            status: 200,
+            json: vi.fn().mockResolvedValue({ currentRelease: "1.2.3" }),
+        } as any);
+
+        await start("https://updates.example.invalid/new");
+        expect(mocks.storeData.updateEtag).toBeUndefined();
+        mocks.autoUpdater.getFeedURL.mockReturnValue("https://updates.example.invalid/new/macos/releases.json");
+
+        await vi.advanceTimersByTimeAsync(30_000);
+
+        expect(fetch).toHaveBeenCalledWith("https://updates.example.invalid/new/macos/releases.json", {
+            headers: undefined,
+        });
+        expect(mocks.storeData.updateEtag).toBe('"new-etag"');
+        expect(mocks.storeData.updateEtagUrl).toBe("https://updates.example.invalid/new/macos/releases.json");
+    });
+
+    it("rejects malformed stored ETag, ignores invalid response ETag, and rejects unexpected 304", async () => {
+        mocks.storeData.updateEtag = "bad\r\netag";
+        mocks.storeData.updateEtagUrl = "https://updates.example.invalid/stable/macos/releases.json";
+        const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+        vi.mocked(fetch).mockResolvedValue({
+            headers: new Headers({ etag: "unquoted-invalid-etag" }),
+            ok: false,
+            status: 304,
+            statusText: "Not Modified",
+        } as any);
+
+        await start("https://updates.example.invalid/stable");
+        mocks.autoUpdater.getFeedURL.mockReturnValue("https://updates.example.invalid/stable/macos/releases.json");
+
+        await vi.advanceTimersByTimeAsync(30_000);
+
+        expect(fetch).toHaveBeenCalledWith("https://updates.example.invalid/stable/macos/releases.json", {
+            headers: undefined,
+        });
+        expect(mocks.storeData.updateEtag).toBeUndefined();
+        expect(errorSpy).toHaveBeenCalledWith(
+            "Error checking for updates https://updates.example.invalid/stable/macos/releases.json",
+            expect.objectContaining({ message: "unexpected response 304" }),
+        );
+        errorSpy.mockRestore();
     });
 
     it("caches a downloaded update and forwards it to the renderer", () => {

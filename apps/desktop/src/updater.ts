@@ -13,9 +13,20 @@ import { getSquirrelExecutable } from "./squirrelhooks.js";
 import { _t } from "./language-helper.js";
 import { initialisePromise } from "./ipc.js";
 import { getConfig } from "./config.js";
+import Store from "./store.js";
 
-const UPDATE_POLL_INTERVAL_MS = 60 * 60 * 1000;
+const UPDATE_POLL_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const INITIAL_UPDATE_DELAY_MS = 30 * 1000;
+const MAX_ETAG_LENGTH = 256;
+
+function isValidEtag(value: unknown): value is string {
+    return (
+        typeof value === "string" &&
+        value.length >= 2 &&
+        value.length <= MAX_ETAG_LENGTH &&
+        /^(?:W\/)?"[\x21\x23-\x7e\x80-\xff]*"$/.test(value)
+    );
+}
 
 function installUpdate(): void {
     // for some reason, quitAndInstall does not fire the
@@ -35,7 +46,29 @@ async function safeCheckForUpdate(): Promise<void> {
         // To avoid this we check manually whether an update is available and call the
         // autoUpdater.checkForUpdates() when something new is there.
         try {
-            const res = await fetch(feedUrl);
+            const storedEtag = Store.instance?.get("updateEtag");
+            const storedEtagUrl = Store.instance?.get("updateEtagUrl");
+            let etag: string | undefined;
+            if (storedEtag !== undefined) {
+                if (storedEtagUrl === feedUrl && isValidEtag(storedEtag)) {
+                    etag = storedEtag;
+                } else {
+                    Store.instance?.delete("updateEtag");
+                    Store.instance?.delete("updateEtagUrl");
+                }
+            }
+            const res = await fetch(feedUrl, { headers: etag ? { "If-None-Match": etag } : undefined });
+            const nextEtag = res.headers.get("etag");
+            if (isValidEtag(nextEtag)) {
+                Store.instance?.set("updateEtag", nextEtag);
+                Store.instance?.set("updateEtagUrl", feedUrl);
+            }
+            if (res.status === 304) {
+                if (!etag) throw new Error("unexpected response 304");
+                ipcChannelSendUpdateStatus(false);
+                return;
+            }
+            if (!res.ok) throw new Error(`unexpected response ${res.status}`);
             const { currentRelease } = (await res.json()) as { currentRelease: string };
             const latestVersionDownloaded = latestUpdateDownloaded?.releaseName;
             console.info(
@@ -99,6 +132,10 @@ export async function start(updateBaseUrl: string): Promise<void> {
 
         if (url) {
             console.log(`Update URL: ${url}`);
+            if (Store.instance?.get("updateEtagUrl") !== url) {
+                Store.instance?.delete("updateEtag");
+                Store.instance?.set("updateEtagUrl", url);
+            }
             autoUpdater.setFeedURL({ url, serverType });
             // We check for updates ourselves rather than using 'updater' because we need to
             // do it in the main process (and we don't really need to check every 10 minutes:

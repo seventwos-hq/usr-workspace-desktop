@@ -149,6 +149,7 @@ jobs:
                   python3 scripts/upstream/build_webapp.py
 
             - name: Stage verified pinned sidecar
+              if: ${{ vars.SIDECAR_URL != '' }}
               shell: bash
               env:
                   # Source lives in Forgejo openclaw/s2-infer-bridge @ ddb16abece721bcde89620e486bb102dd68ed60a.
@@ -197,6 +198,18 @@ jobs:
                   jq -c .hakDependencies package.json | sha1sum > hakHash
                   find hak scripts/hak -type f -print0 | sort -z | xargs -0 sha1sum >> hakHash
 
+            - name: Record local-inference sidecar expectation
+              env:
+                  SIDECAR_URL: ${{ vars.SIDECAR_URL }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  if [[ -n "$SIDECAR_URL" ]]; then
+                      echo "expected=true" > apps/desktop/local-inference.expected
+                  else
+                      echo "expected=false" > apps/desktop/local-inference.expected
+                  fi
+
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
               with:
                   name: desktop-prepare
@@ -206,6 +219,7 @@ jobs:
                       apps/desktop/webapp.asar
                       apps/desktop/webapp.provenance.json
                       apps/desktop/local-inference.tar
+                      apps/desktop/local-inference.expected
                       apps/desktop/electronVersion
                       apps/desktop/hakHash
                       apps/desktop/variant.json

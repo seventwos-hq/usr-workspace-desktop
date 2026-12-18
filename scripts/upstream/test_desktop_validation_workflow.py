@@ -1,4 +1,6 @@
 import subprocess
+import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -413,6 +415,72 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
         for secret in ("AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SUBSCRIPTION_ID"):
             self.assertIn(secret, workflow[publish:])
         self.assertIn("SEVENTWOS_WORKSPACE_APPLE_TEAM_ID", workflow)
+
+    def test_sidecar_staging_is_conditional_when_sidecar_url_unset(self) -> None:
+        prepare = (ROOT / ".github/workflows/build_desktop_prepare.yaml").read_text(encoding="utf-8")
+        self.assertIn("if: ${{ vars.SIDECAR_URL != '' }}", prepare)
+        self.assertIn("SIDECAR_URL: ${{ vars.SIDECAR_URL }}", prepare)
+        self.assertIn(
+            'echo "expected=true" > apps/desktop/local-inference.expected',
+            prepare,
+        )
+        self.assertIn(
+            'echo "expected=false" > apps/desktop/local-inference.expected',
+            prepare,
+        )
+        self.assertIn("apps/desktop/local-inference.expected", prepare)
+        self.assertIn("if-no-files-found: error", prepare)
+        self.assertNotIn("if-no-files-found: ignore", prepare)
+
+        for name in (
+            "build_desktop_windows.yaml",
+            "build_desktop_macos.yaml",
+            "build_desktop_linux.yaml",
+        ):
+            wf = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
+            self.assertIn("if [ ! -f local-inference.expected ]; then", wf, name)
+            self.assertIn("expected=true)", wf, name)
+            self.assertIn("if [ ! -f local-inference.tar ]; then", wf, name)
+            self.assertIn("expected=false)", wf, name)
+            self.assertIn("Skipping local-inference unpack (expected=false)", wf, name)
+
+            step_block = wf.split("- name: Unpack staged local-inference resources", 1)[1].split(
+                "rm -rf local-inference", 1
+            )[0]
+            script = textwrap.dedent(step_block.split("run: |\n", 1)[1])
+
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tmp = Path(tmpdir)
+                missing_marker = subprocess.run(
+                    ["bash", "-c", script], cwd=tmp, capture_output=True, text=True
+                )
+                self.assertNotEqual(missing_marker.returncode, 0, name)
+
+                (tmp / "local-inference.expected").write_text("expected=true\n", encoding="utf-8")
+                expected_true_missing_tar = subprocess.run(
+                    ["bash", "-c", script], cwd=tmp, capture_output=True, text=True
+                )
+                self.assertNotEqual(expected_true_missing_tar.returncode, 0, name)
+
+                (tmp / "local-inference.expected").write_text("expected=invalid\n", encoding="utf-8")
+                invalid_marker = subprocess.run(
+                    ["bash", "-c", script], cwd=tmp, capture_output=True, text=True
+                )
+                self.assertNotEqual(invalid_marker.returncode, 0, name)
+
+                (tmp / "local-inference.expected").write_text("expected=false\n", encoding="utf-8")
+                (tmp / "local-inference.tar").write_bytes(b"unexpected")
+                unexpected_tar = subprocess.run(
+                    ["bash", "-c", script], cwd=tmp, capture_output=True, text=True
+                )
+                self.assertNotEqual(unexpected_tar.returncode, 0, name)
+
+                (tmp / "local-inference.tar").unlink()
+                expected_false_no_tar = subprocess.run(
+                    ["bash", "-c", script], cwd=tmp, capture_output=True, text=True
+                )
+                self.assertEqual(expected_false_no_tar.returncode, 0, name)
+                self.assertFalse((tmp / "local-inference.expected").exists(), name)
 
 
 if __name__ == "__main__":

@@ -213,4 +213,49 @@ describe("injectPackagedTrustAnchors", () => {
             }),
         ).rejects.toThrow("missing or ambiguous");
     });
+
+    it("omits local-inference extraResources when absent and skips trust-anchor injection in beforeBuild only when local-inference is absent", async () => {
+        const config = await loadConfig();
+        expect(config.extraResources).not.toEqual(
+            expect.arrayContaining([{ from: "local-inference", to: "local-inference" }]),
+        );
+
+        const prevResourceKey = process.env.PACKAGED_RESOURCE_PUBLIC_KEY;
+        const prevModelKey = process.env.PACKAGED_MODEL_PIN_PUBLIC_KEY;
+        delete process.env.PACKAGED_RESOURCE_PUBLIC_KEY;
+        delete process.env.PACKAGED_MODEL_PIN_PUBLIC_KEY;
+
+        const beforeBuild = config.beforeBuild;
+        if (typeof beforeBuild !== "function") {
+            throw new Error("Expected beforeBuild hook function");
+        }
+
+        try {
+            const noSidecarDir = await mkdtemp(path.join(tmpdir(), "s2-no-sidecar-"));
+            try {
+                await writeFile(path.join(noSidecarDir, "webapp.asar"), "stub");
+                await expect(
+                    beforeBuild({ appDir: noSidecarDir } as Parameters<typeof beforeBuild>[0]),
+                ).resolves.toBe(true);
+            } finally {
+                await rm(noSidecarDir, { recursive: true, force: true });
+            }
+
+            await writeFile(path.join(appDir, "webapp.asar"), "stub");
+            await expect(
+                beforeBuild({ appDir } as Parameters<typeof beforeBuild>[0]),
+            ).rejects.toThrow("PACKAGED_RESOURCE_PUBLIC_KEY");
+        } finally {
+            if (prevResourceKey === undefined) {
+                delete process.env.PACKAGED_RESOURCE_PUBLIC_KEY;
+            } else {
+                process.env.PACKAGED_RESOURCE_PUBLIC_KEY = prevResourceKey;
+            }
+            if (prevModelKey === undefined) {
+                delete process.env.PACKAGED_MODEL_PIN_PUBLIC_KEY;
+            } else {
+                process.env.PACKAGED_MODEL_PIN_PUBLIC_KEY = prevModelKey;
+            }
+        }
+    });
 });

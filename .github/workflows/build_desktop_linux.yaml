@@ -169,10 +169,35 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test -f local-inference.tar
+                  if [ ! -f local-inference.expected ]; then
+                      echo "Missing local-inference.expected marker" >&2
+                      exit 1
+                  fi
+                  expected="$(tr -d '\r\n' < local-inference.expected)"
+                  case "$expected" in
+                      expected=true)
+                          if [ ! -f local-inference.tar ]; then
+                              echo "local-inference.tar is required when expected=true" >&2
+                              exit 1
+                          fi
+                          ;;
+                      expected=false)
+                          if [ -f local-inference.tar ]; then
+                              echo "Unexpected local-inference.tar when expected=false" >&2
+                              exit 1
+                          fi
+                          echo "Skipping local-inference unpack (expected=false)"
+                          rm -f local-inference.expected
+                          exit 0
+                          ;;
+                      *)
+                          echo "Invalid local-inference.expected marker: $expected" >&2
+                          exit 1
+                          ;;
+                  esac
                   rm -rf local-inference
                   tar -xpf local-inference.tar
-                  rm -f local-inference.tar
+                  rm -f local-inference.tar local-inference.expected
                   test -f local-inference/s2-infer-bridge
                   test -x local-inference/s2-infer-bridge
                   test -f local-inference/models.lock

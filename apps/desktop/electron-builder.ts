@@ -203,7 +203,9 @@ const config: Omit<Writable<Configuration>, "electronFuses"> & {
     extraResources: [
         "build/icon.*",
         "webapp.asar",
-        { from: "local-inference", to: "local-inference" },
+        ...(fs.existsSync(path.join(import.meta.dirname, "local-inference"))
+            ? [{ from: "local-inference", to: "local-inference" }]
+            : []),
         ...(fs.existsSync(
             path.join(import.meta.dirname, "whisper", process.platform === "win32" ? "whisper-cli.exe" : "whisper-cli"),
         )
@@ -316,7 +318,9 @@ const config: Omit<Writable<Configuration>, "electronFuses"> & {
             throw err;
         }
 
-        await injectPackagedTrustAnchors(context.appDir, process.env);
+        if (fs.existsSync(path.join(context.appDir, "local-inference"))) {
+            await injectPackagedTrustAnchors(context.appDir, process.env);
+        }
         return true; // Continue build
     },
 };

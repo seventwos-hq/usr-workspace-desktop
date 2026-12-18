@@ -8,7 +8,7 @@ Please see LICENSE in the repository root for full details.
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmod, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import * as tar from "tar";
 
@@ -20,12 +20,12 @@ const SOURCE_SHA256 = "6896da37782405144d9c26160d51bac9eca265dfe6b15c744b25342aa
 const TARGETS = {
     "win-x64": {
         archive: "whisper-bin-x64.zip",
-        member: "whisper-cli.exe",
+        member: "Release/whisper-cli.exe",
         sha256: "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b",
     },
     "win-arm64": {
         archive: "whisper-bin-win-cpu-arm64.zip",
-        member: "whisper-cli.exe",
+        member: "Release/whisper-cli.exe",
         sha256: "4e522946827dcbc517d3cd7ee8d6cfe760e8143076924ac8513622694aa3ccfd",
     },
     "darwin-arm64": {
@@ -50,7 +50,7 @@ const TARGETS = {
     },
     "linux-x64": {
         archive: "whisper-bin-ubuntu-x64.tar.gz",
-        member: "whisper-cli",
+        member: "whisper-bin-ubuntu-x64/whisper-cli",
         sha256: "a6199027fe5b4239c84171d2bca4c0ff44ec86a515494d5a39b237b212d429bd",
     },
     // No prebuilt Linux arm64 release: build from the same pinned source on the native runner.
@@ -107,9 +107,264 @@ export function sourceArchiveFilter(sourceRoot: string): (entry: string, stat?: 
         const normalized = entry.replace(/^\.\//, "");
         // Refuse any member carrying a parent-traversal segment, even if it lexically starts
         // with the release root (e.g. `whisper.cpp-b5907/../escape`).
-        if (normalized.split("/").includes("..")) return false;
+        if (normalized.split(/[\\/]/).includes("..")) return false;
         return normalized === sourceRoot.replace(/\/$/, "") || normalized.startsWith(sourceRoot);
     };
+}
+
+/// Tar entry filter for prebuilt Linux release archives: refuse hardlinks, absolute paths, and
+/// parent-traversal segments. Symlink entries are permitted only when their linkpath stays within
+/// the extraction root, and `extractPrebuiltTarArchive` verifies they resolve to extracted regular
+/// files before `installExtractedArtifacts` reads them.
+export function prebuiltArchiveFilter(): (
+    entry: string,
+    stat?: { type?: string; linkpath?: string },
+) => boolean {
+    return (entry: string, stat?: { type?: string; linkpath?: string }): boolean => {
+        if (stat?.type === "Link") return false;
+        const normalized = entry.replace(/^\.\//, "");
+        if (!normalized || path.posix.isAbsolute(normalized) || path.win32.isAbsolute(normalized)) return false;
+        if (normalized.split(/[\\/]/).includes("..")) return false;
+        if (stat?.type === "SymbolicLink") {
+            const linkpath = stat.linkpath;
+            if (
+                typeof linkpath !== "string" ||
+                !linkpath ||
+                linkpath.includes("\0") ||
+                linkpath.includes("\\") ||
+                path.posix.isAbsolute(linkpath) ||
+                path.win32.isAbsolute(linkpath)
+            ) {
+                return false;
+            }
+            const entryDir = path.posix.dirname(normalized);
+            const resolved = path.posix.normalize(entryDir === "." ? linkpath : path.posix.join(entryDir, linkpath));
+            if (resolved === "." || resolved === ".." || resolved.startsWith("../")) {
+                return false;
+            }
+        }
+        return true;
+    };
+}
+
+function normalizeArchiveEntryPath(entryPath: string): string {
+    return path.posix.normalize(entryPath.replace(/^\.\//, ""));
+}
+
+/// Extract a prebuilt `.tar.gz` archive into `extractDir`, deferring validated in-root symlinks
+/// until after regular files are extracted so chained SONAME symlinks (e.g.
+/// `libwhisper.so -> libwhisper.so.1 -> libwhisper.so.1.9.6`) do not fail `node-tar`'s
+/// `TAR_SYMLINK_ERROR` and every symlink is verified to target an extracted regular file.
+export async function extractPrebuiltTarArchive(archivePath: string, extractDir: string): Promise<void> {
+    const baseFilter = prebuiltArchiveFilter();
+    const regularFiles = new Set<string>();
+    const symlinks: Array<{ path: string; normalized: string; linkpath: string; lexicalTarget: string }> = [];
+    let rejectedError: Error | undefined;
+
+    await tar.x({
+        file: archivePath,
+        cwd: extractDir,
+        strict: true,
+        filter: (entryPath, entry) => {
+            const entryStat = entry as { type?: string; linkpath?: string } | undefined;
+            if (entryStat?.type === "SymbolicLink") {
+                if (!baseFilter(entryPath, entryStat)) {
+                    rejectedError ??= new Error(
+                        `Refusing unsafe symlink in Whisper archive: ${entryPath} -> ${entryStat.linkpath ?? ""}`,
+                    );
+                    return false;
+                }
+                const normalized = normalizeArchiveEntryPath(entryPath);
+                const entryDir = path.posix.dirname(normalized);
+                const linkpath = entryStat.linkpath!;
+                const lexicalTarget = path.posix.normalize(
+                    entryDir === "." ? linkpath : path.posix.join(entryDir, linkpath),
+                );
+                symlinks.push({ path: entryPath, normalized, linkpath, lexicalTarget });
+                return false;
+            }
+            const allowed = baseFilter(entryPath, entryStat);
+            if (allowed && entryStat?.type === "File") {
+                regularFiles.add(normalizeArchiveEntryPath(entryPath));
+            }
+            return allowed;
+        },
+    });
+
+    if (rejectedError) {
+        throw rejectedError;
+    }
+
+    const symlinkTargets = new Map<string, string>();
+    for (const entry of symlinks) {
+        if (regularFiles.has(entry.normalized)) {
+            throw new Error(`Refusing symlink overwriting extracted regular file: ${entry.path}`);
+        }
+        if (symlinkTargets.has(entry.normalized)) {
+            throw new Error(`Refusing duplicate symlink in Whisper archive: ${entry.path}`);
+        }
+        symlinkTargets.set(entry.normalized, entry.lexicalTarget);
+    }
+
+    // Verify every symlink before creating any symlink on disk so a failure never leaves
+    // partial symlinks behind.
+    const plannedSymlinks: Array<{ target: string; linkDest: string }> = [];
+    for (const entry of symlinks) {
+        const segments = entry.normalized.split("/").filter(Boolean);
+        if (segments.length === 0) {
+            throw new Error(`Refusing invalid symlink path in Whisper archive: ${entry.path}`);
+        }
+        const parentSegments = segments.slice(0, -1);
+        const realParent =
+            parentSegments.length > 0
+                ? await resolveWithinReal(extractDir, ...parentSegments)
+                : await realpath(extractDir);
+        const linkName = segments[segments.length - 1];
+        resolveWithin(extractDir, ...entry.lexicalTarget.split("/").filter(Boolean));
+        const linkDest = resolveWithin(realParent, linkName);
+
+        let current = entry.lexicalTarget;
+        const visited = new Set<string>([entry.normalized]);
+        while (symlinkTargets.has(current)) {
+            if (visited.has(current)) {
+                throw new Error(`Refusing cyclic symlink in Whisper archive: ${entry.path}`);
+            }
+            visited.add(current);
+            current = symlinkTargets.get(current)!;
+        }
+        if (!regularFiles.has(current)) {
+            throw new Error(
+                `Refusing symlink not targeting an extracted regular file: ${entry.path} -> ${entry.linkpath}`,
+            );
+        }
+
+        const realTarget = await resolveWithinReal(extractDir, ...current.split("/").filter(Boolean));
+        const info = await stat(realTarget);
+        if (!info.isFile()) {
+            throw new Error(`Refusing symlink not targeting an extracted regular file: ${entry.path}`);
+        }
+
+        const entryDir = path.posix.dirname(entry.normalized);
+        const target = entryDir === "." ? entry.lexicalTarget : path.posix.relative(entryDir, entry.lexicalTarget);
+        plannedSymlinks.push({ target, linkDest });
+    }
+
+    const createdLinks: string[] = [];
+    try {
+        for (const { target, linkDest } of plannedSymlinks) {
+            await symlink(target, linkDest);
+            createdLinks.push(linkDest);
+        }
+    } catch (error) {
+        await Promise.all(createdLinks.map((linkDest) => rm(linkDest, { force: true })));
+        throw error;
+    }
+}
+
+function isCommandNotFound(error: unknown): boolean {
+    return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
+}
+
+function escapePowerShellSingleQuoted(value: string): string {
+    return value.replace(/'/g, "''");
+}
+
+/// Extract a Windows ZIP archive using bsdtar (or `tar` on Windows, which is bsdtar), falling back
+/// to PowerShell `Expand-Archive` on Windows or `unzip` on POSIX when `bsdtar` is unavailable.
+export function extractZipArchive(
+    archivePath: string,
+    extractDir: string,
+    platform: NodeJS.Platform = process.platform,
+): void {
+    try {
+        execFileSync("bsdtar", ["-xf", archivePath, "-C", extractDir], { stdio: "inherit" });
+        return;
+    } catch (error: unknown) {
+        if (!isCommandNotFound(error)) throw error;
+    }
+
+    if (platform === "win32") {
+        try {
+            execFileSync("tar", ["-xf", archivePath, "-C", extractDir], { stdio: "inherit" });
+            return;
+        } catch (error: unknown) {
+            if (!isCommandNotFound(error)) throw error;
+        }
+        const psCommand = `Expand-Archive -LiteralPath '${escapePowerShellSingleQuoted(archivePath)}' -DestinationPath '${escapePowerShellSingleQuoted(extractDir)}' -Force`;
+        execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", psCommand], {
+            stdio: "inherit",
+        });
+        return;
+    }
+
+    execFileSync("unzip", ["-q", archivePath, "-d", extractDir], { stdio: "inherit" });
+}
+
+/// Locate the extracted binary among `candidates` using `resolveWithinReal` containment, copy it
+/// atomically to `destination`, and copy any matching runtime libraries (`*.dll` / `lib*.so*`) from
+/// the same extracted directory into `path.dirname(destination)`.
+export async function installExtractedArtifacts(
+    extractDir: string,
+    destination: string,
+    candidates: readonly string[],
+    libraryPattern: RegExp | null,
+    executableMode: boolean,
+): Promise<void> {
+    const destDir = path.dirname(destination);
+    const pendingTemps: string[] = [];
+
+    const writeAtomic = async (sourcePath: string, targetPath: string, makeExecutable: boolean): Promise<void> => {
+        const bytes = await readFile(sourcePath);
+        const tmpPath = `${targetPath}.tmp`;
+        await rm(tmpPath, { force: true });
+        pendingTemps.push(tmpPath);
+        await writeFile(tmpPath, bytes, { flag: "wx", mode: 0o600 });
+        if (makeExecutable) await chmod(tmpPath, 0o755);
+        await rename(tmpPath, targetPath);
+    };
+
+    try {
+        let matchedMember: string | undefined;
+        let realBinary: string | undefined;
+
+        for (const candidate of candidates) {
+            const segments = candidate.split("/").filter(Boolean);
+            try {
+                const resolved = await resolveWithinReal(extractDir, ...segments);
+                const info = await stat(resolved);
+                if (!info.isFile()) continue;
+                matchedMember = candidate;
+                realBinary = resolved;
+                break;
+            } catch (error: unknown) {
+                if (isCommandNotFound(error)) continue;
+                throw error;
+            }
+        }
+
+        if (!matchedMember || !realBinary) {
+            throw new Error(`Whisper binary not found in archive (tried: ${candidates.join(", ")})`);
+        }
+
+        await writeAtomic(realBinary, destination, executableMode);
+
+        if (libraryPattern) {
+            const dirSegments = matchedMember.split("/").filter(Boolean).slice(0, -1);
+            const binaryDir =
+                dirSegments.length > 0 ? await resolveWithinReal(extractDir, ...dirSegments) : await realpath(extractDir);
+            const entries = await readdir(binaryDir, { withFileTypes: true });
+            for (const entry of entries) {
+                if (!libraryPattern.test(entry.name)) continue;
+                const realLib = await resolveWithinReal(extractDir, ...dirSegments, entry.name);
+                const libInfo = await stat(realLib);
+                if (!libInfo.isFile()) continue;
+                const destLib = resolveWithin(destDir, entry.name);
+                await writeAtomic(realLib, destLib, executableMode);
+            }
+        }
+    } finally {
+        await Promise.all(pendingTemps.map((tmpPath) => rm(tmpPath, { force: true })));
+    }
 }
 
 export async function fetchWhisper(target: Target, destination: string): Promise<void> {
@@ -158,7 +413,10 @@ export async function fetchWhisper(target: Target, destination: string): Promise
         if (sha256(archived) !== artifact.sha256) throw new Error("Whisper binary SHA-256 mismatch");
 
         if (artifact.archive.endsWith(".zip")) {
-            execFileSync("unzip", ["-q", archivePath, artifact.member, "-d", temporary], { stdio: "inherit" });
+            const extractDir = path.join(temporary, "extract");
+            await mkdir(extractDir, { recursive: true });
+            extractZipArchive(archivePath, extractDir);
+            await installExtractedArtifacts(extractDir, destination, [artifact.member, "whisper-cli.exe"], /\.dll$/i, false);
         } else if ("architecture" in artifact) {
             // Extract only the pinned source subtree. `tar.x` without a filter writes every
             // member of the archive (including `../` and symlink entries) into `temporary`,
@@ -175,6 +433,7 @@ export async function fetchWhisper(target: Target, destination: string): Promise
                     "-B",
                     path.join(temporary, "build"),
                     "-DCMAKE_BUILD_TYPE=Release",
+                    "-DBUILD_SHARED_LIBS=OFF",
                     // macOS needs explicit OSX architectures (and both for a universal binary);
                     // on Linux the native runner already targets the right arch.
                     ...("platform" in artifact && artifact.platform === "linux"
@@ -193,16 +452,21 @@ export async function fetchWhisper(target: Target, destination: string): Promise
                     stdio: "inherit",
                 },
             );
+            await installExtractedArtifacts(temporary, destination, [artifact.member], null, true);
         } else {
-            await tar.x({ file: archivePath, cwd: temporary, strict: true }, [artifact.member]);
+            const extractDir = path.join(temporary, "extract");
+            await mkdir(extractDir, { recursive: true });
+            await extractPrebuiltTarArchive(archivePath, extractDir);
+            await installExtractedArtifacts(
+                extractDir,
+                destination,
+                [artifact.member, "whisper-cli"],
+                /^lib.*\.so(\.|$)/,
+                true,
+            );
         }
-        const binary = await readFile(await resolveWithinReal(temporary, artifact.member));
-        await writeFile(`${destination}.tmp`, binary, { flag: "wx", mode: 0o600 });
-        if (target !== "win-x64" && target !== "win-arm64") await chmod(`${destination}.tmp`, 0o755);
-        await rename(`${destination}.tmp`, destination);
     } finally {
         await rm(temporary, { recursive: true, force: true });
-        await rm(`${destination}.tmp`, { force: true });
     }
 }
 

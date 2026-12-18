@@ -213,9 +213,14 @@ const config: Omit<Writable<Configuration>, "electronFuses"> & {
                   {
                       from: "whisper",
                       to: "whisper",
-                      // Ship only the binary for THIS platform, so a stale cross-compiled
-                      // counterpart (e.g. whisper-cli.exe left over on macOS) is never bundled.
-                      filter: [process.platform === "win32" ? "whisper-cli.exe" : "whisper-cli"],
+                      // Ship only the binary and its runtime libraries for THIS platform, so a stale
+                      // cross-compiled counterpart (e.g. whisper-cli.exe left over on macOS) is never bundled.
+                      filter:
+                          process.platform === "win32"
+                              ? ["whisper-cli.exe", "*.dll"]
+                              : process.platform === "linux"
+                                ? ["whisper-cli", "lib*.so*"]
+                                : ["whisper-cli"],
                   },
               ]
             : []),

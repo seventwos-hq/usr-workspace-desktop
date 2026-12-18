@@ -67,7 +67,7 @@ permissions:
 jobs:
     build:
         name: Build macOS Universal
-        runs-on: macos-26-intel
+        runs-on: macos-26
         steps:
             - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
               with:
@@ -162,7 +162,15 @@ jobs:
                   test -f local-inference/resources.json
                   python3 -c 'import pathlib; assert all((p.stat().st_mode & 0o022) == 0 for p in pathlib.Path("local-inference").iterdir())'
 
+            - name: Cache whisper.cpp binary
+              id: whisper-cache
+              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+              with:
+                  key: whisper-${{ runner.os }}-${{ github.ref }}-darwin-universal-${{ hashFiles('apps/desktop/scripts/fetch-whisper.ts') }}
+                  path: apps/desktop/whisper
+
             - name: Fetch whisper.cpp binary
+              if: steps.whisper-cache.outputs.cache-hit != 'true'
               working-directory: apps/desktop
               run: |
                   set -euo pipefail

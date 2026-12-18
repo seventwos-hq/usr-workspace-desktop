@@ -326,7 +326,15 @@ jobs:
                   test -f local-inference/models.lock
                   test -f local-inference/resources.json
 
+            - name: Cache whisper.cpp binary
+              id: whisper-cache
+              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+              with:
+                  key: whisper-${{ runner.os }}-${{ github.ref }}-${{ inputs.arch }}-${{ hashFiles('apps/desktop/scripts/fetch-whisper.ts') }}
+                  path: apps/desktop/whisper
+
             - name: Fetch whisper.cpp binary
+              if: steps.whisper-cache.outputs.cache-hit != 'true'
               working-directory: apps/desktop
               shell: pwsh
               run: |

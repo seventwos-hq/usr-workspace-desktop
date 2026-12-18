@@ -204,6 +204,56 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
         self.assertNotIn("apps/desktop/.hak", step)
         self.assertNotIn("**/node_modules", step)
 
+    def test_linux_caches_are_ref_scoped_without_restore_keys(self) -> None:
+        workflow = (ROOT / ".github/workflows/build_desktop_linux.yaml").read_text(encoding="utf-8")
+        hak_cache = workflow.split("            - name: Cache .hak", 1)[1].split(
+            "            - uses: pnpm/action-setup", 1
+        )[0]
+        self.assertIn(
+            "key: ${{ runner.os }}-${{ github.ref }}-${{ inputs.sqlcipher }}-${{ inputs.arch }}-${{ hashFiles('apps/desktop/hakHash', 'apps/desktop/electronVersion', 'apps/desktop/dockerbuild/*') }}",
+            hak_cache,
+        )
+        self.assertNotIn("restore-keys:", hak_cache)
+
+        whisper_cache = workflow.split("            - name: Cache whisper.cpp binary", 1)[1].split(
+            "            - name: Fetch whisper.cpp binary", 1
+        )[0]
+        self.assertIn(
+            "key: whisper-${{ runner.os }}-${{ github.ref }}-${{ inputs.arch }}-${{ hashFiles('apps/desktop/scripts/fetch-whisper.ts') }}",
+            whisper_cache,
+        )
+        self.assertNotIn("restore-keys:", whisper_cache)
+
+    def test_windows_and_macos_whisper_caches_are_ref_scoped(self) -> None:
+        win_workflow = (ROOT / ".github/workflows/build_desktop_windows.yaml").read_text(encoding="utf-8")
+        win_cache = win_workflow.split("            - name: Cache whisper.cpp binary", 1)[1].split(
+            "            - name: Fetch whisper.cpp binary", 1
+        )[0]
+        self.assertIn(
+            "key: whisper-${{ runner.os }}-${{ github.ref }}-${{ inputs.arch }}-${{ hashFiles('apps/desktop/scripts/fetch-whisper.ts') }}",
+            win_cache,
+        )
+        self.assertNotIn("restore-keys:", win_cache)
+
+        mac_workflow = (ROOT / ".github/workflows/build_desktop_macos.yaml").read_text(encoding="utf-8")
+        mac_cache = mac_workflow.split("            - name: Cache whisper.cpp binary", 1)[1].split(
+            "            - name: Fetch whisper.cpp binary", 1
+        )[0]
+        self.assertIn(
+            "key: whisper-${{ runner.os }}-${{ github.ref }}-darwin-universal-${{ hashFiles('apps/desktop/scripts/fetch-whisper.ts') }}",
+            mac_cache,
+        )
+        self.assertNotIn("restore-keys:", mac_cache)
+
+    def test_release_upload_drains_all_pids_before_exiting(self) -> None:
+        workflow = RELEASE_WORKFLOW.read_text(encoding="utf-8")
+        upload_step = workflow.split("            - name: Upload versioned installers", 1)[1].split(
+            "            - name: Publish versioned download manifest", 1
+        )[0]
+        self.assertIn("rc=0", upload_step)
+        self.assertIn('wait "$pid" || rc=$?', upload_step)
+        self.assertIn('exit "$rc"', upload_step)
+
     def test_release_stages_and_manifests_every_supported_platform(self) -> None:
         workflow = RELEASE_WORKFLOW.read_text(encoding="utf-8")
         expected = {
@@ -241,9 +291,15 @@ class DesktopValidationWorkflowTests(unittest.TestCase):
         self.assertIn("signing-environment:", workflow)
         self.assertIn("environment: ${{ inputs.signing-environment }}", workflow)
         release_windows = release[release.index("    windows:"):release.index("    macos:")]
-        self.assertIn("require-signing: true", release_windows)
+        self.assertIn(
+            "require-signing: ${{ startsWith(github.ref, 'refs/tags/desktop-v') }}",
+            release_windows,
+        )
         self.assertIn("signing-mode: azure", release_windows)
-        self.assertIn("signing-environment: desktop-release", release_windows)
+        self.assertIn(
+            "signing-environment: ${{ startsWith(github.ref, 'refs/tags/desktop-v') && 'desktop-release' || '' }}",
+            release_windows,
+        )
         self.assertIn("contents: read", release_windows)
         self.assertIn("id-token: write", release_windows)
         workflow_call = workflow[:workflow.index("jobs:")]

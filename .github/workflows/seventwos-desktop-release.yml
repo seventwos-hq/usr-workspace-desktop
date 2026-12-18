@@ -3,12 +3,73 @@ name: Publish Seventwos Desktop Release
 on:
     push:
         tags: ["desktop-v*"]
+        branches: [main]
+
+concurrency:
+    group: desktop-release-${{ github.ref }}
+    cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
 
 permissions:
     contents: read
 
 jobs:
+    preflight:
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        runs-on: ubuntu-24.04
+        timeout-minutes: 5
+        permissions:
+            contents: read
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+            - name: Validate release tag, ancestry, SOURCE_OFFER.md, and secrets
+              shell: bash
+              env:
+                  TAG: ${{ github.ref_name }}
+              run: |
+                  set -euo pipefail
+                  TAG_TYPE="$(git cat-file -t "refs/tags/$TAG")"
+                  [[ "$TAG_TYPE" == "tag" ]] || {
+                      printf 'release tag %s must be an annotated tag (found %s)\n' "$TAG" "$TAG_TYPE" >&2
+                      exit 1
+                  }
+                  [[ "$TAG" =~ ^desktop-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]] || {
+                      printf 'release tag %s does not match desktop-v<semver>\n' "$TAG" >&2
+                      exit 1
+                  }
+                  TAG_SHA="$(git rev-list -n1 "refs/tags/$TAG")"
+                  [[ "$TAG_SHA" == "$(git rev-parse HEAD)" ]] || {
+                      printf 'tag %s (%s) does not match HEAD (%s)\n' "$TAG" "$TAG_SHA" "$(git rev-parse HEAD)" >&2
+                      exit 1
+                  }
+                  git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+                  git merge-base --is-ancestor "$TAG_SHA" origin/main || {
+                      printf 'tag %s (%s) is not an ancestor of origin/main\n' "$TAG" "$TAG_SHA" >&2
+                      exit 1
+                  }
+                  VERSION="${TAG#desktop-v}"
+                  PACKAGE_VERSION="$(node -p 'require("./apps/desktop/package.json").version')"
+                  [[ "$VERSION" == "$PACKAGE_VERSION" ]] || {
+                      printf 'release tag version %s does not match apps/desktop/package.json version %s\n' "$VERSION" "$PACKAGE_VERSION" >&2
+                      exit 1
+                  }
+                  SOURCE_BASE_URL="$(jq -r .sourceBaseUrl .seventwos/release-compliance.json)"
+                  EXPECTED_SOURCE_URL="${SOURCE_BASE_URL%/}/v${PACKAGE_VERSION}/source.tar.gz"
+                  grep -Fq "Seventwos Workspace for Desktop ${PACKAGE_VERSION}" SOURCE_OFFER.md || {
+                      printf 'SOURCE_OFFER.md is missing "Seventwos Workspace for Desktop %s"\n' "$PACKAGE_VERSION" >&2
+                      exit 1
+                  }
+                  grep -Fq "$EXPECTED_SOURCE_URL" SOURCE_OFFER.md || {
+                      printf 'SOURCE_OFFER.md is missing %s\n' "$EXPECTED_SOURCE_URL" >&2
+                      exit 1
+                  }
+                  bash scripts/release/scan-secrets.sh "${{ runner.temp }}/compliance-scan-status.json"
+
     prepare:
+        needs: preflight
+        if: ${{ always() && (needs.preflight.result == 'success' || (github.ref == 'refs/heads/main' && needs.preflight.result == 'skipped')) }}
         uses: ./.github/workflows/build_desktop_prepare.yaml
         with:
             config: seventwos.com/release
@@ -30,10 +91,11 @@ jobs:
         with:
             arch: ${{ matrix.arch }}
             artifact-prefix: release-
+            targets: msi
             test: false
-            require-signing: true
+            require-signing: ${{ startsWith(github.ref, 'refs/tags/desktop-v') }}
             signing-mode: azure
-            signing-environment: desktop-release
+            signing-environment: ${{ startsWith(github.ref, 'refs/tags/desktop-v') && 'desktop-release' || '' }}
 
     macos:
         needs: prepare
@@ -49,6 +111,7 @@ jobs:
             APPLE_KEYCHAIN_PROFILE: ${{ secrets.APPLE_KEYCHAIN_PROFILE }}
         with:
             artifact-prefix: release-
+            targets: dmg
             test: false
 
     linux:
@@ -62,9 +125,11 @@ jobs:
             arch: ${{ matrix.arch }}
             sqlcipher: static
             artifact-prefix: release-
+            targets: deb
             test: false
 
     publish:
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
         needs: [windows, macos, linux]
         runs-on: ubuntu-24.04
         environment: desktop-release
@@ -212,14 +277,26 @@ jobs:
                   set -euo pipefail
                   test -n "$AZURE_STORAGE_ACCOUNT"
                   test -n "$AZURE_STORAGE_CONTAINER"
-                  az storage blob upload-batch \
-                      --account-name "$AZURE_STORAGE_ACCOUNT" \
-                      --auth-mode login \
-                      --destination "$AZURE_STORAGE_CONTAINER" \
-                      --destination-path "v$VERSION" \
-                      --source release \
-                      --overwrite false \
-                      --only-show-errors
+                  pids=()
+                  for file in release/*; do
+                      [ -f "$file" ] || continue
+                      name="$(basename "$file")"
+                      az storage blob upload \
+                          --account-name "$AZURE_STORAGE_ACCOUNT" \
+                          --auth-mode login \
+                          --container-name "$AZURE_STORAGE_CONTAINER" \
+                          --name "v$VERSION/$name" \
+                          --file "$file" \
+                          --overwrite false \
+                          --max-concurrency 4 \
+                          --only-show-errors &
+                      pids+=("$!")
+                  done
+                  rc=0
+                  for pid in "${pids[@]}"; do
+                      wait "$pid" || rc=$?
+                  done
+                  exit "$rc"
             - name: Publish versioned download manifest
               shell: bash
               env:

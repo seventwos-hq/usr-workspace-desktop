@@ -76,4 +76,49 @@ describe("settings IPC security", () => {
         storeState.egressMode = "strict";
         expect(await handlers["getEgressMode"](trustedEv)).toBe("strict");
     });
+
+    it("reads, writes, clears, and validates Electron.msaModel", async () => {
+        delete storeState.msaModel;
+        expect(await handlers["getSettingValue"](trustedEv, "Electron.msaModel")).toBeNull();
+
+        await handlers["setSettingValue"](trustedEv, "Electron.msaModel", "  msa-small-int8  ");
+        expect(await handlers["getSettingValue"](trustedEv, "Electron.msaModel")).toBe("msa-small-int8");
+        await handlers["setSettingValue"](trustedEv, "Electron.msaModel", "msa-medium-int8");
+        expect(await handlers["getSettingValue"](trustedEv, "Electron.msaModel")).toBe("msa-medium-int8");
+
+        await expect(handlers["setSettingValue"](trustedEv, "Electron.msaModel", "")).rejects.toThrow(
+            "Electron.msaModel must be a non-empty string or null",
+        );
+        await expect(handlers["setSettingValue"](trustedEv, "Electron.msaModel", "bad\nmodel")).rejects.toThrow(
+            "Electron.msaModel must be a non-empty string or null",
+        );
+        for (const forbidden of [
+            "model.safetensors",
+            "base.gguf",
+            "../msa-small-int8",
+            "dir/msa-small-int8",
+            "dir\\msa-small-int8",
+            ".hidden",
+            "msa%2Dsmall-int8",
+            "unknown-model",
+        ]) {
+            await expect(handlers["setSettingValue"](trustedEv, "Electron.msaModel", forbidden)).rejects.toThrow(
+                TypeError,
+            );
+        }
+
+        storeState.msaModel = "../tampered";
+        expect(await handlers["getSettingValue"](trustedEv, "Electron.msaModel")).toBeNull();
+
+        await expect(
+            handlers["setSettingValue"](
+                { sender: trustedWc, senderFrame: { url: "https://attacker.example/" } },
+                "Electron.msaModel",
+                "msa-small-int8",
+            ),
+        ).rejects.toThrow("Invalid IPC sender");
+
+        await handlers["setSettingValue"](trustedEv, "Electron.msaModel", null);
+        expect(await handlers["getSettingValue"](trustedEv, "Electron.msaModel")).toBeNull();
+    });
 });

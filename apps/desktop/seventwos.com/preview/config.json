@@ -11,7 +11,8 @@
     "integrations_widgets_urls": [],
     "features": {
         "feature_video_rooms": false,
-        "feature_element_call_video_rooms": false
+        "feature_element_call_video_rooms": false,
+        "feature_msa_local_switcher": false
     },
     "default_theme": "custom-Seventwos Dark",
     "setting_defaults": {
@@ -90,6 +91,7 @@
     "source_code_url": "https://workspace.seventwos.com/desktop/source/",
     "modules": [
         "/modules/seventwos-canvas/lib/index.js",
-        "/modules/workspace-calendar/lib/index.js"
+        "/modules/workspace-calendar/lib/index.js",
+        "/modules/msa-settings/lib/index.js"
     ]
 }

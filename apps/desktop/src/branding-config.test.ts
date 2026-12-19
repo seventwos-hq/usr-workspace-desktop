@@ -67,6 +67,7 @@ describe("Seventwos welcome branding", () => {
         expect(config.features).toMatchObject({
             feature_video_rooms: false,
             feature_element_call_video_rooms: false,
+            feature_msa_local_switcher: false,
         });
         expect(config).not.toHaveProperty("default_hs_url");
         expect(config).not.toHaveProperty("default_is_url");

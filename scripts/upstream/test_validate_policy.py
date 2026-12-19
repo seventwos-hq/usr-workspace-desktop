@@ -501,6 +501,17 @@ class DependabotScopeTests(unittest.TestCase):
         ignored = {entry["dependency-name"] for entry in actions.get("ignore", [])}
         self.assertNotIn("*", ignored, "GitHub Actions updates are not upstream-pinned")
 
+    def test_no_apps_web_and_msa_settings_protected_divergence(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        self.assertFalse((root / "apps/web").exists())
+        VALIDATOR.validate_web_import()
+        path_map = json.loads((root / ".seventwos/upstream-path-map.json").read_text(encoding="utf-8"))
+        modes = {item["local"]: item["mode"] for item in path_map["mappings"]}
+        self.assertEqual(modes.get("modules/**"), "protected-divergence")
+        self.assertEqual(modes.get("apps/desktop/seventwos.com/**"), "protected-divergence")
+        self.assertTrue((root / "modules/msa-settings/src/index.ts").is_file())
+        self.assertTrue((root / "apps/desktop/src/s2-infer-bridge.ts").is_file())
+
 
 def subprocess_result(returncode: int, stdout: str = "", stderr: str = ""):
     return VALIDATOR.subprocess.CompletedProcess([], returncode, stdout, stderr)

@@ -112,11 +112,15 @@ class SidecarStagingTests(unittest.TestCase):
         unix_bin = b"#!/bin/sh\necho s2-infer-bridge\n"
         win_bin = b"MZ-s2-infer-bridge-exe"
         models_lock = b'{"models":[]}\n'
+        license_bytes = b"Licensed under OpenMDW-1.1\n"
+        notice_bytes = b"Seventwos s2-infer-bridge notice\n"
         manifest = make_manifest(
             {
                 "s2-infer-bridge": unix_bin,
                 "s2-infer-bridge.exe": win_bin,
                 "models.lock": models_lock,
+                "LICENSE": license_bytes,
+                "NOTICE": notice_bytes,
             }
         )
         with tempfile.TemporaryDirectory() as tmp:
@@ -127,6 +131,8 @@ class SidecarStagingTests(unittest.TestCase):
                     ("local-inference/s2-infer-bridge", unix_bin, 0o755, "file"),
                     ("local-inference/s2-infer-bridge.exe", win_bin, 0o644, "file"),
                     ("local-inference/models.lock", models_lock, 0o644, "file"),
+                    ("local-inference/LICENSE", license_bytes, 0o644, "file"),
+                    ("local-inference/NOTICE", notice_bytes, 0o644, "file"),
                     ("local-inference/resources.json", manifest, 0o644, "file"),
                 ],
             )
@@ -139,7 +145,7 @@ class SidecarStagingTests(unittest.TestCase):
             )
             self.assertEqual(
                 summary["files"],
-                ["models.lock", "resources.json", "s2-infer-bridge", "s2-infer-bridge.exe"],
+                ["LICENSE", "NOTICE", "models.lock", "resources.json", "s2-infer-bridge", "s2-infer-bridge.exe"],
             )
             with tarfile.open(out_tar, mode="r:") as staged:
                 members = {m.name: m for m in staged.getmembers()}
@@ -147,6 +153,8 @@ class SidecarStagingTests(unittest.TestCase):
                 self.assertEqual(stat.S_IMODE(members["local-inference/s2-infer-bridge"].mode), 0o755)
                 self.assertEqual(stat.S_IMODE(members["local-inference/s2-infer-bridge.exe"].mode), 0o644)
                 self.assertEqual(stat.S_IMODE(members["local-inference/models.lock"].mode), 0o644)
+                self.assertEqual(stat.S_IMODE(members["local-inference/LICENSE"].mode), 0o644)
+                self.assertEqual(stat.S_IMODE(members["local-inference/NOTICE"].mode), 0o644)
                 self.assertEqual(stat.S_IMODE(members["local-inference/resources.json"].mode), 0o644)
 
     def test_rejects_legacy_mismatched_filenames(self) -> None:
@@ -196,8 +204,17 @@ class SidecarStagingTests(unittest.TestCase):
 
     def test_rejects_tampered_file_hash_and_symlinks(self) -> None:
         unix_bin = b"binary"
-        models_lock = b"{}"
-        manifest = make_manifest({"s2-infer-bridge": unix_bin, "models.lock": models_lock})
+        models_lock = b'{"models":[]}\n'
+        license_bytes = b"OpenMDW-1.1\n"
+        notice_bytes = b"Notice\n"
+        manifest = make_manifest(
+            {
+                "s2-infer-bridge": unix_bin,
+                "models.lock": models_lock,
+                "LICENSE": license_bytes,
+                "NOTICE": notice_bytes,
+            }
+        )
         with tempfile.TemporaryDirectory() as tmp:
             archive = build_tar_gz(
                 Path(tmp) / "tampered.tar.gz",
@@ -205,6 +222,8 @@ class SidecarStagingTests(unittest.TestCase):
                     ("local-inference", None, 0o755, "dir"),
                     ("local-inference/s2-infer-bridge", b"tampered", 0o755, "file"),
                     ("local-inference/models.lock", models_lock, 0o644, "file"),
+                    ("local-inference/LICENSE", license_bytes, 0o644, "file"),
+                    ("local-inference/NOTICE", notice_bytes, 0o644, "file"),
                     ("local-inference/resources.json", manifest, 0o644, "file"),
                 ],
             )
@@ -222,12 +241,126 @@ class SidecarStagingTests(unittest.TestCase):
                     ("local-inference", None, 0o755, "dir"),
                     ("local-inference/s2-infer-bridge", b"/bin/sh", 0o755, "symlink"),
                     ("local-inference/models.lock", models_lock, 0o644, "file"),
+                    ("local-inference/LICENSE", license_bytes, 0o644, "file"),
+                    ("local-inference/NOTICE", notice_bytes, 0o644, "file"),
                     ("local-inference/resources.json", manifest, 0o644, "file"),
                 ],
             )
             with self.assertRaisesRegex(SR.SidecarResourceError, "regular non-symlink"):
                 SR.stage_sidecar_archive(
                     symlink_archive,
+                    Path(tmp) / "local-inference.tar",
+                    resource_public_key=VALID_RESOURCE_KEY,
+                    model_pin_public_key=VALID_MODEL_KEY,
+                )
+
+    def test_enforces_openmdw_license_notice_and_rejects_raw_bases(self) -> None:
+        unix_bin = b"binary"
+        models_lock = b'{"models":[]}\n'
+        license_bytes = b"Apache-2.0\n"
+        notice_bytes = b"Notice\n"
+        manifest = make_manifest(
+            {
+                "s2-infer-bridge": unix_bin,
+                "models.lock": models_lock,
+                "LICENSE": license_bytes,
+                "NOTICE": notice_bytes,
+            }
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_license = build_tar_gz(
+                Path(tmp) / "bad-license.tar.gz",
+                [
+                    ("local-inference", None, 0o755, "dir"),
+                    ("local-inference/s2-infer-bridge", unix_bin, 0o755, "file"),
+                    ("local-inference/models.lock", models_lock, 0o644, "file"),
+                    ("local-inference/LICENSE", license_bytes, 0o644, "file"),
+                    ("local-inference/NOTICE", notice_bytes, 0o644, "file"),
+                    ("local-inference/resources.json", manifest, 0o644, "file"),
+                ],
+            )
+            with self.assertRaisesRegex(SR.SidecarResourceError, "OpenMDW-1.1"):
+                SR.stage_sidecar_archive(
+                    bad_license,
+                    Path(tmp) / "local-inference.tar",
+                    resource_public_key=VALID_RESOURCE_KEY,
+                    model_pin_public_key=VALID_MODEL_KEY,
+                )
+
+            raw_base_lock = b'{"models":[{"id":"base","filename":"model.safetensors"}]}\n'
+            openmdw_license = b"OpenMDW-1.1\n"
+            raw_manifest = make_manifest(
+                {
+                    "s2-infer-bridge": unix_bin,
+                    "models.lock": raw_base_lock,
+                    "LICENSE": openmdw_license,
+                    "NOTICE": notice_bytes,
+                }
+            )
+            raw_base_archive = build_tar_gz(
+                Path(tmp) / "raw-base.tar.gz",
+                [
+                    ("local-inference", None, 0o755, "dir"),
+                    ("local-inference/s2-infer-bridge", unix_bin, 0o755, "file"),
+                    ("local-inference/models.lock", raw_base_lock, 0o644, "file"),
+                    ("local-inference/LICENSE", openmdw_license, 0o644, "file"),
+                    ("local-inference/NOTICE", notice_bytes, 0o644, "file"),
+                    ("local-inference/resources.json", raw_manifest, 0o644, "file"),
+                ],
+            )
+            with self.assertRaisesRegex(SR.SidecarResourceError, "forbidden"):
+                SR.stage_sidecar_archive(
+                    raw_base_archive,
+                    Path(tmp) / "local-inference.tar",
+                    resource_public_key=VALID_RESOURCE_KEY,
+                    model_pin_public_key=VALID_MODEL_KEY,
+                )
+
+    def test_rejects_malformed_models_lock_and_missing_license_entries(self) -> None:
+        cases = (
+            (b"\xff\xfe", r"invalid models\.lock"),
+            (b"{not-json", r"invalid models\.lock"),
+            (b"[]", r"must contain a JSON object"),
+            (b"{}", r"models field must be a JSON array"),
+            (b'{"models":{}}', r"models field must be a JSON array"),
+            (b'{"models":["bad"]}', r"entries must be JSON objects"),
+            (b'{"models":[{"id":123}]}', r"must be a string"),
+        )
+        for payload, pattern in cases:
+            with self.subTest(payload=payload):
+                with self.assertRaisesRegex(SR.SidecarResourceError, pattern):
+                    SR.validate_models_lock_no_raw_bases(payload)
+
+        with self.assertRaisesRegex(SR.SidecarResourceError, "missing required staged license file"):
+            SR.validate_license_and_notice({"LICENSE": (b"OpenMDW-1.1\n", 0o644)})
+
+        unix_bin = b"#!/bin/sh\necho s2-infer-bridge\n"
+        bad_lock = b"{bad-json"
+        openmdw_license = b"OpenMDW-1.1\n"
+        notice_bytes = b"Seventwos s2-infer-bridge notice\n"
+        manifest = make_manifest(
+            {
+                "s2-infer-bridge": unix_bin,
+                "models.lock": bad_lock,
+                "LICENSE": openmdw_license,
+                "NOTICE": notice_bytes,
+            }
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_archive = build_tar_gz(
+                Path(tmp) / "bad-lock.tar.gz",
+                [
+                    ("local-inference", None, 0o755, "dir"),
+                    ("local-inference/s2-infer-bridge", unix_bin, 0o755, "file"),
+                    ("local-inference/models.lock", bad_lock, 0o644, "file"),
+                    ("local-inference/LICENSE", openmdw_license, 0o644, "file"),
+                    ("local-inference/NOTICE", notice_bytes, 0o644, "file"),
+                    ("local-inference/resources.json", manifest, 0o644, "file"),
+                ],
+            )
+            with self.assertRaisesRegex(SR.SidecarResourceError, r"invalid models\.lock"):
+                SR.stage_sidecar_archive(
+                    bad_archive,
                     Path(tmp) / "local-inference.tar",
                     resource_public_key=VALID_RESOURCE_KEY,
                     model_pin_public_key=VALID_MODEL_KEY,

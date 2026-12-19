@@ -19,9 +19,13 @@ from urllib.parse import urlparse
 
 PINNED_SIDECAR_COMMIT = "ddb16abece721bcde89620e486bb102dd68ed60a"
 RESOURCE_MANIFEST_FORMAT = "s2-desktop-resources-v1"
+OPENMDW_LICENSE_SPDX = "OpenMDW-1.1"
 RUNTIME_EXECUTABLE_NAMES = frozenset({"s2-infer-bridge", "s2-infer-bridge.exe"})
-REQUIRED_COMMON_FILES = frozenset({"models.lock", "resources.json"})
+REQUIRED_LICENSE_FILES = frozenset({"LICENSE", "NOTICE"})
+REQUIRED_COMMON_FILES = frozenset({"models.lock", "resources.json"}) | REQUIRED_LICENSE_FILES
 ALLOWED_STAGED_FILES = RUNTIME_EXECUTABLE_NAMES | REQUIRED_COMMON_FILES
+RAW_BASE_WEIGHT_EXTENSIONS = (".safetensors", ".gguf", ".bin", ".pt", ".pth", ".ckpt", ".onnx")
+RAW_BASE_NAME_RE = re.compile(r"(?:^|[/\\_-])(raw[-_]?base|base[-_]?model)(?:$|[/\\._-])", re.IGNORECASE)
 EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 FORBIDDEN_GITHUB_REPOS = frozenset({"seventwos-hq/usr-sidecar"})
 
@@ -102,6 +106,57 @@ def _normalize_member_parts(member_name: str) -> list[str]:
     return parts
 
 
+def assert_no_raw_base_artifacts(entries: list[str] | set[str] | tuple[str, ...]) -> None:
+    for raw_entry in entries:
+        entry = raw_entry.strip()
+        if not entry:
+            continue
+        lower = entry.lower()
+        if lower.endswith(RAW_BASE_WEIGHT_EXTENSIONS) or RAW_BASE_NAME_RE.search(lower):
+            raise SidecarResourceError(f"raw base model artifact {entry!r} is forbidden in sidecar archive")
+
+
+def validate_license_and_notice(staged_files: Mapping[str, tuple[bytes, int]]) -> None:
+    found_openmdw = False
+    for name in sorted(REQUIRED_LICENSE_FILES):
+        if name not in staged_files:
+            raise SidecarResourceError(f"missing required staged license file: {name!r}")
+        raw_bytes = staged_files[name][0]
+        try:
+            text = raw_bytes.decode("utf-8")
+        except UnicodeDecodeError as error:
+            raise SidecarResourceError(f"staged {name} must be valid UTF-8") from error
+        if not text.strip():
+            raise SidecarResourceError(f"staged {name} must not be empty")
+        if OPENMDW_LICENSE_SPDX in text:
+            found_openmdw = True
+    if not found_openmdw:
+        raise SidecarResourceError(f"staged LICENSE/NOTICE must declare {OPENMDW_LICENSE_SPDX}")
+
+
+def validate_models_lock_no_raw_bases(models_lock_bytes: bytes) -> None:
+    try:
+        parsed = json.loads(models_lock_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise SidecarResourceError(f"invalid models.lock: {error}") from error
+    if not isinstance(parsed, dict):
+        raise SidecarResourceError("models.lock must contain a JSON object")
+    models = parsed.get("models")
+    if not isinstance(models, list):
+        raise SidecarResourceError("models.lock models field must be a JSON array")
+    for item in models:
+        if not isinstance(item, dict):
+            raise SidecarResourceError("models.lock entries must be JSON objects")
+        if item.get("rawBase") is True or item.get("raw_base") is True:
+            raise SidecarResourceError("models.lock must not ship raw base models")
+        for field in ("id", "name", "path", "filename", "artifact"):
+            val = item.get(field)
+            if val is not None and not isinstance(val, str):
+                raise SidecarResourceError(f"models.lock field {field!r} must be a string")
+            if isinstance(val, str):
+                assert_no_raw_base_artifacts([val])
+
+
 def stage_sidecar_archive(
     archive_path: Path,
     output_tar: Path,
@@ -154,6 +209,7 @@ def stage_sidecar_archive(
         raise SidecarResourceError("archive does not contain a local-inference/ directory")
 
     file_names = set(staged_files.keys())
+    assert_no_raw_base_artifacts(sorted(file_names))
     unexpected = file_names - ALLOWED_STAGED_FILES
     if unexpected:
         raise SidecarResourceError(
@@ -163,6 +219,8 @@ def stage_sidecar_archive(
     missing_common = REQUIRED_COMMON_FILES - file_names
     if missing_common:
         raise SidecarResourceError(f"missing required staged resource files: {sorted(missing_common)}")
+    validate_license_and_notice(staged_files)
+    validate_models_lock_no_raw_bases(staged_files["models.lock"][0])
     if not (file_names & RUNTIME_EXECUTABLE_NAMES):
         raise SidecarResourceError(
             f"staged resources must include at least one runtime executable ({sorted(RUNTIME_EXECUTABLE_NAMES)})"

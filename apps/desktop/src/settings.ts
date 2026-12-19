@@ -18,6 +18,45 @@ interface Setting {
     supported?(): boolean; // if undefined, the setting is always supported
 }
 
+export const ALLOWED_MSA_MODEL_IDS = ["msa-small-int8", "msa-medium-int8"] as const;
+const ALLOWED_MSA_MODEL_ID_SET = new Set<string>(ALLOWED_MSA_MODEL_IDS);
+const MSA_MODEL_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const RAW_BASE_WEIGHT_EXTENSIONS = [".safetensors", ".gguf", ".bin", ".pt", ".pth", ".ckpt", ".onnx"] as const;
+
+export function validateMsaModelId(value: unknown): string | null {
+    if (value === null) {
+        return null;
+    }
+    if (typeof value !== "string") {
+        throw new TypeError("Electron.msaModel must be a non-empty string or null");
+    }
+    const trimmed = value.trim();
+    if (
+        trimmed.length === 0 ||
+        trimmed.length > 256 ||
+        [...trimmed].some((char) => char.charCodeAt(0) <= 0x1f || char.charCodeAt(0) === 0x7f)
+    ) {
+        throw new TypeError("Electron.msaModel must be a non-empty string or null");
+    }
+    const lower = trimmed.toLowerCase();
+    if (RAW_BASE_WEIGHT_EXTENSIONS.some((ext) => lower.endsWith(ext))) {
+        throw new TypeError("Raw base model weight filenames are not allowed");
+    }
+    if (
+        trimmed.startsWith(".") ||
+        trimmed.includes("..") ||
+        trimmed.includes("/") ||
+        trimmed.includes("\\") ||
+        trimmed.includes("%")
+    ) {
+        throw new TypeError("Electron.msaModel contains forbidden path or encoding characters");
+    }
+    if (!MSA_MODEL_ID_RE.test(trimmed) || !ALLOWED_MSA_MODEL_ID_SET.has(trimmed)) {
+        throw new TypeError("Electron.msaModel must be an allowlisted MSA model ID or null");
+    }
+    return trimmed;
+}
+
 const Settings: Record<string, Setting> = {
     "Electron.dataSaver": {
         async read(): Promise<boolean> {
@@ -105,6 +144,21 @@ const Settings: Record<string, Setting> = {
         async write(value: any): Promise<void> {
             global.mainWindow?.setContentProtection(value);
             Store.instance?.set("enableContentProtection", value);
+        },
+    },
+    "Electron.msaModel": {
+        async read(): Promise<string | null> {
+            const value = Store.instance?.get("msaModel");
+            if (typeof value !== "string" || value.length === 0) return null;
+            try {
+                return validateMsaModelId(value);
+            } catch {
+                return null;
+            }
+        },
+        async write(value: unknown): Promise<void> {
+            const validated = validateMsaModelId(value);
+            Store.instance?.set("msaModel", validated ?? "");
         },
     },
 };

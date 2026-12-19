@@ -18,10 +18,10 @@ import { getBuildConfig } from "./build-config.js";
 import { getAccessToken } from "./media-auth.js";
 import { FeedbackBroker } from "./feedback.js";
 import {
-    getLocalInferenceSidecar,
+    dispatchS2InferRequest,
     sanitizeLocalInferenceError,
     type LocalInferenceRequest,
-} from "./local-inference-bridge.js";
+} from "./s2-infer-bridge.js";
 import { getWhisperService } from "./whisper.js";
 import { trustedFactCheckUrl, validateFactCheckItem, verifyFactCheckItem } from "./factcheck.js";
 
@@ -339,7 +339,39 @@ ipcMain.handle("localInference", async (ev, request: unknown) => {
         throw new Error("local-inference:invalid-request");
     }
     try {
-        return await getLocalInferenceSidecar(app.getPath("userData")).dispatch(request as LocalInferenceRequest);
+        return await dispatchS2InferRequest(app.getPath("userData"), request as LocalInferenceRequest, getConfig());
+    } catch (err) {
+        throw sanitizeLocalInferenceError(err);
+    }
+});
+
+ipcMain.handle("s2Infer:dispatch", async (ev, request: unknown) => {
+    if (!isThemeIpcSender(ev.sender) || !isAppFrameUrl(ev.senderFrame?.url ?? "")) {
+        throw new Error("Invalid IPC sender");
+    }
+    if (!request || typeof request !== "object" || Array.isArray(request)) {
+        throw new Error("local-inference:invalid-request");
+    }
+    const candidate = request as Record<string, unknown>;
+    const validAction =
+        (candidate.action === "request" && typeof candidate.method === "string") ||
+        candidate.action === "status" ||
+        candidate.action === "cancel";
+    if (!validAction) {
+        throw new Error("local-inference:invalid-request");
+    }
+    if (candidate.action === "request") {
+        const method = candidate.method as string;
+        if (!["bridge.ping", "models.list", "cache.status", "cache.verify", "cache.install"].includes(method)) {
+            throw new Error("local-inference:invalid-request");
+        }
+    }
+    try {
+        return await dispatchS2InferRequest(
+            app.getPath("userData"),
+            request as LocalInferenceRequest,
+            getConfig(),
+        );
     } catch (err) {
         throw sanitizeLocalInferenceError(err);
     }

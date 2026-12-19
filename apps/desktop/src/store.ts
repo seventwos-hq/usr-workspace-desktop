@@ -105,6 +105,8 @@ interface StoreData {
     openAtLoginMinimised: boolean;
     /** Optional whisper.cpp model selection; defaults are hardware-aware. */
     whisperModel?: string;
+    /** Optional MSA local inference model selection (dark-gated by feature_msa_local_switcher). */
+    msaModel?: string;
 }
 
 /**
@@ -377,6 +379,9 @@ class Store extends ElectronStore<StoreData> {
                 whisperModel: {
                     type: "string",
                     enum: ["ggml-base-q5_1.bin", "ggml-small-q5_1.bin"],
+                },
+                msaModel: {
+                    type: "string",
                 },
             },
         });

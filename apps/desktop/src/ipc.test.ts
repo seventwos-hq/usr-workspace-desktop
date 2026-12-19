@@ -507,14 +507,13 @@ describe("localInference IPC error sanitization", () => {
             ),
         ).rejects.toThrow("local-inference:invalid-request");
 
-        // With unconfigured compiled-in trust anchors, getLocalInferenceSidecar throws LocalInferenceError("integrity"),
-        // which must be sanitized to the stable code without leaking internal details.
+        // The dark gate must fail closed before sidecar integrity checks.
         await expect(
             ipcHandlers["localInference"](
                 { sender: trusted, senderFrame: { url: "vector://vector/webapp/" } },
                 { action: "status" },
             ),
-        ).rejects.toThrow(/^local-inference:integrity$/);
+        ).rejects.toThrow(/^local-inference:acl$/);
     });
 });
 
@@ -559,5 +558,33 @@ describe("factCheck IPC bridge", () => {
         expect(channels).toContain('"factCheck:verifyItem"');
         expect(channels).not.toContain('"factCheck:verifyItem:notAllowed"');
         expect(preload).toContain("if (!CHANNELS.includes(channel))");
+    });
+});
+
+describe("s2Infer:dispatch dark-gating", () => {
+    it("rejects untrusted senders and dark-gates models.list when feature_msa_local_switcher is off", async () => {
+        const trusted = { send };
+        (global as unknown as { mainWindow: unknown }).mainWindow = { webContents: trusted };
+
+        await expect(
+            ipcHandlers["s2Infer:dispatch"](
+                { sender: trusted, senderFrame: { url: "https://attacker.example/" } },
+                { action: "request", method: "models.list" },
+            ),
+        ).rejects.toThrow("Invalid IPC sender");
+
+        await expect(
+            ipcHandlers["s2Infer:dispatch"](
+                { sender: trusted, senderFrame: { url: "vector://vector/webapp/" } },
+                "not-an-object",
+            ),
+        ).rejects.toThrow("local-inference:invalid-request");
+
+        await expect(
+            ipcHandlers["s2Infer:dispatch"](
+                { sender: trusted, senderFrame: { url: "vector://vector/webapp/" } },
+                { action: "request", method: "models.list" },
+            ),
+        ).rejects.toThrow(/^local-inference:acl$/);
     });
 });

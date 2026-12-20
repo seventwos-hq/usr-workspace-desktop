@@ -1,10 +1,6 @@
-![Build](https://github.com/seventwos-hq/usr-workspace-desktop/actions/workflows/build_desktop_and_deploy.yaml/badge.svg)
-
 # Seventwos Workspace for Desktop
 
-This package is the Electron wrapper app for the Seventwos Workspace desktop client. It is inherited from
-Element Desktop and, at this stage, still packages the upstream Element Web webapp bundle. See the
-[repository README](../../README.md) for the Seventwos Workspace rebrand status and provenance.
+This package README is kept for build and QA instructions only. The canonical Seventwos product, fork-boundary, provenance, architecture, and policy documentation is [](../../README.md).
 
 # First Steps
 

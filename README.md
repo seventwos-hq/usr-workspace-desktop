@@ -17,7 +17,7 @@ This repository is a monorepo inherited from Element Web and governed by `.seven
 ### 1. Seventwos-owned layer (`protected-divergence` — where we work)
 
 - `apps/desktop/seventwos.com/` — Seventwos brand identity, endpoints (`workspace.seventwos.com`), themes, feature flags, and build/runtime configuration (`preview/config.json`, `preview/build.json`, `release/config.json`, `release/build.json`).
-- `modules/` — Seventwos-authored UI and product modules (`banner`, `restricted-guests`, `widget-lifecycle`, `widget-toggles`) built on the Element Web Module API (`@element-hq/element-web-module-api`). **Default rule**: implement new Seventwos UI and product features in `modules/` or `apps/desktop/seventwos.com/` first.
+- `modules/` — Seventwos-authored UI and product modules (`banner`, `msa-settings`, `restricted-guests`, `seventwos-canvas`, `small-ui-contracts`, `viz`, `widget-lifecycle`, `widget-toggles`, `workspace-calendar`, `playwright`) built on the Element Web Module API (`@element-hq/element-web-module-api`). **Default rule**: implement new Seventwos UI and product features in `modules/` or `apps/desktop/seventwos.com/` first.
 - `.seventwos/` — selective upstream synchronisation policy (`upstream-policy.json`), path map (`upstream-path-map.json`), invariants (`upstream-invariants.json`), pinned upstream release (`upstream-pin.json`), selection state (`upstream-state.json`), immutable evidence (`.seventwos/evidence/`), and append-only decision ledger (`upstream-ledger.jsonl`), plus any explicit web-layer patch series under `.seventwos/patches/` for changes that the Module API or `config.json` cannot express.
 - `.github/workflows/` and `scripts/upstream/` — repository-owned CI, policy validation, and release automation.
 

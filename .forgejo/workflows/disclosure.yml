@@ -46,7 +46,7 @@ jobs:
           [ -n "$HEAD_SHA" ] || { echo "error: HEAD_SHA is empty" >&2; exit 1; }
           [ "$(git rev-parse HEAD)" = "$HEAD_SHA" ] || { echo "error: HEAD does not match HEAD_SHA" >&2; exit 1; }
           printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr_body.txt"
-          PR_BRANCH_NORMALIZED=$(printf %s "$PR_BRANCH" | sed -E -e s#^card/[0-9]+-## -e 's#[-_/]# #g')
+          PR_BRANCH_NORMALIZED=$(printf %s "$PR_BRANCH" | sed -E -e 's#^card/(job-[0-9a-f]+|[0-9]+)-##' -e 's#[-_/]# #g')
           # added file lines fail closed once the base checker supports --content
           set --
           if grep -q -- '--content' "$RUNNER_TEMP/disclosure_check.py"; then

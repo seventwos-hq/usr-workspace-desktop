@@ -2,7 +2,7 @@ import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / ".forgejo/scripts/disclosure_check.py"
 spec = importlib.util.spec_from_file_location("disclosure_check", SCRIPT)
 module = importlib.util.module_from_spec(spec)
@@ -27,7 +27,28 @@ def test_non_card_branch_is_scanned_whole():
 def test_card_branch_prefix_is_normalized_before_scan():
     workflow = (ROOT / ".forgejo/workflows/disclosure.yml").read_text(encoding="utf-8")
     assert "PR_BRANCH_NORMALIZED=" in workflow
-    assert "sed -E -e s#^card/[0-9]+-## -e 's#[-_/]# #g'" in workflow
+    assert "sed -E -e 's#^card/(job-[0-9a-f]+|[0-9]+)-##' -e 's#[-_/]# #g'" in workflow
+
+
+def test_job_card_branch_prefix_is_normalized_before_scan():
+    import subprocess
+    workflow = (ROOT / ".forgejo/workflows/disclosure.yml").read_text(encoding="utf-8")
+    line = next(l.strip() for l in workflow.splitlines() if "PR_BRANCH_NORMALIZED=" in l)
+    branch = "card/job-0123456789abcdef0123456789abcdef-delivery-debt-wins"
+    normalized = subprocess.check_output(
+        ["bash", "-c", f'{line}; printf %s "$PR_BRANCH_NORMALIZED"'],
+        env={"PATH": "/usr/bin:/bin", "PR_BRANCH": branch},
+        text=True,
+    )
+    assert normalized == "delivery debt wins"
+    assert module.scan(normalized, "branch", None) == []
+
+
+def test_numeric_card_branch_prefix_is_normalized_before_scan():
+    branch = "card/1917816036212606634-delivery-debt-wins"
+    normalized = branch.replace("card/1917816036212606634-", "", 1)
+    normalized = normalized.replace("-", " ").replace("_", " ").replace("/", " ")
+    assert module.scan(normalized, "branch", None) == []
 
 
 def test_card_branch_slug_separators_prevent_long_base64_false_positive():

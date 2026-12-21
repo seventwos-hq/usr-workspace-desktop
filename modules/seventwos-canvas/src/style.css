@@ -2,6 +2,225 @@
     --seventwos-canvas-min-width: 320px;
     --seventwos-panel3-width: 360px;
 }
+
+.seventwos-directory {
+    display: grid;
+    gap: var(--cpd-space-6x);
+    padding: var(--cpd-space-6x);
+    color: var(--cpd-color-text-primary);
+    font-family: Inter, sans-serif;
+}
+.seventwos-directory__header {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--cpd-space-4x);
+    align-items: start;
+}
+.seventwos-directory h1,
+.seventwos-directory h2,
+.seventwos-directory__off h1 {
+    margin: 0;
+}
+.seventwos-directory h1 {
+    font-size: 1.75rem;
+    letter-spacing: -0.03em;
+}
+.seventwos-directory h2 {
+    font-size: 1.25rem;
+    letter-spacing: -0.02em;
+}
+.seventwos-directory__header p,
+.seventwos-directory__context p,
+.seventwos-directory__copy p {
+    color: var(--cpd-color-text-secondary);
+}
+.seventwos-directory__eyebrow {
+    color: var(--cpd-color-text-secondary);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+.seventwos-directory__tier {
+    border: 1px solid var(--cpd-color-border-disabled);
+    border-radius: 999px;
+    padding: var(--cpd-space-2x) var(--cpd-space-3x);
+    font-size: 0.75rem;
+}
+.seventwos-directory__grid {
+    display: grid;
+    grid-template-columns: minmax(180px, 0.7fr) minmax(0, 1.3fr);
+    border: 1px solid var(--cpd-color-border-disabled);
+    border-radius: var(--cpd-radius-pill-effect);
+    overflow: hidden;
+}
+.seventwos-directory__list {
+    display: grid;
+    align-content: start;
+    background: var(--cpd-color-bg-subtle-secondary);
+    border-right: 1px solid var(--cpd-color-border-disabled);
+}
+.seventwos-directory__list button,
+.seventwos-directory__sections button {
+    color: var(--cpd-color-text-primary);
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    text-align: left;
+}
+.seventwos-directory__list button {
+    display: grid;
+    gap: var(--cpd-space-1x);
+    padding: var(--cpd-space-4x);
+    border-bottom: 1px solid var(--cpd-color-border-disabled);
+}
+.seventwos-directory__list button[aria-pressed="true"] {
+    background: var(--cpd-color-bg-canvas-default);
+    box-shadow: inset 3px 0 var(--cpd-color-text-primary);
+}
+.seventwos-directory__list span,
+.seventwos-directory__list small {
+    color: var(--cpd-color-text-secondary);
+    font-size: 0.75rem;
+}
+.seventwos-directory__detail {
+    min-width: 0;
+    padding: var(--cpd-space-5x);
+}
+.seventwos-directory__sections {
+    display: flex;
+    gap: var(--cpd-space-1x);
+    overflow-x: auto;
+    border-bottom: 1px solid var(--cpd-color-border-disabled);
+    padding-bottom: var(--cpd-space-2x);
+}
+.seventwos-directory__sections button {
+    border-radius: 999px;
+    padding: var(--cpd-space-2x) var(--cpd-space-3x);
+    white-space: nowrap;
+}
+.seventwos-directory__sections button[aria-pressed="true"] {
+    background: var(--cpd-color-bg-subtle-primary);
+    font-weight: 600;
+}
+.seventwos-directory__copy {
+    min-height: 220px;
+    padding: var(--cpd-space-6x) 0 var(--cpd-space-4x);
+}
+.seventwos-directory dl {
+    display: grid;
+    gap: var(--cpd-space-3x);
+}
+.seventwos-directory dl div {
+    display: grid;
+    grid-template-columns: 120px 1fr;
+    gap: var(--cpd-space-2x);
+}
+.seventwos-directory dt {
+    color: var(--cpd-color-text-secondary);
+}
+.seventwos-directory dd {
+    margin: 0;
+}
+.seventwos-directory li {
+    margin: var(--cpd-space-2x) 0;
+}
+.seventwos-directory button:focus-visible,
+.seventwos-directory textarea:focus-visible {
+    outline: 2px solid var(--cpd-color-border-interactive-secondary);
+    outline-offset: 2px;
+}
+.seventwos-directory__request,
+.seventwos-directory__context button {
+    border: 0;
+    border-radius: 999px;
+    cursor: pointer;
+    padding: var(--cpd-space-3x) var(--cpd-space-4x);
+    background: var(--cpd-color-bg-action-primary-rest);
+    color: var(--cpd-color-text-on-solid-primary);
+}
+.seventwos-directory__request:disabled,
+.seventwos-directory__context button:disabled {
+    cursor: default;
+    opacity: 0.55;
+}
+.seventwos-directory__notice {
+    color: var(--cpd-color-text-secondary);
+    font-size: 0.75rem;
+}
+.seventwos-directory__context {
+    display: grid;
+    grid-template-columns: 0.8fr 1.2fr;
+    gap: var(--cpd-space-5x);
+    padding: var(--cpd-space-5x);
+    background: var(--cpd-color-bg-subtle-secondary);
+    border: 1px solid var(--cpd-color-border-disabled);
+    border-radius: var(--cpd-radius-pill-effect);
+}
+.seventwos-directory__context label {
+    display: grid;
+    gap: var(--cpd-space-2x);
+    font-weight: 600;
+}
+.seventwos-directory__context textarea {
+    min-height: 120px;
+    resize: vertical;
+    border: 1px solid var(--cpd-color-border-interactive-secondary);
+    border-radius: var(--cpd-radius-pill-effect);
+    background: var(--cpd-color-bg-canvas-default);
+    color: var(--cpd-color-text-primary);
+    padding: var(--cpd-space-3x);
+    font: inherit;
+    font-weight: 400;
+}
+.seventwos-directory__context-actions {
+    grid-column: 2;
+    display: flex;
+    gap: var(--cpd-space-2x);
+}
+.seventwos-directory__context-actions button + button {
+    color: var(--cpd-color-text-primary);
+    background: transparent;
+    border: 1px solid var(--cpd-color-border-disabled);
+}
+.seventwos-directory__off {
+    margin: var(--cpd-space-12x) var(--cpd-space-6x);
+    padding: var(--cpd-space-6x);
+    text-align: center;
+    border: 1px solid var(--cpd-color-border-disabled);
+    border-radius: var(--cpd-radius-pill-effect);
+    background: var(--cpd-color-bg-subtle-secondary);
+    color: var(--cpd-color-text-primary);
+}
+.seventwos-directory__off p {
+    color: var(--cpd-color-text-secondary);
+}
+@media (max-width: 700px) {
+    .seventwos-directory {
+        padding: var(--cpd-space-4x);
+    }
+    .seventwos-directory__grid,
+    .seventwos-directory__context {
+        grid-template-columns: 1fr;
+    }
+    .seventwos-directory__list {
+        border-right: 0;
+        border-bottom: 1px solid var(--cpd-color-border-disabled);
+    }
+    .seventwos-directory__context-actions {
+        grid-column: 1;
+        flex-wrap: wrap;
+    }
+    .seventwos-directory__header {
+        align-items: start;
+    }
+    .seventwos-directory h1 {
+        font-size: 1.4rem;
+    }
+    .seventwos-directory dl div {
+        grid-template-columns: 1fr;
+    }
+}
 .seventwos-canvas,
 .seventwos-canvas button {
     font-family: Inter, sans-serif;

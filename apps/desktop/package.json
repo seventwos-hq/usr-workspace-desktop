@@ -71,9 +71,9 @@
         "uuid": "^14.0.3"
     },
     "devDependencies": {
-        "@babel/core": "^8.1.5",
+        "@babel/core": "^8.1.9",
         "@babel/preset-env": "^8.1.5",
-        "@babel/preset-typescript": "^8.1.5",
+        "@babel/preset-typescript": "^8.1.8",
         "@electron/asar": "4.3.4",
         "@electron/fuses": "^2.1.1",
         "@playwright/test": "catalog:",
@@ -86,7 +86,7 @@
         "app-builder-lib": "26.18.0",
         "chokidar": "^5.0.0",
         "detect-libc": "^2.0.0",
-        "electron": "45.7.0",
+        "electron": "45.8.2",
         "electron-builder": "26.18.0",
         "electron-builder-squirrel-windows": "26.18.0",
         "electron-devtools-installer": "^4.0.0",
@@ -95,9 +95,9 @@
         "memfs": "^4.80.1",
         "mkdirp": "^3.0.0",
         "pacote": "^22.0.0",
-        "rimraf": "^6.1.4",
+        "rimraf": "^6.1.5",
         "shared-types": "workspace:*",
-        "tar": "^8.1.7",
+        "tar": "^8.1.10",
         "typescript": "catalog:ts6",
         "vitest": "catalog:"
     },

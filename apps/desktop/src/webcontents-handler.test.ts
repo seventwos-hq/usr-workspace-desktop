@@ -238,13 +238,25 @@ describe("userDownloadAction handler", () => {
         expect(shell.openPath).not.toHaveBeenCalled();
     });
 
-    it("rejects spoofed sender and invalid download id or payload types without calling shell.openPath", async () => {
+    it("rejects a spoofed sender or frame without calling shell.openPath", async () => {
         const id = completeDownload(wc, "/tmp/file.pdf");
+        const spoofedSender = makeWebContents();
 
+        await ipcHandlers["userDownloadAction"](
+            { sender: spoofedSender, senderFrame: { url: "vector://vector/webapp/" } },
+            { id, open: true },
+        );
         await ipcHandlers["userDownloadAction"](
             { sender: wc, senderFrame: { url: "https://evil.example/" } },
             { id, open: true },
         );
+
+        expect(shell.openPath).not.toHaveBeenCalled();
+    });
+
+    it("rejects invalid download id or payload types without calling shell.openPath", async () => {
+        const id = completeDownload(wc, "/tmp/file.pdf");
+
         await ipcHandlers["userDownloadAction"](trustedEvent, null);
         await ipcHandlers["userDownloadAction"](trustedEvent, { id: "0", open: true });
         await ipcHandlers["userDownloadAction"](trustedEvent, { id: -1, open: true });

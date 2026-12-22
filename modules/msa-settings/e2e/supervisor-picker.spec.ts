@@ -42,8 +42,8 @@ for (const size of sizes) {
         await expect(picker).toBeVisible();
         const options = picker.getByRole("combobox").locator("option");
         await expect(options).toHaveCount(3);
+        await expect(options).toHaveText(["Off", "remote-model-2026", "Private Endpoint"]);
         await expect(options.filter({ hasText: /^Private Endpoint$/ })).toHaveCount(1);
-        await expect(options.filter({ hasText: /anthropic/i })).toHaveCount(0);
         await expect(picker.getByRole("combobox")).toHaveValue("remote-model-2026");
         await expect(picker.getByRole("status")).toContainText("Private Endpoint");
         await picker.getByRole("combobox").selectOption("custom");

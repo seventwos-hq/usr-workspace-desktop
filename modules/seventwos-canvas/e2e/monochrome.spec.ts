@@ -30,7 +30,7 @@ function contrast(foreground: number[], background: number[]): number {
 
 for (const theme of ["light", "dark"] as const) {
     for (const viewport of [
-        { name: "desktop", width: 1440, height: 900 },
+        { name: "desktop-1280", width: 1280, height: 720 },
         { name: "mobile-390", width: 390, height: 844 },
     ]) {
         test(`${theme} ${viewport.name}: Compound tokens remain monochrome and legible`, async ({ page }) => {

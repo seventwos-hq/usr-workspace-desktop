@@ -48,7 +48,12 @@
                     "--cpd-color-text-primary": "#f5f5f5",
                     "--cpd-color-text-secondary": "#b8b8b8",
                     "--cpd-color-border-disabled": "#ffffff17",
-                    "--cpd-color-border-interactive-primary": "#ffffff2e"
+                    "--cpd-color-border-interactive-primary": "#ffffff2e",
+                    "--seventwos-color-bg-menu": "#18181b",
+                    "--seventwos-color-bg-popover": "#1b1b1e",
+                    "--seventwos-color-bg-dialog": "#202024",
+                    "--seventwos-color-bg-toast": "#232327",
+                    "--seventwos-color-bg-composer": "#161619"
                 }
             },
             {

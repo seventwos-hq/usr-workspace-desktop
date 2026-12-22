@@ -94,7 +94,10 @@ test("keyboard tab order, tablist navigation, and recovery paths", async ({ page
     await expect(page.getByRole("tabpanel")).toHaveAttribute("aria-labelledby", "seventwos-canvas-tab-overview");
     await page.keyboard.press("Home");
     await expect(plans).toBeFocused();
-    await page.getByRole("slider").focus();
+    const close = page.getByRole("button", { name: "Close workspace canvas" });
+    await page.keyboard.press("Shift+Tab");
+    await expect(close).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
     await expect(page.getByRole("slider")).toBeFocused();
     await expectVisibleFocus(page);
     await page.locator("#before-panel3").focus();

@@ -13,7 +13,11 @@ import { getCanvasTabRegistry, registerCanvasTab } from "./registry/CanvasTabReg
 const getAccessToken = vi.fn(() => "test-module-token");
 
 vi.mock("./style.css", () => ({ default: {} }));
-vi.mock("./components/CanvasShell", () => ({ CanvasShell: (): ReactNode => null }));
+vi.mock("./components/CanvasShell", () => ({
+    CanvasShell: (): ReactNode => null,
+    PANEL1_VISIBLE_KEY: "seventwos.canvas.panel1.visible",
+    PANEL3_VISIBLE_KEY: "seventwos.canvas.panel3.visible",
+}));
 
 describe("SeventwosCanvasModule", () => {
     beforeEach(() => {

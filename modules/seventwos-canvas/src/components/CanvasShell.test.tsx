@@ -8,7 +8,7 @@ Please see LICENSE files in the repository root for full details.
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CanvasShell, PANEL_WIDTH_KEY, type CanvasShellProps } from "./CanvasShell";
+import { CanvasShell, PANEL1_VISIBLE_KEY, PANEL2_WIDTH_KEY, PANEL3_VISIBLE_KEY, PANEL_WIDTH_KEY, type CanvasShellProps } from "./CanvasShell";
 
 const base: CanvasShellProps = {
     getAccessToken: () => "token",
@@ -24,10 +24,38 @@ const base: CanvasShellProps = {
 };
 beforeEach(() => {
     localStorage.clear();
+    document.documentElement.classList.remove("seventwos-panel-1-hidden");
     Object.defineProperty(window, "innerWidth", { value: 1280, configurable: true });
 });
 
 describe("CanvasShell", () => {
+    it("persists and keyboard-toggles Panel 1 and Panel 3 safely", () => {
+        localStorage.setItem(PANEL3_VISIBLE_KEY, "false");
+        localStorage.setItem(PANEL1_VISIBLE_KEY, "not-a-boolean");
+        const view = render(<CanvasShell {...base} />);
+        expect(screen.getByRole("button", { name: "Open workspace canvas" })).toBeInTheDocument();
+        expect(document.documentElement).not.toHaveClass("seventwos-panel-1-hidden");
+        fireEvent.keyDown(window, { code: "Digit1", ctrlKey: true, shiftKey: true });
+        expect(document.documentElement).toHaveClass("seventwos-panel-1-hidden");
+        expect(localStorage.getItem(PANEL1_VISIBLE_KEY)).toBe("false");
+        fireEvent.keyDown(window, { code: "Digit3", metaKey: true, shiftKey: true });
+        expect(screen.queryByRole("button", { name: "Open workspace canvas" })).not.toBeInTheDocument();
+        expect(localStorage.getItem(PANEL3_VISIBLE_KEY)).toBe("true");
+        view.unmount();
+    });
+    it.each([1280, 390])("clamps persisted Panel 2 and Panel 3 widths for a %ipx viewport", (viewport) => {
+        Object.defineProperty(window, "innerWidth", { value: viewport, configurable: true });
+        localStorage.setItem(PANEL_WIDTH_KEY, "9999");
+        localStorage.setItem(PANEL2_WIDTH_KEY, "9999");
+        render(<CanvasShell {...base} />);
+        expect(screen.getByRole("slider", { name: "Resize workspace canvas" })).toHaveAttribute(
+            "aria-valuenow",
+            String(Math.floor(viewport / 2)),
+        );
+        expect(document.documentElement.style.getPropertyValue("--seventwos-panel2-width")).toBe(
+            `${Math.floor(viewport / 2)}px`,
+        );
+    });
     it("persists active tab and reloads it", () => {
         const view = render(<CanvasShell {...base} />);
         fireEvent.click(screen.getByRole("tab", { name: "Kanban" }));

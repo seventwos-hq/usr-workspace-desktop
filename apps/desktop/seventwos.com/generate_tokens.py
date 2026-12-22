@@ -19,6 +19,7 @@ def render_css(tokens: dict) -> str:
     typo = tokens["typography"]
     scale = typo["scale"]
     radii = tokens["radii"]
+    surfaces = tokens["surfaces"]
     light_cpd = tokens["themes"]["light"]["compound"]
     dark_cpd = tokens["themes"]["dark"]["compound"]
 
@@ -45,6 +46,12 @@ def render_css(tokens: dict) -> str:
         f"  --radius-md: {radii['md']};",
         f"  --radius-lg: {radii['lg']};",
         f"  --radius-pill: {radii['pill']};",
+        f"  --seventwos-border-thin: {surfaces['borderThin']};",
+        f"  --seventwos-shadow-menu: {surfaces['shadowMenu']};",
+        f"  --seventwos-shadow-popover: {surfaces['shadowPopover']};",
+        f"  --seventwos-shadow-dialog: {surfaces['shadowDialog']};",
+        f"  --seventwos-shadow-toast: {surfaces['shadowToast']};",
+        f"  --seventwos-shadow-composer: {surfaces['shadowComposer']};",
     ]
     for k, v in light_cpd.items():
         lines.append(f"  {k}: {v};")

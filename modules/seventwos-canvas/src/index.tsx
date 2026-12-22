@@ -8,7 +8,7 @@ Please see LICENSE files in the repository root for full details.
 import type { Root } from "react-dom/client";
 import type { Module, Api, ModuleFactory } from "@element-hq/element-web-module-api";
 import { Panel3SessionClient, Panel3SessionError, type WorkspaceContext } from "./session/Panel3SessionClient";
-import { CanvasShell, type CanvasShellProps, type CanvasSessionState } from "./components/CanvasShell";
+import { CanvasShell, PANEL3_VISIBLE_KEY, type CanvasShellProps, type CanvasSessionState } from "./components/CanvasShell";
 import { getCanvasTabRegistry } from "./registry/CanvasTabRegistry";
 import { PlansSequencerAdapter, type PlansMutation } from "./store/PlansSequencerAdapter";
 import style from "./style.css" with { type: "css" };
@@ -63,7 +63,7 @@ class SeventwosCanvasModule implements Module {
             this.api.rootNode.before(mount);
         }
         mount.classList.add("seventwos-panel-3");
-        mount.classList.remove("seventwos-panel-3--dismissed");
+        mount.classList.toggle("seventwos-panel-3--dismissed", localStorage.getItem(PANEL3_VISIBLE_KEY) === "false");
         document.documentElement.classList.add("seventwos-three-panel");
         if (typeof CSSStyleSheet !== "undefined" && style instanceof CSSStyleSheet) {
             if (!document.adoptedStyleSheets.includes(style)) document.adoptedStyleSheets.push(style);

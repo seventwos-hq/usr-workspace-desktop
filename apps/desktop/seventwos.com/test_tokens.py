@@ -18,6 +18,11 @@ class SeventwosTokenTests(unittest.TestCase):
         self.assertIn("Inter", tokens["typography"]["fontSans"])
         self.assertIn("dark", tokens["themes"])
         self.assertIn("light", tokens["themes"])
+        self.assertEqual(tokens["surfaces"]["refresh"], "[CLEAN-ROOM VISUAL REFRESH 2026-12-22]")
+        self.assertEqual(tokens["surfaces"]["borderThin"], "1px solid")
+        for surface in ("menu", "popover", "dialog", "toast", "composer"):
+            self.assertIn(",", tokens["surfaces"][f"shadow{surface.title()}"])
+            self.assertIn(f"--seventwos-color-bg-{surface}", tokens["themes"]["dark"]["compound"])
 
     def test_generator_check_passes(self) -> None:
         res = subprocess.run(

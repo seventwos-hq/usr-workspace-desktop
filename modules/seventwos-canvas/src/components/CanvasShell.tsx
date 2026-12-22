@@ -17,6 +17,9 @@ const EMPTY_TASKS: Task[] = [];
 const DEFAULT_REGISTRY = new CanvasTabRegistry();
 export const PANEL_WIDTH_KEY = "seventwos.canvas.panelWidth";
 const ACTIVE_TAB_KEY = "seventwos.canvas.activeTab";
+export const PANEL1_VISIBLE_KEY = "seventwos.canvas.panel1.visible";
+export const PANEL2_WIDTH_KEY = "seventwos.canvas.panel2.width";
+export const PANEL3_VISIBLE_KEY = "seventwos.canvas.panel3.visible";
 const MIN_WIDTH = 320;
 const RESIZE_STEP = 16;
 const ICON_GLYPHS: Record<string, string> = {
@@ -54,9 +57,12 @@ function maxWidth(): number {
 function minWidth(): number {
     return Math.min(MIN_WIDTH, maxWidth());
 }
-function readNumber(): number {
-    const stored = Number(localStorage.getItem(PANEL_WIDTH_KEY));
+function readNumber(key = PANEL_WIDTH_KEY): number {
+    const stored = Number(localStorage.getItem(key));
     return Number.isFinite(stored) && stored >= minWidth() ? stored : 360;
+}
+function readVisible(key: string): boolean {
+    return localStorage.getItem(key) !== "false";
 }
 function Failure({
     sessionState,
@@ -100,7 +106,8 @@ export function CanvasShell({
         const persisted = localStorage.getItem(ACTIVE_TAB_KEY);
         return tabs.some((item) => item.id === persisted) ? persisted : initialTab;
     });
-    const [dismissed, setDismissed] = useState(false);
+    const [dismissed, setDismissed] = useState(() => !readVisible(PANEL3_VISIBLE_KEY));
+    const [panel1Visible, setPanel1Visible] = useState(() => readVisible(PANEL1_VISIBLE_KEY));
     const [viewportMax, setViewportMax] = useState(maxWidth);
     const [width, setWidth] = useState(() => Math.min(readNumber(), viewportMax));
     const tabRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -115,6 +122,51 @@ export function CanvasShell({
         document.documentElement.style.setProperty("--seventwos-panel3-width", `${width}px`);
     }, [width]);
     useEffect(() => {
+        const panel2 = document.querySelector<HTMLElement>(".mx_MainSplit, #matrixchat");
+        const persisted = Math.min(readNumber(PANEL2_WIDTH_KEY), viewportMax);
+        document.documentElement.style.setProperty("--seventwos-panel2-width", `${persisted}px`);
+        if (!panel2) return;
+        const observer = new ResizeObserver(([entry]) => {
+            const next = Math.round(entry.contentRect.width);
+            localStorage.setItem(PANEL2_WIDTH_KEY, String(next));
+            document.documentElement.style.setProperty("--seventwos-panel2-width", `${next}px`);
+        });
+        observer.observe(panel2);
+        return () => observer.disconnect();
+    }, [viewportMax]);
+    useEffect(
+        () => () => {
+            document.documentElement.classList.remove("seventwos-panel-1-hidden");
+            document.documentElement.style.removeProperty("--seventwos-panel2-width");
+            document.documentElement.style.removeProperty("--seventwos-panel3-width");
+        },
+        [],
+    );
+    useEffect(() => {
+        localStorage.setItem(PANEL3_VISIBLE_KEY, String(!dismissed));
+        document.querySelector(".seventwos-panel-3")?.classList.toggle("seventwos-panel-3--dismissed", dismissed);
+    }, [dismissed]);
+    useEffect(() => {
+        localStorage.setItem(PANEL1_VISIBLE_KEY, String(panel1Visible));
+        document.documentElement.classList.toggle("seventwos-panel-1-hidden", !panel1Visible);
+    }, [panel1Visible]);
+    useEffect(() => {
+        const togglePanel = (event: globalThis.KeyboardEvent): void => {
+            const target = event.target;
+            if (target instanceof HTMLElement && target.matches("input, textarea, select, [contenteditable='true']")) return;
+            if (!(event.ctrlKey || event.metaKey) || !event.shiftKey) return;
+            if (event.code === "Digit1") {
+                event.preventDefault();
+                setPanel1Visible((visible) => !visible);
+            } else if (event.code === "Digit3") {
+                event.preventDefault();
+                setDismissed((hidden) => !hidden);
+            }
+        };
+        window.addEventListener("keydown", togglePanel);
+        return () => window.removeEventListener("keydown", togglePanel);
+    }, []);
+    useEffect(() => {
         const handleResize = (): void => {
             const nextMax = maxWidth();
             setViewportMax(nextMax);
@@ -124,6 +176,7 @@ export function CanvasShell({
         return () => window.removeEventListener("resize", handleResize);
     }, []);
     const resize = (next: number): void => setWidth(Math.min(viewportMax, Math.max(minWidth(), next)));
+    const dragStart = useRef<{ x: number; width: number } | null>(null);
     const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
         if (event.key === "Home") resize(minWidth());
         else if (event.key === "End") resize(viewportMax);
@@ -154,12 +207,8 @@ export function CanvasShell({
                         type="button"
                         className="seventwos-canvas__reopen seventwos-canvas__reopen--visible"
                         aria-label="Open workspace canvas"
-                        onClick={() => {
-                            document
-                                .querySelector(".seventwos-panel-3")
-                                ?.classList.remove("seventwos-panel-3--dismissed");
-                            setDismissed(false);
-                        }}
+                        title="Open workspace canvas (Ctrl/⌘+Shift+3)"
+                        onClick={() => setDismissed(false)}
                     >
                         Open Canvas
                     </button>,
@@ -177,19 +226,26 @@ export function CanvasShell({
                     aria-valuetext={`${width} pixels`}
                     tabIndex={0}
                     onKeyDown={onKeyDown}
+                    onPointerDown={(event) => {
+                        dragStart.current = { x: event.clientX, width };
+                        event.currentTarget.setPointerCapture(event.pointerId);
+                    }}
+                    onPointerMove={(event) => {
+                        if (!dragStart.current) return;
+                        resize(dragStart.current.width + dragStart.current.x - event.clientX);
+                    }}
+                    onPointerUp={(event) => {
+                        dragStart.current = null;
+                        event.currentTarget.releasePointerCapture(event.pointerId);
+                    }}
                 >
-                    <span aria-hidden="true" />
                 </div>
                 <button
                     type="button"
                     className="seventwos-canvas__close"
                     aria-label="Close workspace canvas"
-                    onClick={(event) => {
-                        event.currentTarget
-                            .closest(".seventwos-panel-3")
-                            ?.classList.add("seventwos-panel-3--dismissed");
-                        setDismissed(true);
-                    }}
+                    title="Close workspace canvas (Ctrl/⌘+Shift+3)"
+                    onClick={() => setDismissed(true)}
                 >
                     ×
                 </button>

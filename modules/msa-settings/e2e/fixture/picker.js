@@ -9,7 +9,7 @@ const states = ["fallback-active", "below-minimum", "low-disk"];
 let stateIndex = 0;
 
 const values = new Map([
-    ["Electron.supervisorModel", "qwen3-0.6b"],
+    ["Electron.supervisorModel", "remote-model-2026"],
     ["Electron.supervisorEndpoint", "https://models.example/v1"],
 ]);
 const bridge = {

@@ -11,6 +11,7 @@ import * as tray from "./tray.js";
 import Store from "./store.js";
 import { AutoLaunch, type AutoLaunchState } from "./auto-launch.js";
 import { isTrustedAppSender } from "./ipc-sender.js";
+import { validateSupervisorEndpoint } from "./s2-infer-bridge.js";
 import { isModelTierOverride, type ModelTierOverride } from "./hardware-detect.js";
 
 interface Setting {
@@ -56,6 +57,34 @@ export function validateMsaModelId(value: unknown): string | null {
         throw new TypeError("Electron.msaModel must be an allowlisted MSA model ID or null");
     }
     return trimmed;
+}
+
+export const ALLOWED_SUPERVISOR_MODEL_IDS = ["custom"] as const;
+
+export function validateSupervisorModel(value: unknown): string | null {
+    if (value === null || value === "" || value === "off") return null;
+    if (
+        typeof value !== "string" ||
+        value.length === 0 ||
+        value.length > 256 ||
+        [...value].some(
+            (char) => char.charCodeAt(0) <= 0x20 || char.charCodeAt(0) === 0x7f || char.charCodeAt(0) > 0x7e,
+        ) ||
+        value.includes("..") ||
+        value.includes("/") ||
+        value.includes("\\") ||
+        value.includes("%") ||
+        value.toLowerCase() === "qwen3-0.6b" ||
+        RAW_BASE_WEIGHT_EXTENSIONS.some((extension) => value.toLowerCase().endsWith(extension))
+    ) {
+        throw new TypeError("Electron.supervisorModel must be a strict remote model ID, empty, off, or null");
+    }
+    return value.toLowerCase() === "custom" ? "custom" : value;
+}
+
+function validateStoredSupervisorEndpoint(value: unknown): string | null {
+    if (value === null || value === "") return null;
+    return validateSupervisorEndpoint(value);
 }
 
 const Settings: Record<string, Setting> = {
@@ -160,6 +189,34 @@ const Settings: Record<string, Setting> = {
         async write(value: unknown): Promise<void> {
             const validated = validateMsaModelId(value);
             Store.instance?.set("msaModel", validated ?? "");
+        },
+    },
+    "Electron.supervisorModel": {
+        async read(): Promise<string | null> {
+            const value = Store.instance?.get("supervisorModel");
+            try {
+                return validateSupervisorModel(value);
+            } catch {
+                return null;
+            }
+        },
+        async write(value: unknown): Promise<void> {
+            const validated = validateSupervisorModel(value);
+            Store.instance?.set("supervisorModel", validated ?? "");
+        },
+    },
+    "Electron.supervisorEndpoint": {
+        async read(): Promise<string | null> {
+            const value = Store.instance?.get("supervisorEndpoint");
+            try {
+                return validateStoredSupervisorEndpoint(value);
+            } catch {
+                return null;
+            }
+        },
+        async write(value: unknown): Promise<void> {
+            const validated = validateStoredSupervisorEndpoint(value);
+            Store.instance?.set("supervisorEndpoint", validated ?? "");
         },
     },
     "Electron.modelTierOverride": {

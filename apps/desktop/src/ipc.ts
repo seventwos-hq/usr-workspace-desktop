@@ -358,11 +358,16 @@ ipcMain.handle("localInference", async (ev, request: unknown) => {
     }
     try {
         const config = getConfig();
+        const persistedEndpoint = Store.instance?.get("supervisorEndpoint");
+        const supervisorEndpoint =
+            typeof persistedEndpoint === "string" && persistedEndpoint.length > 0
+                ? persistedEndpoint
+                : config.supervisorEndpoint;
         return await dispatchS2InferRequest(
             app.getPath("userData"),
             request as LocalInferenceRequest,
             config,
-            config.supervisorEndpoint,
+            supervisorEndpoint,
         );
     } catch (err) {
         throw sanitizeLocalInferenceError(err);
@@ -407,11 +412,16 @@ ipcMain.handle("s2Infer:dispatch", async (ev, request: unknown) => {
             );
         }
         const config = getConfig();
+        const persistedEndpoint = Store.instance?.get("supervisorEndpoint");
+        const supervisorEndpoint =
+            typeof persistedEndpoint === "string" && persistedEndpoint.length > 0
+                ? persistedEndpoint
+                : config.supervisorEndpoint;
         return await dispatchS2InferRequest(
             app.getPath("userData"),
             request as LocalInferenceRequest,
             config,
-            config.supervisorEndpoint,
+            supervisorEndpoint,
         );
     } catch (err) {
         throw sanitizeLocalInferenceError(err);

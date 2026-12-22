@@ -614,6 +614,7 @@ describe("supervisor endpoint IPC forwarding", () => {
     });
     beforeEach(() => {
         vi.clearAllMocks();
+        mockStore.get.mockReturnValue(undefined);
         dispatchS2Infer.mockResolvedValue({ ok: true });
         vi.mocked(getConfig).mockReturnValue({
             brand: "test",
@@ -639,6 +640,46 @@ describe("supervisor endpoint IPC forwarding", () => {
             "https://models.example/v1",
         );
     });
+
+    it.each(["localInference", "s2Infer:dispatch"])(
+        "prefers a persisted supervisor endpoint through %s",
+        async (channel) => {
+            const trusted = { send };
+            (global as unknown as { mainWindow: unknown }).mainWindow = { webContents: trusted };
+            const request = { action: "request", method: "models.list" };
+            mockStore.get.mockImplementation((key: string) =>
+                key === "supervisorEndpoint" ? "https://persisted.example/v2" : undefined,
+            );
+
+            await ipcHandlers[channel]({ sender: trusted, senderFrame: { url: "vector://vector/webapp/" } }, request);
+
+            expect(dispatchS2Infer).toHaveBeenCalledWith(
+                "/tmp/theme-test",
+                request,
+                expect.objectContaining({ supervisorEndpoint: "https://models.example/v1" }),
+                "https://persisted.example/v2",
+            );
+        },
+    );
+
+    it.each(["localInference", "s2Infer:dispatch"])(
+        "falls back to config.supervisorEndpoint when the persisted value is empty through %s",
+        async (channel) => {
+            const trusted = { send };
+            (global as unknown as { mainWindow: unknown }).mainWindow = { webContents: trusted };
+            const request = { action: "request", method: "models.list" };
+            mockStore.get.mockReturnValue("");
+
+            await ipcHandlers[channel]({ sender: trusted, senderFrame: { url: "vector://vector/webapp/" } }, request);
+
+            expect(dispatchS2Infer).toHaveBeenCalledWith(
+                "/tmp/theme-test",
+                request,
+                expect.objectContaining({ supervisorEndpoint: "https://models.example/v1" }),
+                "https://models.example/v1",
+            );
+        },
+    );
 });
 
 it("rejects untrusted senders and dark-gates models.list when feature_msa_local_switcher is off", async () => {

@@ -37,33 +37,19 @@ export interface HardwareStatus {
 }
 
 
-export const SUPERVISOR_MODEL_PRESETS = [
-    "msa-small-int8",
-    "msa-medium-int8",
-    "qwen3-0.6b",
-    "qwen3-1.7b",
-    "gemma-3-270m",
-    "gemma-3-1b",
-    "llama-3.2-1b",
-    "llama-3.2-3b",
-    "phi-4-mini",
-    "mistral-7b",
-    "deepseek-r1-1.5b",
-    "deepseek-r1-7b",
-] as const;
-export type SupervisorModelPreset = (typeof SUPERVISOR_MODEL_PRESETS)[number] | "custom";
-export const SUPERVISOR_MODEL_CHOICES = [...SUPERVISOR_MODEL_PRESETS, "custom"] as const;
+export const SUPERVISOR_MODEL_PRESETS = [] as const;
+export type SupervisorModelPreset = (typeof SUPERVISOR_MODEL_PRESETS)[number] | "custom" | (string & {});
+export const SUPERVISOR_MODEL_CHOICES = ["custom"] as const;
 export const CUSTOM_SUPERVISOR_MODEL = "custom";
-export type SupervisorModelMode = "off" | "built-in" | "custom";
+export type SupervisorModelMode = "off" | "custom";
 
 export interface SupervisorPickerConfig {
     mode: SupervisorModelMode;
     model: SupervisorModelPreset | null;
     endpoint: string | null;
-    chip: "off" | "built-in" | "custom";
+    chip: "off" | "custom";
 }
 
-const SUPERVISOR_MODEL_SET = new Set<string>(SUPERVISOR_MODEL_CHOICES);
 export const ALLOWED_MSA_MODEL_IDS = ["msa-small-int8", "msa-medium-int8"] as const;
 
 const ALLOWED_MSA_MODEL_ID_SET = new Set<string>(ALLOWED_MSA_MODEL_IDS);
@@ -144,11 +130,25 @@ export function validateMsaModelId(value: unknown): string | null {
 }
 
 export function validateSupervisorModel(value: unknown): SupervisorModelPreset | null {
-    if (value === null || value === "off") return null;
-    if (typeof value !== "string" || !SUPERVISOR_MODEL_SET.has(value)) {
-        throw new TypeError("Supervisor model must be a verified preset, custom, off, or null");
+    if (value === null || value === "" || value === "off") return null;
+    if (
+        typeof value !== "string" ||
+        value.length === 0 ||
+        value.length > 256 ||
+        [...value].some(
+            (char) => char.charCodeAt(0) <= 0x20 || char.charCodeAt(0) === 0x7f || char.charCodeAt(0) > 0x7e,
+        ) ||
+        value.includes("..") ||
+        value.includes("/") ||
+        value.includes("\\") ||
+        value.includes("%") ||
+        value.toLowerCase() === "qwen3-0.6b" ||
+        RAW_BASE_EXTENSIONS.some((extension) => value.toLowerCase().endsWith(extension))
+    ) {
+        throw new TypeError("Supervisor model must be a strict remote model ID, empty, off, or null");
     }
-    return value as SupervisorModelPreset;
+    if (value.toLowerCase() === "custom") return "custom";
+    return value;
 }
 
 const PRIVATE_HOST_SUFFIXES = [".localhost", ".local", ".internal", ".home"] as const;
@@ -193,15 +193,12 @@ function validateSupervisorEndpoint(value: unknown): string {
 export function createSupervisorPickerConfig(model: unknown, endpoint: unknown): SupervisorPickerConfig {
     const selected = validateSupervisorModel(model);
     if (selected === null) return { mode: "off", model: null, endpoint: null, chip: "off" };
-    if (selected !== CUSTOM_SUPERVISOR_MODEL) {
-        return { mode: "built-in", model: selected, endpoint: null, chip: "built-in" };
-    }
     if (typeof endpoint !== "string") {
         throw new TypeError("Custom supervisor endpoints must use HTTPS");
     }
     return {
         mode: "custom",
-        model: CUSTOM_SUPERVISOR_MODEL,
+        model: selected,
         endpoint: validateSupervisorEndpoint(endpoint),
         chip: "custom",
     };
@@ -389,11 +386,11 @@ export function createSupervisorPicker(root: ParentNode, bridge: ElectronSetting
     root.append(host);
 
     const applyMode = (model: string): void => {
-        const custom = model === CUSTOM_SUPERVISOR_MODEL;
-        endpoint.hidden = !custom;
-        endpointLabel.hidden = !custom;
-        chip.dataset.mode = model === "off" ? "off" : custom ? "custom" : "built-in";
-        chip.textContent = model === "off" ? "Off" : custom ? "Private Endpoint" : "Built-in";
+        const isOff = model === "off";
+        endpoint.hidden = isOff;
+        endpointLabel.hidden = isOff;
+        chip.dataset.mode = isOff ? "off" : "custom";
+        chip.textContent = isOff ? "Off" : "Private Endpoint";
     };
 
     void Promise.all([
@@ -402,6 +399,12 @@ export function createSupervisorPicker(root: ParentNode, bridge: ElectronSetting
     ])
         .then(([model, savedEndpoint]) => {
             const selected = validateSupervisorModel(model);
+            if (selected !== null && ![...select.options].some((option) => option.value === selected)) {
+                const option = document.createElement("option");
+                option.value = selected;
+                option.textContent = selected;
+                select.insertBefore(option, select.querySelector(`option[value="${CUSTOM_SUPERVISOR_MODEL}"]`));
+            }
             select.value = selected ?? "off";
             endpoint.value = typeof savedEndpoint === "string" ? savedEndpoint : "";
             applyMode(select.value);
@@ -437,10 +440,10 @@ export function createSupervisorPicker(root: ParentNode, bridge: ElectronSetting
     };
     select.addEventListener("change", () => {
         applyMode(select.value);
-        if (select.value !== CUSTOM_SUPERVISOR_MODEL || endpoint.value) void persist().catch(() => {});
+        if (select.value === "off" || endpoint.value) void persist().catch(() => {});
     });
     endpoint.addEventListener("change", () => {
-        if (select.value === CUSTOM_SUPERVISOR_MODEL) void persist().catch(() => {});
+        if (select.value !== "off") void persist().catch(() => {});
     });
 
     return { host, select, endpoint, chip };

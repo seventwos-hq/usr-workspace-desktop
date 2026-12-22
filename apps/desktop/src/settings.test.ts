@@ -137,4 +137,68 @@ describe("settings IPC security", () => {
         await handlers["setSettingValue"](trustedEv, "Electron.msaModel", null);
         expect(await handlers["getSettingValue"](trustedEv, "Electron.msaModel")).toBeNull();
     });
+
+    it("reads, writes, clears, and rejects invalid Electron.supervisorModel values", async () => {
+        delete storeState.supervisorModel;
+        expect(await handlers["getSettingValue"](trustedEv, "Electron.supervisorModel")).toBeNull();
+
+        await handlers["setSettingValue"](trustedEv, "Electron.supervisorModel", "remote-org.model-v2");
+        expect(await handlers["getSettingValue"](trustedEv, "Electron.supervisorModel")).toBe("remote-org.model-v2");
+        await handlers["setSettingValue"](trustedEv, "Electron.supervisorModel", "custom");
+        expect(await handlers["getSettingValue"](trustedEv, "Electron.supervisorModel")).toBe("custom");
+        await handlers["setSettingValue"](trustedEv, "Electron.supervisorModel", "Custom");
+        expect(await handlers["getSettingValue"](trustedEv, "Electron.supervisorModel")).toBe("custom");
+
+        for (const invalid of [
+            "qwen3-0.6b",
+            "../model",
+            "dir/model",
+            "dir\\model",
+            "model%2Fname",
+            "model name",
+            "model\\nname",
+            "model\\u0000name",
+            "weights.gguf",
+            "weights.safetensors",
+            "weights.onnx",
+            "weights.bin",
+            "weights.pt",
+            "weights.pth",
+            "weights.ckpt",
+        ]) {
+            await expect(handlers["setSettingValue"](trustedEv, "Electron.supervisorModel", invalid)).rejects.toThrow(
+                TypeError,
+            );
+        }
+        storeState.supervisorModel = "../tampered";
+        expect(await handlers["getSettingValue"](trustedEv, "Electron.supervisorModel")).toBeNull();
+
+        await handlers["setSettingValue"](trustedEv, "Electron.supervisorModel", "");
+        expect(await handlers["getSettingValue"](trustedEv, "Electron.supervisorModel")).toBeNull();
+        await handlers["setSettingValue"](trustedEv, "Electron.supervisorModel", null);
+        expect(await handlers["getSettingValue"](trustedEv, "Electron.supervisorModel")).toBeNull();
+    });
+
+    it("reads, writes, clears, and rejects invalid Electron.supervisorEndpoint values", async () => {
+        delete storeState.supervisorEndpoint;
+        expect(await handlers["getSettingValue"](trustedEv, "Electron.supervisorEndpoint")).toBeNull();
+
+        await handlers["setSettingValue"](trustedEv, "Electron.supervisorEndpoint", "https://supervisor.example/v1");
+        expect(await handlers["getSettingValue"](trustedEv, "Electron.supervisorEndpoint")).toBe(
+            "https://supervisor.example/v1",
+        );
+
+        for (const endpoint of ["http://supervisor.example/v1", "https://127.0.0.1/v1", "https://10.0.0.1/v1"]) {
+            await expect(
+                handlers["setSettingValue"](trustedEv, "Electron.supervisorEndpoint", endpoint),
+            ).rejects.toThrow();
+        }
+        storeState.supervisorEndpoint = "http://tampered.example/";
+        expect(await handlers["getSettingValue"](trustedEv, "Electron.supervisorEndpoint")).toBeNull();
+
+        await handlers["setSettingValue"](trustedEv, "Electron.supervisorEndpoint", "");
+        expect(await handlers["getSettingValue"](trustedEv, "Electron.supervisorEndpoint")).toBeNull();
+        await handlers["setSettingValue"](trustedEv, "Electron.supervisorEndpoint", null);
+        expect(await handlers["getSettingValue"](trustedEv, "Electron.supervisorEndpoint")).toBeNull();
+    });
 });

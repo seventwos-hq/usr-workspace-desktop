@@ -102,11 +102,9 @@ describe("MsaSettingsModule", () => {
         expect(bridge.setSettingValue).toHaveBeenCalledWith(MSA_MODEL_SETTING_KEY, "msa-medium-int8");
     });
 
-    it("offers 12 lab presets plus Private Endpoint and derives composer chips", () => {
-        expect(SUPERVISOR_MODEL_CHOICES).toHaveLength(13);
-        expect(SUPERVISOR_MODEL_CHOICES.filter((choice) => choice !== CUSTOM_SUPERVISOR_MODEL)).toHaveLength(12);
-        expect(SUPERVISOR_MODEL_CHOICES.filter((choice) => choice === CUSTOM_SUPERVISOR_MODEL)).toHaveLength(1);
-        expect(SUPERVISOR_MODEL_CHOICES).not.toContain("anthropic");
+    it("offers Private Endpoint and validates BYO remote model IDs", () => {
+        expect(SUPERVISOR_MODEL_CHOICES).toEqual([CUSTOM_SUPERVISOR_MODEL]);
+        expect(SUPERVISOR_MODEL_CHOICES).not.toContain("qwen3-0.6b");
         expect(SUPERVISOR_MODEL_CHOICES.at(-1)).toBe(CUSTOM_SUPERVISOR_MODEL);
         expect(createSupervisorPickerConfig("off", null)).toEqual({
             mode: "off",
@@ -114,19 +112,57 @@ describe("MsaSettingsModule", () => {
             endpoint: null,
             chip: "off",
         });
-        expect(createSupervisorPickerConfig("msa-small-int8", "https://ignored.example")).toEqual({
-            mode: "built-in",
-            model: "msa-small-int8",
-            endpoint: null,
-            chip: "built-in",
+        expect(() => createSupervisorPickerConfig("remote-org.model-v2", null)).toThrow(TypeError);
+        expect(createSupervisorPickerConfig("remote-org.model-v2", "https://models.example/v1")).toEqual({
+            mode: "custom",
+            model: "remote-org.model-v2",
+            endpoint: "https://models.example/v1",
+            chip: "custom",
         });
+        expect(createSupervisorPickerConfig("", null)).toEqual({
+            mode: "off",
+            model: null,
+            endpoint: null,
+            chip: "off",
+        });
+        for (const invalid of [
+            "qwen3-0.6b",
+            "../model",
+            "dir/model",
+            "dir\\model",
+            "model%2Fname",
+            "model name",
+            "model\nname",
+            "model\u0000name",
+            "weights.gguf",
+            "weights.safetensors",
+            "weights.onnx",
+            "weights.bin",
+            "weights.pt",
+            "weights.pth",
+            "weights.ckpt",
+        ]) {
+            expect(() => createSupervisorPickerConfig(invalid, null)).toThrow(TypeError);
+        }
         expect(createSupervisorPickerConfig(CUSTOM_SUPERVISOR_MODEL, "https://models.example/v1")).toEqual({
             mode: "custom",
             model: CUSTOM_SUPERVISOR_MODEL,
             endpoint: "https://models.example/v1",
             chip: "custom",
         });
-        expect(() => createSupervisorPickerConfig("unknown-model", null)).toThrow("verified preset");
+        expect(createSupervisorPickerConfig("Custom", "https://models.example/v1")).toEqual({
+            mode: "custom",
+            model: CUSTOM_SUPERVISOR_MODEL,
+            endpoint: "https://models.example/v1",
+            chip: "custom",
+        });
+        expect(() => createSupervisorPickerConfig("unknown-model", null)).toThrow(TypeError);
+        expect(createSupervisorPickerConfig("unknown-model", "https://models.example/v1")).toEqual({
+            mode: "custom",
+            model: "unknown-model",
+            endpoint: "https://models.example/v1",
+            chip: "custom",
+        });
         for (const endpoint of [
             "http://models.example",
             "https://localhost",

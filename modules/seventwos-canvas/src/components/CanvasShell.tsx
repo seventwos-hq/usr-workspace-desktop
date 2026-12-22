@@ -122,17 +122,8 @@ export function CanvasShell({
         document.documentElement.style.setProperty("--seventwos-panel3-width", `${width}px`);
     }, [width]);
     useEffect(() => {
-        const panel2 = document.querySelector<HTMLElement>(".mx_MainSplit, #matrixchat");
         const persisted = Math.min(readNumber(PANEL2_WIDTH_KEY), viewportMax);
         document.documentElement.style.setProperty("--seventwos-panel2-width", `${persisted}px`);
-        if (!panel2) return;
-        const observer = new ResizeObserver(([entry]) => {
-            const next = Math.round(entry.contentRect.width);
-            localStorage.setItem(PANEL2_WIDTH_KEY, String(next));
-            document.documentElement.style.setProperty("--seventwos-panel2-width", `${next}px`);
-        });
-        observer.observe(panel2);
-        return () => observer.disconnect();
     }, [viewportMax]);
     useEffect(
         () => () => {
@@ -153,7 +144,12 @@ export function CanvasShell({
     useEffect(() => {
         const togglePanel = (event: globalThis.KeyboardEvent): void => {
             const target = event.target;
-            if (target instanceof HTMLElement && target.matches("input, textarea, select, [contenteditable='true']")) return;
+            if (
+                target instanceof Element &&
+                (target.closest("input, textarea, select, [contenteditable]") ||
+                    (target instanceof HTMLElement && target.isContentEditable))
+            )
+                return;
             if (!(event.ctrlKey || event.metaKey) || !event.shiftKey) return;
             if (event.code === "Digit1") {
                 event.preventDefault();
@@ -237,6 +233,12 @@ export function CanvasShell({
                     onPointerUp={(event) => {
                         dragStart.current = null;
                         event.currentTarget.releasePointerCapture(event.pointerId);
+                    }}
+                    onPointerCancel={() => {
+                        dragStart.current = null;
+                    }}
+                    onLostPointerCapture={() => {
+                        dragStart.current = null;
                     }}
                 >
                 </div>

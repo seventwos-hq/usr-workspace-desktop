@@ -580,13 +580,17 @@
 .seventwos-canvas__reopen {
     min-height: 36px;
 }
+.seventwos-three-panel body,
+.seventwos-three-panel #matrixchat,
+.seventwos-three-panel #matrixchat > div {
+    min-width: 0;
+}
 .seventwos-three-panel body {
     display: grid;
     grid-template-columns: minmax(0, 1fr) min(var(--seventwos-panel3-width), 50vw);
 }
 .seventwos-three-panel body > #matrixchat {
-    width: min(var(--seventwos-panel2-width), 100%);
-    justify-self: end;
+    width: 100%;
     grid-column: 1;
     grid-row: 1;
 }

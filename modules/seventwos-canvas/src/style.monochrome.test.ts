@@ -19,6 +19,17 @@ function channels(hex: string): number[] {
 }
 
 describe("Canvas monochrome style contract", () => {
+    it("fills Panel 2's grid column without observer-driven width feedback", () => {
+        const matrixchatRule = css.match(/\.seventwos-three-panel body > #matrixchat \{([^}]*)\}/)?.[1];
+        expect(matrixchatRule).toContain("width: 100%");
+        expect(matrixchatRule).not.toContain("--seventwos-panel2-width");
+    });
+    it("allows each Panel 2 grid ancestor to shrink without horizontal overflow", () => {
+        const shrinkRule = css.match(
+            /\.seventwos-three-panel body,\s*\.seventwos-three-panel #matrixchat,\s*\.seventwos-three-panel #matrixchat > div \{([^}]*)\}/,
+        )?.[1];
+        expect(shrinkRule).toContain("min-width: 0");
+    });
     it("uses only neutral literal colors, including token fallbacks", () => {
         const literals = css.match(/#[\da-f]{3,8}\b/gi) ?? [];
         expect(literals.length).toBeGreaterThan(0);

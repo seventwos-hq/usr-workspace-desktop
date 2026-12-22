@@ -29,6 +29,39 @@ beforeEach(() => {
 });
 
 describe("CanvasShell", () => {
+    it("guards shortcuts inside editable controls and contenteditable descendants", () => {
+        localStorage.setItem(PANEL3_VISIBLE_KEY, "true");
+        render(
+            <div>
+                <input aria-label="Input target" />
+                <div contentEditable suppressContentEditableWarning>
+                    <span>Editable child</span>
+                </div>
+                <CanvasShell {...base} />
+            </div>,
+        );
+        const cases = [screen.getByRole("textbox", { name: "Input target" }), screen.getByText("Editable child")];
+        for (const target of cases) {
+            fireEvent.keyDown(target, { code: "Digit1", ctrlKey: true, shiftKey: true });
+            fireEvent.keyDown(target, { code: "Digit3", metaKey: true, shiftKey: true });
+        }
+        expect(document.documentElement).not.toHaveClass("seventwos-panel-1-hidden");
+        expect(screen.queryByRole("button", { name: "Open workspace canvas" })).not.toBeInTheDocument();
+        expect(localStorage.getItem(PANEL3_VISIBLE_KEY)).toBe("true");
+    });
+    it.each([
+        ["pointerCancel", (element: HTMLElement) => fireEvent.pointerCancel(element, { pointerId: 1 })],
+        ["lostPointerCapture", (element: HTMLElement) => fireEvent.lostPointerCapture(element, { pointerId: 1 })],
+    ])("stops Panel 3 dragging after %s", (_name, endDrag) => {
+        render(<CanvasShell {...base} />);
+        const splitter = screen.getByRole("slider", { name: "Resize workspace canvas" });
+        fireEvent.pointerDown(splitter, { pointerId: 1, clientX: 500 });
+        fireEvent.pointerMove(splitter, { pointerId: 1, clientX: 450 });
+        const widthAfterMove = splitter.getAttribute("aria-valuenow");
+        endDrag(splitter);
+        fireEvent.pointerMove(splitter, { pointerId: 1, clientX: 300 });
+        expect(splitter).toHaveAttribute("aria-valuenow", widthAfterMove ?? "");
+    });
     it("persists and keyboard-toggles Panel 1 and Panel 3 safely", () => {
         localStorage.setItem(PANEL3_VISIBLE_KEY, "false");
         localStorage.setItem(PANEL1_VISIBLE_KEY, "not-a-boolean");

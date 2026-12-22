@@ -17,11 +17,7 @@ import { STOCK_THEME } from "./theme-schema.js";
 import { getBuildConfig } from "./build-config.js";
 import { getAccessToken } from "./media-auth.js";
 import { FeedbackBroker } from "./feedback.js";
-import {
-    dispatchS2InferRequest,
-    sanitizeLocalInferenceError,
-    type LocalInferenceRequest,
-} from "./s2-infer-bridge.js";
+import { dispatchS2InferRequest, sanitizeLocalInferenceError, type LocalInferenceRequest } from "./s2-infer-bridge.js";
 import { getWhisperService } from "./whisper.js";
 import { trustedFactCheckUrl, validateFactCheckItem, verifyFactCheckItem } from "./factcheck.js";
 
@@ -343,7 +339,13 @@ ipcMain.handle("localInference", async (ev, request: unknown) => {
         throw new Error("local-inference:invalid-request");
     }
     try {
-        return await dispatchS2InferRequest(app.getPath("userData"), request as LocalInferenceRequest, getConfig());
+        const config = getConfig();
+        return await dispatchS2InferRequest(
+            app.getPath("userData"),
+            request as LocalInferenceRequest,
+            config,
+            config.supervisorEndpoint,
+        );
     } catch (err) {
         throw sanitizeLocalInferenceError(err);
     }
@@ -371,10 +373,12 @@ ipcMain.handle("s2Infer:dispatch", async (ev, request: unknown) => {
         }
     }
     try {
+        const config = getConfig();
         return await dispatchS2InferRequest(
             app.getPath("userData"),
             request as LocalInferenceRequest,
-            getConfig(),
+            config,
+            config.supervisorEndpoint,
         );
     } catch (err) {
         throw sanitizeLocalInferenceError(err);

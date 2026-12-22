@@ -9,12 +9,18 @@ import { createHash } from "node:crypto";
 import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
     assertNoRawBaseArtifacts,
     dispatchS2InferRequest,
+    getMaskedSupervisorApiKey,
     isMsaLocalSwitcherEnabled,
+    maskSupervisorApiKey,
+    setSupervisorApiKey,
+    SUPERVISOR_API_KEY_SECRET,
+    validateSupervisorEndpoint,
+    validateSupervisorEndpointResolved,
     LocalInferenceError,
     OPENMDW_LICENSE_SPDX,
     verifySidecarLicenseNotice,
@@ -27,6 +33,126 @@ describe("s2-infer-bridge", () => {
         await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
     });
 
+    it("accepts only public HTTPS supervisor endpoints", () => {
+        expect(validateSupervisorEndpoint("https://models.example.com/v1")).toBe("https://models.example.com/v1");
+        for (const endpoint of [
+            "http://models.example.com",
+            "https://localhost",
+            "https://dev.local",
+            "https://service.internal",
+            "https://127.0.0.1",
+            "https://127.1",
+            "https://2130706433",
+            "https://0x7f.0.0.1",
+            "https://0177.0.0.1",
+            "https://10.0.0.1",
+            "https://100.64.0.1",
+            "https://169.254.1.1",
+            "https://172.16.0.1",
+            "https://192.168.1.1",
+            "https://0.0.0.1",
+            "https://224.0.0.1",
+            "https://[::]",
+            "https://[::1]",
+            "https://[fc00::1]",
+            "https://[fe80::1]",
+            "https://[ff02::1]",
+            "https://[::ffff:169.254.1.1]",
+            "https://[::ffff:172.16.0.1]",
+            "https://[::ffff:a9fe:101]",
+            "https://[::ffff:0a00:1]",
+            "https://[0:0:0:0:0:0:0:1]",
+            "https://user:pass@models.example.com",
+            "https://0x7f.1@10.0.0.1/v1",
+            "https://10.0.0.1./v1",
+            "https://255.255.255.255/v1",
+            "https://192.0.0.1/v1",
+            "https://198.18.0.1/v1",
+            "https://240.0.0.1/v1",
+            "https://[64:ff9b::7f00:1]/v1",
+            "https://models.example.com:8443",
+            "https://169.254.169.254/latest/meta-data",
+        ]) {
+            expect(() => validateSupervisorEndpoint(endpoint)).toThrow(LocalInferenceError);
+        }
+    });
+
+    it("rejects DNS rebinding to blocked addresses", async () => {
+        for (const address of ["10.0.0.1", "127.0.0.1"]) {
+            const resolver = vi.fn().mockResolvedValue([{ address, family: 4 }]);
+            await expect(validateSupervisorEndpointResolved("https://models.example/v1", resolver)).rejects.toThrow(
+                LocalInferenceError,
+            );
+        }
+    });
+
+    it("fails closed on DNS errors and returns a validated pin", async () => {
+        const failed = vi.fn().mockRejectedValue(new Error("dns detail"));
+        await expect(validateSupervisorEndpointResolved("https://models.example/v1", failed)).rejects.toThrow(
+            "Unable to resolve supervisor endpoint safely",
+        );
+
+        const resolver = vi.fn().mockResolvedValue([{ address: "8.8.8.8", family: 4 }]);
+        await expect(validateSupervisorEndpointResolved("https://models.example/v1", resolver)).resolves.toEqual({
+            endpoint: "https://models.example/v1",
+            address: "8.8.8.8",
+            family: 4,
+        });
+    });
+
+    it("stores supervisor API keys only through the keychain and returns a mask", async () => {
+        const store = {
+            getSecret: vi.fn().mockResolvedValue("real-secret"),
+            setSecret: vi.fn().mockResolvedValue(undefined),
+            deleteSecret: vi.fn().mockResolvedValue(undefined),
+        };
+        await setSupervisorApiKey(store, "real-secret");
+        expect(store.setSecret).toHaveBeenCalledWith(SUPERVISOR_API_KEY_SECRET, "real-secret");
+        expect(await getMaskedSupervisorApiKey(store)).toBe(maskSupervisorApiKey("real-secret"));
+        expect(maskSupervisorApiKey("real-secret")).not.toContain("real-secret");
+        await setSupervisorApiKey(store, "  trimmed-secret  ");
+        expect(store.setSecret).toHaveBeenLastCalledWith(SUPERVISOR_API_KEY_SECRET, "trimmed-secret");
+        await setSupervisorApiKey(store, "");
+        await setSupervisorApiKey(store, null);
+        await setSupervisorApiKey(store, undefined);
+        await setSupervisorApiKey(store, "   \t  ");
+        expect(store.deleteSecret).toHaveBeenCalledTimes(4);
+        await expect(setSupervisorApiKey(store, "bad\nkey")).rejects.toThrow("invalid");
+        await expect(setSupervisorApiKey(store, "\u0000key\u0000")).rejects.toThrow("invalid");
+        await expect(setSupervisorApiKey(store, "x".repeat(4097))).rejects.toThrow("invalid");
+        store.getSecret.mockRejectedValueOnce(new Error("secret backend detail"));
+        await expect(getMaskedSupervisorApiKey(store)).rejects.toThrow("Unable to read the supervisor API key");
+    });
+
+    it("fails closed for supervisor endpoints that cannot be DNS-pinned by the sidecar", async () => {
+        const enabled = { features: { feature_msa_local_switcher: true } };
+        const request = { action: "request", method: "models.list" } as const;
+        const publicResolver = vi.fn().mockResolvedValue([{ address: "8.8.8.8", family: 4 }]);
+        await expect(
+            dispatchS2InferRequest("/tmp/unused", request, enabled, "https://models.example/v1", publicResolver),
+        ).rejects.toThrow("Supervisor endpoint DNS pinning is unsupported by the sidecar");
+
+        for (const address of ["127.0.0.1", "10.0.0.1", "169.254.169.254"]) {
+            const blockedResolver = vi.fn().mockResolvedValue([{ address, family: 4 }]);
+            await expect(
+                dispatchS2InferRequest("/tmp/unused", request, enabled, "https://models.example/v1", blockedResolver),
+            ).rejects.toThrow(LocalInferenceError);
+        }
+    });
+
+    it("fails closed on cancel when a configured supervisor endpoint is unresolvable", async () => {
+        const resolver = vi.fn().mockRejectedValue(new Error("DNS failure"));
+        await expect(
+            dispatchS2InferRequest(
+                "/tmp/unused",
+                { action: "cancel" },
+                { features: { feature_msa_local_switcher: true } },
+                "https://models.example/v1",
+                resolver,
+            ),
+        ).rejects.toThrow("Unable to resolve supervisor endpoint safely");
+        expect(resolver).toHaveBeenCalledOnce();
+    });
     it("dark-gates MSA local switcher unless feature_msa_local_switcher is explicitly true", async () => {
         expect(isMsaLocalSwitcherEnabled(undefined)).toBe(false);
         expect(isMsaLocalSwitcherEnabled({ features: {} })).toBe(false);
@@ -61,7 +187,13 @@ describe("s2-infer-bridge", () => {
     it("rejects raw base model weights and raw-base artifact names", () => {
         expect(() => assertNoRawBaseArtifacts(["s2-infer-bridge", "models.lock", "LICENSE", "NOTICE"])).not.toThrow();
 
-        for (const bad of ["llama-3-8b.safetensors", "base.gguf", "weights.bin", "raw-base/model.json", "base_model.tar"]) {
+        for (const bad of [
+            "llama-3-8b.safetensors",
+            "base.gguf",
+            "weights.bin",
+            "raw-base/model.json",
+            "base_model.tar",
+        ]) {
             expect(() => assertNoRawBaseArtifacts([bad])).toThrow(LocalInferenceError);
         }
     });

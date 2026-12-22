@@ -10,6 +10,9 @@ import type { Api } from "@element-hq/element-web-module-api";
 
 import MsaSettingsModule, {
     ALLOWED_MSA_MODEL_IDS,
+    createSupervisorPickerConfig,
+    CUSTOM_SUPERVISOR_MODEL,
+    SUPERVISOR_MODEL_CHOICES,
     getSelectedModel,
     isMsaSwitcherFeatureEnabled,
     MSA_MODEL_SETTING_KEY,
@@ -93,6 +96,114 @@ describe("MsaSettingsModule", () => {
         expect(await entry.getSelectedModel()).toBe("msa-small-int8");
         await entry.setSelectedModel("msa-medium-int8");
         expect(bridge.setSettingValue).toHaveBeenCalledWith(MSA_MODEL_SETTING_KEY, "msa-medium-int8");
+    });
+
+    it("offers 12 lab presets plus Private Endpoint and derives composer chips", () => {
+        expect(SUPERVISOR_MODEL_CHOICES).toHaveLength(13);
+        expect(SUPERVISOR_MODEL_CHOICES.filter((choice) => choice !== CUSTOM_SUPERVISOR_MODEL)).toHaveLength(12);
+        expect(SUPERVISOR_MODEL_CHOICES.filter((choice) => choice === CUSTOM_SUPERVISOR_MODEL)).toHaveLength(1);
+        expect(SUPERVISOR_MODEL_CHOICES).not.toContain("anthropic");
+        expect(SUPERVISOR_MODEL_CHOICES.at(-1)).toBe(CUSTOM_SUPERVISOR_MODEL);
+        expect(createSupervisorPickerConfig("off", null)).toEqual({
+            mode: "off",
+            model: null,
+            endpoint: null,
+            chip: "off",
+        });
+        expect(createSupervisorPickerConfig("msa-small-int8", "https://ignored.example")).toEqual({
+            mode: "built-in",
+            model: "msa-small-int8",
+            endpoint: null,
+            chip: "built-in",
+        });
+        expect(createSupervisorPickerConfig(CUSTOM_SUPERVISOR_MODEL, "https://models.example/v1")).toEqual({
+            mode: "custom",
+            model: CUSTOM_SUPERVISOR_MODEL,
+            endpoint: "https://models.example/v1",
+            chip: "custom",
+        });
+        expect(() => createSupervisorPickerConfig("unknown-model", null)).toThrow("verified preset");
+        for (const endpoint of [
+            "http://models.example",
+            "https://localhost",
+            "https://dev.local",
+            "https://service.internal",
+            "https://user:pass@models.example",
+            "https://0x7f.1@10.0.0.1/v1",
+            "https://10.0.0.1./v1",
+            "https://255.255.255.255/v1",
+            "https://[64:ff9b::7f00:1]/v1",
+            "https://models.example:8443",
+            "https://2130706433",
+            "https://0x7f.0.0.1",
+            "https://127.1",
+            "https://0177.0.0.1",
+            "https://100.64.0.1",
+            "https://169.254.169.254/latest/meta-data",
+            "https://[::]",
+            "https://[::1]",
+            "https://[fc00::1]",
+            "https://[fe80::1]",
+            "https://[ff02::1]",
+            "https://[::ffff:169.254.1.1]",
+            "https://[0:0:0:0:0:ffff:127.0.0.1]",
+            "https://[::ffff:172.16.0.1]",
+            "https://[::ffff:a9fe:101]",
+            "https://[::ffff:0a00:1]",
+            "https://[0:0:0:0:0:0:0:1]",
+        ]) {
+            expect(() => createSupervisorPickerConfig(CUSTOM_SUPERVISOR_MODEL, endpoint)).toThrow(TypeError);
+        }
+    });
+
+    it("does not append a second supervisor picker when load is re-entered", async () => {
+        const picker = {} as Element;
+        const rootNode = {
+            querySelector: vi.fn().mockReturnValue(picker),
+        } as unknown as HTMLElement & ParentNode;
+        const bridge: ElectronSettingsBridge = {
+            getSettingValue: vi.fn(),
+            setSettingValue: vi.fn(),
+        };
+        setMsaSettingsBridgeResolver(() => bridge);
+        const api = makeApi({ feature_msa_local_switcher: true }) as Api & { rootNode: HTMLElement & ParentNode };
+        api.rootNode = rootNode;
+        const mod = new MsaSettingsModule(api);
+        await mod.load();
+        await mod.load();
+        expect(rootNode.querySelector).toHaveBeenCalledTimes(2);
+    });
+    it("persists endpoint before model and rolls back failed supervisor selection writes", async () => {
+        const mod = new MsaSettingsModule(makeApi({ feature_msa_local_switcher: true }));
+        await mod.load();
+        const calls: Array<[string, unknown]> = [];
+        let failModel = true;
+        const bridge: ElectronSettingsBridge = {
+            getSettingValue: vi.fn((key) =>
+                Promise.resolve(key.endsWith("Endpoint") ? "https://old.example" : CUSTOM_SUPERVISOR_MODEL),
+            ),
+            setSettingValue: vi.fn(async (key, value) => {
+                calls.push([key, value]);
+                if (key.endsWith("Model") && failModel) {
+                    failModel = false;
+                    throw new Error("storage failed");
+                }
+            }),
+        };
+        await expect(
+            mod.setSupervisorPickerConfig(bridge, {
+                mode: "custom",
+                model: CUSTOM_SUPERVISOR_MODEL,
+                endpoint: "https://new.example",
+                chip: "custom",
+            }),
+        ).rejects.toThrow("Failed to persist");
+        expect(calls).toEqual([
+            ["Electron.supervisorEndpoint", "https://new.example/"],
+            ["Electron.supervisorModel", CUSTOM_SUPERVISOR_MODEL],
+            ["Electron.supervisorEndpoint", "https://old.example"],
+            ["Electron.supervisorModel", CUSTOM_SUPERVISOR_MODEL],
+        ]);
     });
 
     it("enforces strict MSA model ID allowlist and rejects unsafe inputs", () => {

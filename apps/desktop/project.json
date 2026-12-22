@@ -24,7 +24,8 @@
             "command": "tsc",
             "inputs": ["src", "{projectRoot}/tsconfig.json"],
             "outputs": ["{projectRoot}/lib/*.js", "{projectRoot}/lib/*.d.ts"],
-            "options": { "cwd": "apps/desktop" }
+            "options": { "cwd": "apps/desktop" },
+            "dependsOn": ["@seventwos/workspace-module-msa-settings:build"]
         },
         "build:res": {
             "cache": true,

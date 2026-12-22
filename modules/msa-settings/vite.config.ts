@@ -12,9 +12,12 @@ import baseConfig from "@element-hq/element-web-module-api/vite.base.ts";
 export default mergeConfig(baseConfig, {
     build: {
         lib: {
-            entry: fileURLToPath(import.meta.resolve("./src/index.ts")),
+            entry: {
+                index: fileURLToPath(import.meta.resolve("./src/index.ts")),
+                "supervisor-host": fileURLToPath(import.meta.resolve("./src/supervisor-host.ts")),
+            },
             name: "seventwos-workspace-module-msa-settings",
-            fileName: "index",
+            fileName: (_format, entryName) => `${entryName}.js`,
             formats: ["es"],
         },
     },

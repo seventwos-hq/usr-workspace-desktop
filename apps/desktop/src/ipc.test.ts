@@ -13,12 +13,13 @@ import { getConfig } from "./config.js";
 import { consumeDisplayMediaCallback } from "./displayMediaCallback.js";
 import { clearData } from "./store.js";
 
-const { ipcHandlers, mockStore, mockThemeService, send, randomArray, whisperService, factCheckVerify, exposedBridge, ipcInvoke, ipcSend } = vi.hoisted(() => ({
+const { ipcHandlers, mockStore, mockThemeService, send, randomArray, whisperService, factCheckVerify, exposedBridge, ipcInvoke, ipcSend, dispatchS2Infer } = vi.hoisted(() => ({
     ipcHandlers: {} as Record<string, (...args: unknown[]) => unknown>,
     factCheckVerify: vi.fn(),
     exposedBridge: {} as Record<string, unknown>,
     ipcInvoke: vi.fn(),
     ipcSend: vi.fn(),
+    dispatchS2Infer: vi.fn(),
     mockStore: {
         isSecretUndecryptable: vi.fn<(key: string) => Promise<boolean>>(),
         setSecret: vi.fn<(key: string, secret: string) => Promise<void>>(),
@@ -90,6 +91,14 @@ vi.mock("./displayMediaCallback.js", () => ({
     consumeDisplayMediaCallback: vi.fn(),
 }));
 vi.mock("./config.js");
+vi.mock("./s2-infer-bridge.js", async (importOriginal) => {
+    const original = await importOriginal<typeof import("./s2-infer-bridge.js")>();
+    dispatchS2Infer.mockImplementation(original.dispatchS2InferRequest);
+    return {
+        ...original,
+        dispatchS2InferRequest: dispatchS2Infer,
+    };
+});
 vi.mock("./whisper.js", () => ({
     getWhisperService: () => whisperService,
     stopWhisperService: vi.fn(),
@@ -561,8 +570,49 @@ describe("factCheck IPC bridge", () => {
     });
 });
 
-describe("s2Infer:dispatch dark-gating", () => {
-    it("rejects untrusted senders and dark-gates models.list when feature_msa_local_switcher is off", async () => {
+const originalDispatchS2Infer = dispatchS2Infer.getMockImplementation();
+
+describe("supervisor endpoint IPC forwarding", () => {
+    afterEach(() => {
+        dispatchS2Infer.mockImplementation(originalDispatchS2Infer!);
+        vi.mocked(getConfig).mockReset();
+    });
+    beforeEach(() => {
+        vi.clearAllMocks();
+        dispatchS2Infer.mockResolvedValue({ ok: true });
+        vi.mocked(getConfig).mockReturnValue({
+            brand: "test",
+            help_url: "https://example.test",
+            web_base_url: "https://example.test",
+            supervisorEndpoint: "https://models.example/v1",
+            features: { feature_msa_local_switcher: true },
+        });
+    });
+
+    it.each(["localInference", "s2Infer:dispatch"])("forwards config.supervisorEndpoint through %s", async (channel) => {
+        const trusted = { send };
+        (global as unknown as { mainWindow: unknown }).mainWindow = { webContents: trusted };
+        const request = { action: "request", method: "models.list" };
+
+        await expect(
+            ipcHandlers[channel]({ sender: trusted, senderFrame: { url: "vector://vector/webapp/" } }, request),
+        ).resolves.toEqual({ ok: true });
+        expect(dispatchS2Infer).toHaveBeenCalledWith(
+            "/tmp/theme-test",
+            request,
+            expect.objectContaining({ supervisorEndpoint: "https://models.example/v1" }),
+            "https://models.example/v1",
+        );
+    });
+});
+
+it("rejects untrusted senders and dark-gates models.list when feature_msa_local_switcher is off", async () => {
+    vi.mocked(getConfig).mockReturnValue({
+        brand: "test",
+        help_url: "https://example.test",
+        web_base_url: "https://example.test",
+        features: { feature_msa_local_switcher: false },
+    });
         const trusted = { send };
         (global as unknown as { mainWindow: unknown }).mainWindow = { webContents: trusted };
 
@@ -587,4 +637,3 @@ describe("s2Infer:dispatch dark-gating", () => {
             ),
         ).rejects.toThrow(/^local-inference:acl$/);
     });
-});

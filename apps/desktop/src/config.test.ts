@@ -69,6 +69,20 @@ describe("loadConfig", () => {
         expect(config.brand).toBe("foobar");
     });
 
+    it("should accept a string supervisor endpoint and reject invalid types", async () => {
+        vol.fromJSON({
+            "/home/custom-config.json": JSON.stringify({ supervisorEndpoint: "https://models.example/v1" }),
+        });
+        await expect(loadConfig("/home/custom-config.json")).resolves.toMatchObject({
+            supervisorEndpoint: "https://models.example/v1",
+        });
+    });
+
+    it("should omit a non-string supervisor endpoint config", async () => {
+        vol.fromJSON({ "/home/custom-config.json": JSON.stringify({ supervisorEndpoint: 42 }) });
+        const config = await loadConfig("/home/custom-config.json");
+        expect(config).not.toHaveProperty("supervisorEndpoint");
+    });
     it("should load default local config if exists", async () => {
         vol.fromJSON({
             "/Users/name/Library/Application Support/Seventwos Workspace/config.json": JSON.stringify({

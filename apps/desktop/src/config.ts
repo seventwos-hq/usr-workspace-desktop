@@ -14,6 +14,7 @@ import { loadJsonFile } from "./utils.js";
 
 type SeventwosDesktopConfigJson = DesktopConfigJson & {
     enable_auto_update?: boolean;
+    supervisorEndpoint?: string;
 };
 
 const stringConfigProps = [
@@ -50,11 +51,12 @@ function isConfigObject(value: unknown): value is SeventwosDesktopConfigJson {
         const modules = config.modules;
         if (!Array.isArray(modules) || modules.some((module) => typeof module !== "string")) return false;
     }
+    if ("supervisorEndpoint" in config && typeof config.supervisorEndpoint !== "string") return false;
     return !("enable_auto_update" in config && typeof config.enable_auto_update !== "boolean");
 }
 
 export type ConfigOptions = ResolveDefaults<DesktopConfigJson, typeof DEFAULTS> &
-    Pick<SeventwosDesktopConfigJson, "enable_auto_update">;
+    Pick<SeventwosDesktopConfigJson, "enable_auto_update" | "supervisorEndpoint">;
 
 const ConfigFilename = "config.json";
 

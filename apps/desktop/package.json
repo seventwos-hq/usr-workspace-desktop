@@ -61,6 +61,7 @@
     },
     "dependencies": {
         "@sentry/electron": "^7.0.0",
+        "@seventwos/workspace-module-msa-settings": "workspace:*",
         "auto-launch": "^5.0.5",
         "counterpart": "^0.18.6",
         "electron-store": "^12.0.0",

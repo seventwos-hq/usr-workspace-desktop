@@ -7,8 +7,41 @@ Please see LICENSE files in the repository root for full details.
 
 import type { Api, Module, ModuleFactory } from "@element-hq/element-web-module-api";
 
+import { classifySupervisorHost, isObfuscatedIpv4, parseCanonicalIpv4 } from "./supervisor-host.js";
+export { classifySupervisorHost, isBlockedIpv4, parseCanonicalIpv4 } from "./supervisor-host.js";
+
 export const MSA_SWITCHER_FEATURE_FLAG = "feature_msa_local_switcher";
 export const MSA_MODEL_SETTING_KEY = "Electron.msaModel";
+export const SUPERVISOR_MODEL_SETTING_KEY = "Electron.supervisorModel";
+export const SUPERVISOR_ENDPOINT_SETTING_KEY = "Electron.supervisorEndpoint";
+
+export const SUPERVISOR_MODEL_PRESETS = [
+    "msa-small-int8",
+    "msa-medium-int8",
+    "qwen3-0.6b",
+    "qwen3-1.7b",
+    "gemma-3-270m",
+    "gemma-3-1b",
+    "llama-3.2-1b",
+    "llama-3.2-3b",
+    "phi-4-mini",
+    "mistral-7b",
+    "deepseek-r1-1.5b",
+    "deepseek-r1-7b",
+] as const;
+export type SupervisorModelPreset = (typeof SUPERVISOR_MODEL_PRESETS)[number] | "custom";
+export const SUPERVISOR_MODEL_CHOICES = [...SUPERVISOR_MODEL_PRESETS, "custom"] as const;
+export const CUSTOM_SUPERVISOR_MODEL = "custom";
+export type SupervisorModelMode = "off" | "built-in" | "custom";
+
+export interface SupervisorPickerConfig {
+    mode: SupervisorModelMode;
+    model: SupervisorModelPreset | null;
+    endpoint: string | null;
+    chip: "off" | "built-in" | "custom";
+}
+
+const SUPERVISOR_MODEL_SET = new Set<string>(SUPERVISOR_MODEL_CHOICES);
 export const ALLOWED_MSA_MODEL_IDS = ["msa-small-int8", "msa-medium-int8"] as const;
 
 const ALLOWED_MSA_MODEL_ID_SET = new Set<string>(ALLOWED_MSA_MODEL_IDS);
@@ -87,6 +120,176 @@ export function validateMsaModelId(value: unknown): string | null {
     return trimmed;
 }
 
+export function validateSupervisorModel(value: unknown): SupervisorModelPreset | null {
+    if (value === null || value === "off") return null;
+    if (typeof value !== "string" || !SUPERVISOR_MODEL_SET.has(value)) {
+        throw new TypeError("Supervisor model must be a verified preset, custom, off, or null");
+    }
+    return value as SupervisorModelPreset;
+}
+
+const PRIVATE_HOST_SUFFIXES = [".localhost", ".local", ".internal", ".home"] as const;
+
+function validateSupervisorEndpoint(value: unknown): string {
+    if (
+        typeof value !== "string" ||
+        value.length > 2048 ||
+        [...value].some((char) => char.charCodeAt(0) <= 0x1f || char.charCodeAt(0) === 0x7f)
+    ) {
+        throw new TypeError("Custom supervisor endpoints must be bounded HTTPS URLs");
+    }
+    let url: URL;
+    try {
+        url = new URL(value);
+    } catch {
+        throw new TypeError("Custom supervisor endpoint is not a valid URL");
+    }
+    const host = url.hostname.toLowerCase().replace(/\.$/, "");
+    const schemeSeparator = value.indexOf("//");
+    if (schemeSeparator < 0) {
+        throw new TypeError("Custom supervisor endpoint is not a valid HTTPS URL");
+    }
+    const authority = value.slice(schemeSeparator + 2).split(/[/?#]/, 1)[0];
+    const authorityHost = authority.replace(/:\d+$/, "").toLowerCase();
+    if (isObfuscatedIpv4(authorityHost) && parseCanonicalIpv4(authorityHost) === null) {
+        throw new TypeError("Custom supervisor endpoints must not use an obfuscated IP address");
+    }
+    if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443")) {
+        throw new TypeError("Custom supervisor endpoints must use HTTPS without credentials or a custom port");
+    }
+    if (
+        host === "localhost" ||
+        PRIVATE_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix)) ||
+        classifySupervisorHost(host) !== "public"
+    ) {
+        throw new TypeError("Custom supervisor endpoints must not target localhost or a private IP address");
+    }
+    return url.toString();
+}
+
+export function createSupervisorPickerConfig(model: unknown, endpoint: unknown): SupervisorPickerConfig {
+    const selected = validateSupervisorModel(model);
+    if (selected === null) return { mode: "off", model: null, endpoint: null, chip: "off" };
+    if (selected !== CUSTOM_SUPERVISOR_MODEL) {
+        return { mode: "built-in", model: selected, endpoint: null, chip: "built-in" };
+    }
+    if (typeof endpoint !== "string") {
+        throw new TypeError("Custom supervisor endpoints must use HTTPS");
+    }
+    return {
+        mode: "custom",
+        model: CUSTOM_SUPERVISOR_MODEL,
+        endpoint: validateSupervisorEndpoint(endpoint),
+        chip: "custom",
+    };
+}
+
+export interface SupervisorPickerElements {
+    host: HTMLElement;
+    select: HTMLSelectElement;
+    endpoint: HTMLInputElement;
+    chip: HTMLElement;
+}
+
+export function createSupervisorPicker(root: ParentNode, bridge: ElectronSettingsBridge): SupervisorPickerElements {
+    const host = document.createElement("section");
+    host.className = "msa-supervisor-picker";
+    host.setAttribute("aria-label", "Supervisor model");
+
+    const heading = document.createElement("h2");
+    heading.textContent = "Supervisor model";
+    const label = document.createElement("label");
+    label.textContent = "Model";
+    const select = document.createElement("select");
+    select.name = "supervisor-model";
+    select.setAttribute("aria-label", "Supervisor model");
+    for (const value of ["off", ...SUPERVISOR_MODEL_CHOICES]) {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = value === "off" ? "Off" : value === CUSTOM_SUPERVISOR_MODEL ? "Private Endpoint" : value;
+        select.append(option);
+    }
+    label.append(select);
+
+    const endpointLabel = document.createElement("label");
+    endpointLabel.textContent = "Private Endpoint";
+    const endpoint = document.createElement("input");
+    endpoint.type = "url";
+    endpoint.name = "supervisor-endpoint";
+    endpoint.placeholder = "https://models.example/v1";
+    endpoint.autocomplete = "off";
+    endpoint.hidden = true;
+    endpointLabel.hidden = true;
+    endpointLabel.append(endpoint);
+
+    const chip = document.createElement("span");
+    chip.className = "msa-supervisor-picker__chip";
+    chip.dataset.mode = "off";
+    chip.textContent = "Off";
+    const status = document.createElement("p");
+    status.setAttribute("role", "status");
+    status.append("Supervisor: ", chip);
+    host.append(heading, label, endpointLabel, status);
+    root.append(host);
+
+    const applyMode = (model: string): void => {
+        const custom = model === CUSTOM_SUPERVISOR_MODEL;
+        endpoint.hidden = !custom;
+        endpointLabel.hidden = !custom;
+        chip.dataset.mode = model === "off" ? "off" : custom ? "custom" : "built-in";
+        chip.textContent = model === "off" ? "Off" : custom ? "Private Endpoint" : "Built-in";
+    };
+
+    void Promise.all([
+        bridge.getSettingValue(SUPERVISOR_MODEL_SETTING_KEY),
+        bridge.getSettingValue(SUPERVISOR_ENDPOINT_SETTING_KEY),
+    ])
+        .then(([model, savedEndpoint]) => {
+            const selected = validateSupervisorModel(model);
+            select.value = selected ?? "off";
+            endpoint.value = typeof savedEndpoint === "string" ? savedEndpoint : "";
+            applyMode(select.value);
+        })
+        .catch(() => applyMode("off"));
+
+    const persist = async (): Promise<void> => {
+        const value = select.value === "off" ? null : validateSupervisorModel(select.value);
+        const config = createSupervisorPickerConfig(value ?? "off", endpoint.value);
+        try {
+            const [previousModel, previousEndpoint] = await Promise.all([
+                bridge.getSettingValue(SUPERVISOR_MODEL_SETTING_KEY),
+                bridge.getSettingValue(SUPERVISOR_ENDPOINT_SETTING_KEY),
+            ]);
+            try {
+                await bridge.setSettingValue(SUPERVISOR_ENDPOINT_SETTING_KEY, config.endpoint);
+                await bridge.setSettingValue(SUPERVISOR_MODEL_SETTING_KEY, config.model ?? null);
+                applyMode(select.value);
+                status.textContent = "";
+                status.append("Supervisor: ", chip);
+            } catch {
+                try {
+                    await bridge.setSettingValue(SUPERVISOR_ENDPOINT_SETTING_KEY, previousEndpoint);
+                    await bridge.setSettingValue(SUPERVISOR_MODEL_SETTING_KEY, previousModel);
+                } catch {
+                    // The primary failure is surfaced below; rollback is best-effort.
+                }
+                throw new Error("Unable to persist supervisor selection");
+            }
+        } catch {
+            status.textContent = "Unable to save supervisor selection";
+        }
+    };
+    select.addEventListener("change", () => {
+        applyMode(select.value);
+        if (select.value !== CUSTOM_SUPERVISOR_MODEL || endpoint.value) void persist().catch(() => {});
+    });
+    endpoint.addEventListener("change", () => {
+        if (select.value === CUSTOM_SUPERVISOR_MODEL) void persist().catch(() => {});
+    });
+
+    return { host, select, endpoint, chip };
+}
+
 export class MsaSettingsModule implements Module {
     public static readonly moduleApiVersion = "^1.12.0 || ^2.0.0";
     private active = false;
@@ -109,6 +312,47 @@ export class MsaSettingsModule implements Module {
         }
         this.active = true;
         setActiveModule(this);
+        const bridge = getMsaSettingsBridge();
+        if (bridge && !this.api.rootNode.querySelector(".msa-supervisor-picker")) {
+            createSupervisorPicker(this.api.rootNode, bridge);
+        }
+    }
+
+    public async getSupervisorPickerConfig(bridge: ElectronSettingsBridge): Promise<SupervisorPickerConfig> {
+        if (!this.active) return createSupervisorPickerConfig("off", null);
+        try {
+            const [model, endpoint] = await Promise.all([
+                bridge.getSettingValue(SUPERVISOR_MODEL_SETTING_KEY),
+                bridge.getSettingValue(SUPERVISOR_ENDPOINT_SETTING_KEY),
+            ]);
+            return createSupervisorPickerConfig(model, endpoint);
+        } catch {
+            return createSupervisorPickerConfig("off", null);
+        }
+    }
+
+    public async setSupervisorPickerConfig(
+        bridge: ElectronSettingsBridge,
+        config: SupervisorPickerConfig,
+    ): Promise<void> {
+        if (!this.active) throw new Error("MSA local switcher is disabled");
+        const validated = createSupervisorPickerConfig(config.model ?? "off", config.endpoint);
+        const [previousModel, previousEndpoint] = await Promise.all([
+            bridge.getSettingValue(SUPERVISOR_MODEL_SETTING_KEY),
+            bridge.getSettingValue(SUPERVISOR_ENDPOINT_SETTING_KEY),
+        ]);
+        try {
+            await bridge.setSettingValue(SUPERVISOR_ENDPOINT_SETTING_KEY, validated.endpoint);
+            await bridge.setSettingValue(SUPERVISOR_MODEL_SETTING_KEY, validated.model ?? null);
+        } catch {
+            try {
+                await bridge.setSettingValue(SUPERVISOR_ENDPOINT_SETTING_KEY, previousEndpoint);
+                await bridge.setSettingValue(SUPERVISOR_MODEL_SETTING_KEY, previousModel);
+            } catch {
+                // Preserve the safe failure message from the primary persistence attempt.
+            }
+            throw new Error("Failed to persist supervisor model selection");
+        }
     }
 
     public async getSelectedModel(bridge: ElectronSettingsBridge): Promise<string | null> {

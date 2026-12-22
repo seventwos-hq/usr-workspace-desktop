@@ -35,8 +35,8 @@ export interface FeedbackInput {
 }
 
 export interface FeedbackContext {
-    appVersion: string;
-    platform: string;
+    appVersion?: string;
+    platform?: string;
 }
 
 export type FeedbackResult =
@@ -51,6 +51,19 @@ const REDACTIONS: [RegExp, string][] = [
     [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, "[redacted token]"],
     [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[redacted email]"],
 ];
+
+const PII_PATTERNS = [
+    /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/,
+    /(?<![A-Za-z])(?:\+?\d[\s().-]*){7,}\d\b/,
+    /\b(?:\d{1,3}\.){3}\d{1,3}\b/,
+    /\b(?:[A-F0-9]{2}:){5}[A-F0-9]{2}\b/i,
+    /\b(?:urn:matrix:|matrix:|mxc:|https?:\/\/[^\s/]+\/(?:#|!|@|room)\/)/i,
+    /[#!@][A-Za-z0-9._=\-/+]+:[A-Za-z0-9.-]+/,
+];
+
+export function containsPii(text: string): boolean {
+    return PII_PATTERNS.some((pattern) => pattern.test(text));
+}
 
 function clean(text: string): string {
     let out = text
@@ -72,6 +85,7 @@ export function validateFeedback(input: unknown): FeedbackInput | null {
     const cleanTitle = clean(title).replace(/\s+/g, " ");
     const cleanBody = clean(body);
     if (!cleanTitle || !cleanBody) return null;
+    if (containsPii(title) || containsPii(body) || containsPii(cleanTitle) || containsPii(cleanBody)) return null;
     if (cleanTitle.length > MAX_TITLE_LENGTH || cleanBody.length > MAX_BODY_LENGTH) return null;
     return { category: category as FeedbackCategory, title: cleanTitle, body: cleanBody };
 }
@@ -80,13 +94,16 @@ export function renderIssue(
     input: FeedbackInput,
     context: FeedbackContext,
 ): { title: string; body: string; labels: string[] } {
+    const details = [context.platform ? clean(context.platform) : "", context.appVersion ? `v${clean(context.appVersion)}` : ""]
+        .filter(Boolean)
+        .join(", ");
     return {
         title: input.title,
         body: [
             input.body,
             "",
             "---",
-            `Submitted via Desktop Share feedback (${context.platform}, v${clean(context.appVersion)}).`,
+            `Submitted via Desktop Share feedback${details ? ` (${details})` : ""}.`,
         ].join("\n"),
         labels: [CATEGORY_LABELS[input.category]],
     };

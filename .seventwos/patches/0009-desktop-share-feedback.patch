@@ -1,9 +1,9 @@
 diff --git a/apps/web/src/components/views/spaces/ShareFeedbackButton.tsx b/apps/web/src/components/views/spaces/ShareFeedbackButton.tsx
 new file mode 100644
-index 0000000000..217beebb22
+index 0000000000..0000000000
 --- /dev/null
 +++ b/apps/web/src/components/views/spaces/ShareFeedbackButton.tsx
-@@ -0,0 +1,210 @@
+@@ -0,0 +1,152 @@
 +/*
 +Copyright 2026 Seventwos Pte. Ltd.
 +
@@ -16,23 +16,16 @@ index 0000000000..217beebb22
 +
 +import ContextMenu, { alwaysAboveRightOf, ChevronFace, useContextMenu } from "../../structures/ContextMenu";
 +import AccessibleButton from "../elements/AccessibleButton";
-+import PlatformPeg from "../../../PlatformPeg";
 +
-+const FEEDBACK_ENDPOINT = "https://seventwos.com/connect/api/desktop/feedback";
-+const MAX_LENGTH = 2000;
-+const MIN_LENGTH = 10;
-+const VERSION_RE = /^[0-9A-Za-z._+-]{1,32}$/;
-+
-+type PlatformName = "windows" | "macos" | "linux";
-+
-+function detectPlatform(): PlatformName | undefined {
-+    if (typeof navigator === "undefined") return undefined;
-+    const ua = navigator.userAgent.toLowerCase();
-+    if (ua.includes("win")) return "windows";
-+    if (ua.includes("mac")) return "macos";
-+    if (ua.includes("linux")) return "linux";
-+    return undefined;
++interface FeedbackResult {
++    ok: boolean;
++    url?: string;
++    number?: number;
++    message?: string;
 +}
++
++const MAX_TITLE_LENGTH = 120;
++const MAX_BODY_LENGTH = 5000;
 +
 +const HeartBubbleIcon: React.FC = () => (
 +    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -43,94 +36,69 @@ index 0000000000..217beebb22
 +
 +export const ShareFeedbackButton: React.FC = () => {
 +    const [menuDisplayed, handle, openMenu, closeMenu] = useContextMenu<HTMLButtonElement>();
-+    const [text, setText] = useState("");
++    const [title, setTitle] = useState("");
++    const [body, setBody] = useState("");
++    const [includeSystemDetails, setIncludeSystemDetails] = useState(true);
 +    const [submitting, setSubmitting] = useState(false);
 +    const [error, setError] = useState<string | null>(null);
-+    const [submittedIssue, setSubmittedIssue] = useState<{ issueNumber: number; issueUrl: string } | null>(null);
-+    const textareaRef = useRef<HTMLTextAreaElement | null>(null);
++    const [submitted, setSubmitted] = useState<FeedbackResult | null>(null);
++    const titleRef = useRef<HTMLInputElement | null>(null);
 +
 +    useEffect(() => {
 +        if (menuDisplayed) {
 +            setError(null);
-+            setSubmittedIssue(null);
-+            requestAnimationFrame(() => textareaRef.current?.focus());
++            setSubmitted(null);
++            requestAnimationFrame(() => titleRef.current?.focus());
 +        }
 +    }, [menuDisplayed]);
 +
-+    const handleSubmit = useCallback(async () => {
-+        const trimmed = text.trim();
-+        if (trimmed.length < MIN_LENGTH) {
-+            setError(`Please enter at least ${MIN_LENGTH} characters.`);
++    const submit = useCallback(async () => {
++        if (!title.trim() || !body.trim()) {
++            setError("Please add a title and details.");
++            return;
++        }
++        const bridge = window.electron;
++        if (!bridge?.submitFeedback) {
++            setError("Feedback is only available in Desktop.");
 +            return;
 +        }
 +        setSubmitting(true);
 +        setError(null);
 +        try {
-+            let appVersion: string | undefined;
-+            try {
-+                const raw = await PlatformPeg.get()?.getAppVersion();
-+                if (raw && VERSION_RE.test(raw)) appVersion = raw;
-+            } catch {
-+                appVersion = undefined;
-+            }
-+            const platform = detectPlatform();
-+            const payload: { text: string; appVersion?: string; platform?: PlatformName } = { text: trimmed };
-+            if (appVersion) payload.appVersion = appVersion;
-+            if (platform) payload.platform = platform;
-+
-+            const resp = await fetch(FEEDBACK_ENDPOINT, {
-+                method: "POST",
-+                headers: { "Content-Type": "application/json" },
-+                credentials: "omit",
-+                body: JSON.stringify(payload),
-+            });
-+
-+            if (resp.status === 201) {
-+                const data = (await resp.json()) as { issueNumber?: number; issueUrl?: string };
-+                setSubmittedIssue({
-+                    issueNumber: data.issueNumber ?? 0,
-+                    issueUrl: data.issueUrl ?? "",
-+                });
-+                setText("");
-+                return;
-+            }
-+            if (resp.status === 429) {
-+                setError("Too many feedback submissions. Please try again later.");
-+            } else if (resp.status === 422) {
-+                setError("Please remove any private tokens, keys, or internal addresses before sharing.");
-+            } else if (resp.status === 503) {
-+                setError("Feedback submission is not enabled yet.");
++            const result = (await bridge.submitFeedback({
++                category: "idea",
++                title: title.trim(),
++                body: body.trim(),
++                includeSystemDetails,
++            })) as FeedbackResult;
++            if (result.ok) {
++                setSubmitted(result);
++                setTitle("");
++                setBody("");
 +            } else {
-+                setError(`Could not submit feedback (HTTP ${resp.status}).`);
++                setError(result.message ?? "Could not share feedback.");
 +            }
 +        } catch {
-+            setError("Network error while submitting feedback.");
++            setError("Could not share feedback.");
 +        } finally {
 +            setSubmitting(false);
 +        }
-+    }, [text]);
++    }, [body, includeSystemDetails, title]);
 +
 +    const onKeyDown = useCallback(
-+        (ev: React.KeyboardEvent<HTMLTextAreaElement>) => {
-+            if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter" && !submitting) {
-+                ev.preventDefault();
-+                void handleSubmit();
++        (event: React.KeyboardEvent) => {
++            if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && !submitting) {
++                event.preventDefault();
++                void submit();
 +            }
 +        },
-+        [handleSubmit, submitting],
++        [submit, submitting],
 +    );
 +
 +    return (
 +        <>
-+            <Tooltip label="Share feedback" placement="right">
-+                <IconButton
-+                    ref={handle}
-+                    aria-label="Share feedback"
-+                    aria-expanded={menuDisplayed}
-+                    onClick={openMenu}
-+                    size="32px"
-+                    className="mx_SpacePanel_shareFeedbackButton"
-+                >
++            <Tooltip label="Feedback" placement="right">
++                <IconButton ref={handle} aria-label="Feedback" aria-expanded={menuDisplayed} onClick={openMenu} size="32px" className="mx_SpacePanel_shareFeedbackButton">
 +                    <HeartBubbleIcon />
 +                </IconButton>
 +            </Tooltip>
@@ -143,65 +111,39 @@ index 0000000000..217beebb22
 +                    managed={false}
 +                    focusLock={true}
 +                    role="dialog"
-+                    aria-label="Report a bug or suggest a feature"
++                    aria-label="Share feedback"
 +                >
-+                    <div style={{ padding: "12px", width: "320px", display: "flex", flexDirection: "column", gap: "10px" }}>
-+                        <h2 style={{ margin: 0, fontSize: "15px", fontWeight: 600 }}>Report a bug or suggest a feature</h2>
-+                        {submittedIssue ? (
-+                            <div style={{ display: "flex", flexDirection: "column", gap: "8px", fontSize: "13px" }}>
-+                                <p style={{ margin: 0 }}>
-+                                    Thanks! Created public issue{" "}
-+                                    {submittedIssue.issueUrl ? (
-+                                        <a href={submittedIssue.issueUrl} target="_blank" rel="noreferrer noopener">
-+                                            #{submittedIssue.issueNumber}
-+                                        </a>
-+                                    ) : (
-+                                        `#${submittedIssue.issueNumber}`
-+                                    )}
-+                                    .
-+                                </p>
-+                                <div style={{ display: "flex", justifyContent: "flex-end" }}>
-+                                    <AccessibleButton kind="primary" onClick={closeMenu}>
-+                                        Close
-+                                    </AccessibleButton>
++                    <div className="mx_ShareFeedback_popover" style={{ padding: "12px", width: "min(320px, calc(100vw - 48px))", display: "flex", flexDirection: "column", gap: "10px" }}>
++                        <h2 style={{ margin: 0, fontSize: "15px", fontWeight: 600 }}>Share feedback</h2>
++                        {submitted ? (
++                            <>
++                                <p>Thanks! Created public issue {submitted.url ? <a href={submitted.url} target="_blank" rel="noreferrer noopener">#{submitted.number}</a> : null}.</p>
++                                <div className="mx_ShareFeedback_actions" style={{ display: "flex", justifyContent: "flex-end" }}>
++                                    <AccessibleButton kind="primary" onClick={closeMenu}>Close</AccessibleButton>
 +                                </div>
-+                            </div>
++                            </>
 +                        ) : (
 +                            <>
-+                                <textarea
-+                                    ref={textareaRef}
-+                                    value={text}
-+                                    onChange={(e) => setText(e.target.value)}
-+                                    onKeyDown={onKeyDown}
-+                                    placeholder="What feedback would you like to share?"
-+                                    maxLength={MAX_LENGTH}
-+                                    rows={4}
-+                                    autoFocus
-+                                    disabled={submitting}
-+                                    style={{
-+                                        width: "100%",
-+                                        boxSizing: "border-box",
-+                                        resize: "vertical",
-+                                        padding: "8px",
-+                                        borderRadius: "6px",
-+                                        fontFamily: "inherit",
-+                                        fontSize: "13px",
-+                                    }}
-+                                />
-+                                <p style={{ margin: 0, fontSize: "12px", opacity: 0.8 }}>
-+                                    This will be posted as a public GitHub issue.
++                                <p style={{ margin: 0, fontSize: "12px" }}>
++                                    This will be a public GitHub issue. Do not include logs, room names, tokens, account details, or other personal or private information.
 +                                </p>
-+                                {error && (
-+                                    <p role="alert" style={{ margin: 0, fontSize: "12px", color: "var(--cpd-color-text-critical-primary, #c5221f)" }}>
-+                                        {error}
-+                                    </p>
-+                                )}
-+                                <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
-+                                    <AccessibleButton kind="secondary" onClick={closeMenu} disabled={submitting}>
-+                                        Cancel
-+                                    </AccessibleButton>
-+                                    <AccessibleButton kind="primary" onClick={() => void handleSubmit()} disabled={submitting}>
-+                                        {submitting ? "Sending..." : "Share feedback"}
++                                <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px" }}>
++                                    Title
++                                    <input ref={titleRef} value={title} onChange={(event) => setTitle(event.target.value)} onKeyDown={onKeyDown} maxLength={MAX_TITLE_LENGTH} disabled={submitting} />
++                                </label>
++                                <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px" }}>
++                                    Details
++                                    <textarea value={body} onChange={(event) => setBody(event.target.value)} onKeyDown={onKeyDown} maxLength={MAX_BODY_LENGTH} rows={5} disabled={submitting} style={{ width: "100%", boxSizing: "border-box", resize: "vertical", fontFamily: "inherit", fontSize: "13px" }} />
++                                </label>
++                                <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px" }}>
++                                    <input type="checkbox" checked={includeSystemDetails} onChange={(event) => setIncludeSystemDetails(event.target.checked)} disabled={submitting} />
++                                    Include app version and operating system only
++                                </label>
++                                {error && <p role="alert" style={{ margin: 0, fontSize: "12px", color: "var(--cpd-color-text-critical-primary, #c5221f)" }}>{error}</p>}
++                                <div className="mx_ShareFeedback_actions" style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
++                                    <AccessibleButton kind="secondary" onClick={closeMenu} disabled={submitting}>Cancel</AccessibleButton>
++                                    <AccessibleButton kind="primary" onClick={() => void submit()} disabled={submitting}>
++                                        {submitting ? "Sharing..." : "Share (Ctrl+Enter)"}
 +                                    </AccessibleButton>
 +                                </div>
 +                            </>

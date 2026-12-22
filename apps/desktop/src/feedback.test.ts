@@ -7,7 +7,7 @@ Please see LICENSE files in the repository root for full details.
 
 import { describe, expect, it, vi } from "vitest";
 
-import { FeedbackBroker, validateFeedback, renderIssue, MAX_BODY_LENGTH } from "./feedback.js";
+import { FeedbackBroker, validateFeedback, renderIssue, containsPii, MAX_BODY_LENGTH } from "./feedback.js";
 
 const ctx = { appVersion: "1.2.3", platform: "win32" };
 const good = { category: "bug", title: "Crash on start", body: "It crashes." };
@@ -27,14 +27,42 @@ describe("validateFeedback", () => {
         expect(validateFeedback({ ...good, title: 5 })).toBeNull();
     });
 
-    it("redacts secrets and emails and defuses mentions", () => {
+    it("redacts secrets and defuses mentions", () => {
         const out = validateFeedback({
             ...good,
-            body: ["mail me a@b.com token ", "gh", "p_", "a".repeat(20), " cc @octocat"].join(""),
+            body: ["token ", "gh", "p_", "a".repeat(20), " cc @octocat"].join(""),
         });
-        expect(out?.body).not.toContain("a@b.com");
         expect(out?.body).not.toContain("ghp_");
         expect(out?.body).toContain("@\u200Boctocat");
+    });
+    it("blocks likely PII and Matrix identifiers before submission", () => {
+        for (const text of [
+            "person@example.com",
+            "+1 (415) 555-0123",
+            "192.168.1.10",
+            "00:11:22:33:44:55",
+            "matrix:!roomid:example.org",
+            "@alice:example.org",
+            "!room:example.org",
+            "#alias:example.org",
+            "Call:4155550123",
+            "tel+14155550123",
+            "https://workspace.example/#/room/!private:example.org",
+        ]) {
+            expect(containsPii(text)).toBe(true);
+            expect(validateFeedback({ ...good, body: text })).toBeNull();
+        }
+    });
+
+    it("allows ordinary non-PII text including plain mentions and versions", () => {
+        for (const text of [
+            "App v1.2.3 crashes on startup.",
+            "Please cc @octocat about issue #42",
+            "Window size 1280x720 looks clipped",
+        ]) {
+            expect(containsPii(text)).toBe(false);
+            expect(validateFeedback({ ...good, body: text })).not.toBeNull();
+        }
     });
 });
 
@@ -115,8 +143,9 @@ describe("FeedbackBroker", () => {
 });
 
 describe("renderIssue", () => {
-    it("appends app context", () => {
-        const r = renderIssue({ category: "bug", title: "t", body: "b" }, ctx);
-        expect(r.body).toContain("win32, v1.2.3");
+    it("omits optional system context when the user declines", () => {
+        const r = renderIssue({ category: "bug", title: "t", body: "b" }, {});
+        expect(r.body).toBe("b\n\n---\nSubmitted via Desktop Share feedback.");
+        expect(JSON.stringify(r)).not.toMatch(/linux|win32|darwin|1\.2\.3/);
     });
 });

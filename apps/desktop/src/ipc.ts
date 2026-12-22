@@ -292,7 +292,11 @@ ipcMain.handle("submitFeedback", async (ev, input: unknown) => {
     if (!isThemeIpcSender(ev.sender) || !isAppFrameUrl(ev.senderFrame?.url ?? "")) {
         return { ok: false, error: "invalid", message: "Untrusted sender." };
     }
-    return feedbackBroker.submit(input, { appVersion: app.getVersion(), platform: process.platform });
+    const includeSystemDetails =
+        typeof input === "object" && input !== null && "includeSystemDetails" in input
+            ? input.includeSystemDetails === true
+            : true;
+    return feedbackBroker.submit(input, includeSystemDetails ? { appVersion: app.getVersion(), platform: process.platform } : {});
 });
 
 function getTrustedWhisperService(ev: Electron.IpcMainInvokeEvent): ReturnType<typeof getWhisperService> {

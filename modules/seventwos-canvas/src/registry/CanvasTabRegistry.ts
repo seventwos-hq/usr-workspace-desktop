@@ -14,6 +14,7 @@ import { KanbanView } from "../components/KanbanView";
 import { GanttView } from "../components/GanttView";
 import type { Plan, PlansMutation } from "../store/PlansSequencerAdapter";
 import { FilesMemoryView } from "../components/FilesMemoryView";
+import { ModelingView } from "../components/ModelingView";
 export type CanvasTier = "small" | "medium" | "large" | "enterprise";
 export interface CanvasViewProps {
     tasks?: Task[];
@@ -149,6 +150,15 @@ export class CanvasTabRegistry {
                 icon: "files",
                 capability: "panel3.files_memory",
                 component: FilesMemoryView,
+            },
+            {
+                id: "modeling",
+                source: "builtin",
+                label: "Modeling",
+                tierGate: "small",
+                icon: "modeling",
+                capability: "panel3.modeling",
+                component: ModelingView,
             },
         ],
     ) {

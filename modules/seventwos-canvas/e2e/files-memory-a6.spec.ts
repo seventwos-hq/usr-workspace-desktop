@@ -6,7 +6,7 @@ Please see LICENSE files in the repository root for full details.
 */
 import { test, expect } from "@playwright/test";
 
-const fixture = "http://127.0.0.1:4186/fixture.html?tier=small";
+const fixture = "http://127.0.0.1:4188/fixture.html?tier=small";
 
 test.describe("P0-A6 Small Files & Memory", () => {
     for (const viewport of [

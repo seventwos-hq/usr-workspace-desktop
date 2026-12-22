@@ -14,6 +14,10 @@
             "command": "tsc --noEmit",
             "options": { "cwd": "modules/seventwos-canvas" },
             "dependsOn": ["^build"]
+        },
+        "test": {
+            "command": "vitest run",
+            "options": { "cwd": "modules/seventwos-canvas" }
         }
     }
 }

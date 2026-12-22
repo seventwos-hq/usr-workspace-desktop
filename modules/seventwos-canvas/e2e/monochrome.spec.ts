@@ -36,7 +36,7 @@ for (const theme of ["light", "dark"] as const) {
         test(`${theme} ${viewport.name}: Compound tokens remain monochrome and legible`, async ({ page }) => {
             await page.setViewportSize(viewport);
             await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
-            await page.goto(`http://127.0.0.1:4186/monochrome.html?theme=${theme}`);
+            await page.goto(`http://127.0.0.1:4188/monochrome.html?theme=${theme}`);
             const canvas = page.locator(".seventwos-canvas");
             await expect(canvas).toBeVisible();
             await expect(page.getByRole("tab", { name: "Kanban" })).toHaveAttribute("aria-selected", "true");

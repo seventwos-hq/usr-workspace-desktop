@@ -19,7 +19,13 @@ export const PANEL_WIDTH_KEY = "seventwos.canvas.panelWidth";
 const ACTIVE_TAB_KEY = "seventwos.canvas.activeTab";
 const MIN_WIDTH = 320;
 const RESIZE_STEP = 16;
-const ICON_GLYPHS: Record<string, string> = { overview: "◫", board: "▥", files: "▤", timeline: "▣" };
+const ICON_GLYPHS: Record<string, string> = {
+    overview: "◫",
+    board: "▥",
+    files: "▤",
+    timeline: "▣",
+    modeling: "◇",
+};
 function iconGlyph(icon: string): string {
     return ICON_GLYPHS[icon] ?? "▣";
 }

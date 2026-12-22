@@ -38,6 +38,7 @@ describe("CanvasTabRegistry", () => {
             "panel3.kanban",
             "panel3.gantt",
             "panel3.files_memory",
+            "panel3.modeling",
             "panel3.test",
         ];
         expect(registry.list("small", capabilities).map(({ id }) => id)).toEqual([
@@ -46,6 +47,7 @@ describe("CanvasTabRegistry", () => {
             "kanban",
             "gantt",
             "files",
+            "modeling",
         ]);
         registry.register({
             id: "calendar",

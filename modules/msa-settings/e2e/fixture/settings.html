@@ -65,17 +65,45 @@
                 background: #164e63;
                 color: #cffafe;
             }
-            .msa-supervisor-picker [hidden] {
+            .msa-supervisor-picker [hidden],
+            .msa-local-ai-settings [hidden] {
                 display: none;
             }
-            @media (max-width: 480px) {
-                body {
-                    padding: 20px 12px;
-                }
-                .msa-supervisor-picker {
-                    padding: 18px;
-                }
+            .msa-local-ai-settings {
+                margin-bottom: 20px;
+                border: 1px solid currentColor;
+                border-radius: 12px;
+                padding: 24px;
+                background: color-mix(in srgb, currentColor 5%, Canvas);
             }
+            .msa-local-ai-settings h2 { margin: 0 0 18px; font-size: 20px; }
+            .msa-local-ai-settings label { display: grid; gap: 8px; font-weight: 600; }
+            .msa-local-ai-settings select,
+            .msa-local-ai-settings button {
+                min-height: 42px;
+                border: 1px solid GrayText;
+                border-radius: 6px;
+                padding: 8px 12px;
+                background: Canvas;
+                color: CanvasText;
+                font: inherit;
+            }
+            .msa-local-ai-settings__warning { margin: 14px 0 0; border-left: 3px solid currentColor; padding-left: 10px; }
+            .msa-local-ai-settings__banner { margin-top: 18px; border-top: 1px solid GrayText; padding-top: 14px; }
+            .msa-local-ai-settings__banner p { margin: 0; line-height: 1.5; }
+            .msa-local-ai-settings__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+            .msa-local-ai-settings__actions button { cursor: pointer; }
+            @media (prefers-color-scheme: light) {
+                .msa-local-ai-settings { background: #fff; border-color: #94a3b8; color: #111827; }
+                .msa-local-ai-settings select, .msa-local-ai-settings button { background: #fff; color: #111827; border-color: #64748b; }
+            }
+            @media (max-width: 480px) {
+                body { padding: 20px 12px; }
+                .msa-supervisor-picker { padding: 18px; }
+                .msa-local-ai-settings { padding: 18px; }
+                .msa-local-ai-settings__actions button { width: 100%; }
+            }
+
         </style>
     </head>
     <body>

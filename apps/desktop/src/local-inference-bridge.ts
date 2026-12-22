@@ -618,20 +618,36 @@ export class LocalInferenceSidecar {
 }
 
 let singleton: LocalInferenceSidecar | undefined;
+let singletonCacheDir: string | undefined;
 let singletonCacheDirRoot: string | undefined;
-export function getLocalInferenceSidecar(userDataPath: string): LocalInferenceSidecar {
-    const cacheDir = resolveLocalInferenceCacheDir(userDataPath);
+export function getLocalInferenceSidecar(userDataPath: string, cacheDirOverride?: string): LocalInferenceSidecar {
     const cacheDirRoot = path.resolve(userDataPath);
+    if (!userDataPath || userDataPath.includes("\0") || !path.isAbsolute(userDataPath)) {
+        throw new LocalInferenceError("Sidecar cache directory root must be an absolute path", "acl");
+    }
+    let cacheDir: string;
+    if (cacheDirOverride === undefined) {
+        cacheDir = resolveLocalInferenceCacheDir(userDataPath);
+    } else {
+        if (!cacheDirOverride || cacheDirOverride.includes("\0") || !path.isAbsolute(cacheDirOverride)) {
+            throw new LocalInferenceError("Sidecar cache directory override must be an absolute path", "acl");
+        }
+        cacheDir = path.resolve(cacheDirOverride);
+        if (!isPathContainedIn(cacheDirRoot, cacheDir)) {
+            throw new LocalInferenceError("Sidecar cache directory override escaped user data directory", "acl");
+        }
+    }
     if (!isConfiguredPublicKey(PACKAGED_RESOURCE_PUBLIC_KEY) || !isConfiguredPublicKey(PACKAGED_MODEL_PIN_PUBLIC_KEY)) {
         throw new LocalInferenceError("Packaged sidecar trust configuration is unavailable", "integrity");
     }
     if (singleton) {
-        if (singletonCacheDirRoot !== cacheDirRoot) {
-            throw new LocalInferenceError("Sidecar cache directory root mismatch", "acl");
+        if (singletonCacheDir !== cacheDir || singletonCacheDirRoot !== cacheDirRoot) {
+            throw new LocalInferenceError("Sidecar cache directory mismatch", "acl");
         }
         return singleton;
     }
     const root = path.resolve(process.resourcesPath, "local-inference");
+    singletonCacheDir = cacheDir;
     singletonCacheDirRoot = cacheDirRoot;
     singleton = new LocalInferenceSidecar({
         executablePath: path.join(root, process.platform === "win32" ? "s2-infer-bridge.exe" : "s2-infer-bridge"),
@@ -650,5 +666,6 @@ export function getLocalInferenceSidecar(userDataPath: string): LocalInferenceSi
 export async function stopLocalInferenceSidecar(): Promise<void> {
     await singleton?.stop();
     singleton = undefined;
+    singletonCacheDir = undefined;
     singletonCacheDirRoot = undefined;
 }

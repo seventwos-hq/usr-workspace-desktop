@@ -196,6 +196,17 @@ describe("LocalInferenceSidecar", () => {
         }
     });
 
+    it("rejects sidecar cache overrides outside the user data directory", () => {
+        expect(() => getLocalInferenceSidecar(userDataRoot, path.join(userDataRoot, "..", "escaped-cache"))).toThrow(
+            LocalInferenceError,
+        );
+        try {
+            getLocalInferenceSidecar(userDataRoot, path.join(userDataRoot, "..", "escaped-cache"));
+        } catch (err) {
+            expect(err).toMatchObject({ code: "acl" });
+        }
+    });
+
     it("rejects all-zero placeholder trust-anchor keys and cacheDir escaping cacheDirRoot", async () => {
         const zeroKey = "0".repeat(64);
         await expect(verifyLocalInferenceResources({ ...config, resourcePublicKey: zeroKey })).rejects.toMatchObject({

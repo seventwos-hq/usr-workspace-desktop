@@ -17,9 +17,15 @@ import { STOCK_THEME } from "./theme-schema.js";
 import { getBuildConfig } from "./build-config.js";
 import { getAccessToken } from "./media-auth.js";
 import { FeedbackBroker } from "./feedback.js";
-import { dispatchS2InferRequest, sanitizeLocalInferenceError, type LocalInferenceRequest } from "./s2-infer-bridge.js";
+import {
+    dispatchS2InferRequest,
+    dispatchModelUpdate,
+    sanitizeLocalInferenceError,
+    type LocalInferenceRequest,
+} from "./s2-infer-bridge.js";
 import { getWhisperService } from "./whisper.js";
 import { trustedFactCheckUrl, validateFactCheckItem, verifyFactCheckItem } from "./factcheck.js";
+import { detectHardwareProbe, isModelTierOverride } from "./hardware-detect.js";
 
 let themeService: SeventwosThemeService | undefined;
 function getThemeService(): SeventwosThemeService {
@@ -292,7 +298,10 @@ ipcMain.handle("submitFeedback", async (ev, input: unknown) => {
         typeof input === "object" && input !== null && "includeSystemDetails" in input
             ? input.includeSystemDetails === true
             : true;
-    return feedbackBroker.submit(input, includeSystemDetails ? { appVersion: app.getVersion(), platform: process.platform } : {});
+    return feedbackBroker.submit(
+        input,
+        includeSystemDetails ? { appVersion: app.getVersion(), platform: process.platform } : {},
+    );
 });
 
 function getTrustedWhisperService(ev: Electron.IpcMainInvokeEvent): ReturnType<typeof getWhisperService> {
@@ -331,6 +340,15 @@ ipcMain.handle("whisper:transcribe", (ev, input: unknown) => {
 ipcMain.handle("whisper:cancel", (ev) => getTrustedWhisperService(ev).cancel());
 ipcMain.handle("whisper:deleteModel", (ev) => getTrustedWhisperService(ev).deleteModel());
 
+ipcMain.handle("s2Infer:hardwareStatus", async (ev) => {
+    if (!isThemeIpcSender(ev.sender) || !isAppFrameUrl(ev.senderFrame?.url ?? "")) {
+        throw new Error("Invalid IPC sender");
+    }
+    const storedOverride = Store.instance?.get("modelTierOverride");
+    const override = isModelTierOverride(storedOverride) ? storedOverride : "auto";
+    return detectHardwareProbe(app.getPath("userData"), override);
+});
+
 ipcMain.handle("localInference", async (ev, request: unknown) => {
     if (!isThemeIpcSender(ev.sender) || !isAppFrameUrl(ev.senderFrame?.url ?? "")) {
         throw new Error("Invalid IPC sender");
@@ -368,11 +386,26 @@ ipcMain.handle("s2Infer:dispatch", async (ev, request: unknown) => {
     }
     if (candidate.action === "request") {
         const method = candidate.method as string;
-        if (!["bridge.ping", "models.list", "cache.status", "cache.verify", "cache.install"].includes(method)) {
+        if (
+            !["bridge.ping", "models.list", "models.update", "cache.status", "cache.verify", "cache.install"].includes(
+                method,
+            )
+        ) {
             throw new Error("local-inference:invalid-request");
         }
     }
     try {
+        if (candidate.method === "models.update") {
+            const params = candidate.params;
+            if (!params || typeof params !== "object" || Array.isArray(params) || Object.keys(params).length !== 1) {
+                throw new Error("local-inference:invalid-request");
+            }
+            return await dispatchModelUpdate(
+                app.getPath("userData"),
+                (params as Record<string, unknown>).manifest,
+                getConfig(),
+            );
+        }
         const config = getConfig();
         return await dispatchS2InferRequest(
             app.getPath("userData"),

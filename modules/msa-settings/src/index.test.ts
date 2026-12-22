@@ -10,8 +10,11 @@ import type { Api } from "@element-hq/element-web-module-api";
 
 import MsaSettingsModule, {
     ALLOWED_MSA_MODEL_IDS,
+    createLocalAiSettings,
+    createSupervisorPicker,
     createSupervisorPickerConfig,
     CUSTOM_SUPERVISOR_MODEL,
+    MODEL_TIER_OVERRIDE_SETTING_KEY,
     SUPERVISOR_MODEL_CHOICES,
     getSelectedModel,
     isMsaSwitcherFeatureEnabled,
@@ -19,6 +22,7 @@ import MsaSettingsModule, {
     setMsaSettingsBridgeResolver,
     setSelectedModel,
     validateMsaModelId,
+    validateModelTierOverride,
     type ElectronSettingsBridge,
 } from "./index.js";
 
@@ -171,7 +175,7 @@ describe("MsaSettingsModule", () => {
         const mod = new MsaSettingsModule(api);
         await mod.load();
         await mod.load();
-        expect(rootNode.querySelector).toHaveBeenCalledTimes(2);
+        expect(rootNode.querySelector).toHaveBeenCalledTimes(4);
     });
     it("persists endpoint before model and rolls back failed supervisor selection writes", async () => {
         const mod = new MsaSettingsModule(makeApi({ feature_msa_local_switcher: true }));
@@ -204,6 +208,178 @@ describe("MsaSettingsModule", () => {
             ["Electron.supervisorEndpoint", "https://old.example"],
             ["Electron.supervisorModel", CUSTOM_SUPERVISOR_MODEL],
         ]);
+    });
+
+    it("normalizes Local AI tier overrides", () => {
+        expect(validateModelTierOverride("auto")).toBe("auto");
+        expect(validateModelTierOverride("primary")).toBe("primary");
+        expect(validateModelTierOverride("fallback")).toBe("fallback");
+        expect(validateModelTierOverride("unsafe")).toBe("auto");
+    });
+
+    it("renders Local AI banners, refreshes hardware, persists overrides, and focuses supervisor endpoint", async () => {
+        type FakeEl = {
+            tagName: string;
+            className: string;
+            name: string;
+            type: string;
+            value: string;
+            placeholder: string;
+            autocomplete: string;
+            textContent: string;
+            hidden: boolean;
+            disabled: boolean;
+            dataset: Record<string, string>;
+            attributes: Record<string, string>;
+            children: FakeEl[];
+            listeners: Map<string, Array<(event: Event) => void>>;
+            append: (...nodes: FakeEl[]) => void;
+            prepend: (...nodes: FakeEl[]) => void;
+            setAttribute: (key: string, val: string) => void;
+            getAttribute: (key: string) => string | null;
+            addEventListener: (type: string, cb: (event: Event) => void) => void;
+            dispatchEvent: (event: Event) => boolean;
+            querySelector: (selector: string) => FakeEl | null;
+            scrollIntoView: () => void;
+            focus: () => void;
+            click: () => void;
+        };
+        const fakeDoc: { activeElement: FakeEl | null; createElement: (tag: string) => FakeEl } = {
+            activeElement: null,
+            createElement(tag: string): FakeEl {
+                let text = "";
+                const el: FakeEl = {
+                    tagName: tag.toUpperCase(),
+                    className: "",
+                    name: "",
+                    type: "",
+                    value: "",
+                    placeholder: "",
+                    autocomplete: "",
+                    get textContent() {
+                        return this.children.length > 0 ? this.children.map((c) => c.textContent).join("") : text;
+                    },
+                    set textContent(val: string) {
+                        text = val;
+                        this.children = [];
+                    },
+                    hidden: false,
+                    disabled: false,
+                    dataset: {},
+                    attributes: {},
+                    children: [],
+                    listeners: new Map(),
+                    append(...nodes: FakeEl[]) {
+                        this.children.push(...nodes);
+                    },
+                    prepend(...nodes: FakeEl[]) {
+                        this.children.unshift(...nodes);
+                    },
+                    setAttribute(key: string, val: string) {
+                        this.attributes[key] = val;
+                    },
+                    getAttribute(key: string) {
+                        return this.attributes[key] ?? null;
+                    },
+                    addEventListener(type: string, cb: (event: Event) => void) {
+                        const list = this.listeners.get(type) ?? [];
+                        list.push(cb);
+                        this.listeners.set(type, list);
+                    },
+                    dispatchEvent(event: Event) {
+                        for (const cb of this.listeners.get(event.type) ?? []) cb(event);
+                        return true;
+                    },
+                    querySelector(selector: string): FakeEl | null {
+                        const matches = (node: FakeEl): boolean => {
+                            if (selector.startsWith(".")) {
+                                return node.className.split(/\s+/).includes(selector.slice(1));
+                            }
+                            const attrMatch = /^([a-z]+)\[name="([^"]+)"\]$/.exec(selector);
+                            if (attrMatch) {
+                                return node.tagName.toLowerCase() === attrMatch[1] && node.name === attrMatch[2];
+                            }
+                            return false;
+                        };
+                        for (const child of this.children) {
+                            if (matches(child)) return child;
+                            const nested = child.querySelector(selector);
+                            if (nested) return nested;
+                        }
+                        return null;
+                    },
+                    scrollIntoView() {},
+                    focus() {
+                        fakeDoc.activeElement = this;
+                    },
+                    click() {
+                        this.dispatchEvent(new Event("click"));
+                    },
+                };
+                return el;
+            },
+        };
+        const previousDocument = (globalThis as { document?: unknown }).document;
+        (globalThis as { document?: unknown }).document = fakeDoc;
+        try {
+            const root = fakeDoc.createElement("main") as unknown as HTMLElement & ParentNode;
+            const statuses = [
+                { reason: "fallback-active", tier: "fallback", detectedTier: "fallback", overrideApplied: false, overrideRejected: false },
+                { reason: "below-minimum", tier: "disabled", detectedTier: "disabled", overrideApplied: false, overrideRejected: true },
+                { reason: "low-disk", tier: "disabled", detectedTier: "fallback", overrideApplied: true, overrideRejected: false },
+            ] as const;
+            let index = 0;
+            const bridge: ElectronSettingsBridge = {
+                getSettingValue: vi.fn().mockResolvedValue("auto"),
+                setSettingValue: vi.fn().mockResolvedValue(undefined),
+                getS2InferHardwareStatus: vi.fn(async () => ({
+                    ...statuses[index % statuses.length],
+                    effectiveTier: statuses[index % statuses.length].tier,
+                    overrideApplied: statuses[index % statuses.length].overrideApplied,
+                    overrideRejected: statuses[index % statuses.length].overrideRejected,
+                    totalRamBytes: 12 * 1024 ** 3,
+                    freeRamBytes: 5 * 1024 ** 3,
+                    freeDiskBytes: 4 * 1024 ** 3,
+                    gpuBackend: "none" as const,
+                    requirements: {
+                        minimumTotalRamBytes: 8 * 1024 ** 3,
+                        primaryTotalRamBytes: 16 * 1024 ** 3,
+                        primaryFreeRamBytes: 10 * 1024 ** 3,
+                        minimumFreeDiskBytes: 6 * 1024 ** 3,
+                    },
+                })),
+            };
+            createSupervisorPicker(root, bridge);
+            const local = createLocalAiSettings(root, bridge);
+            await vi.waitFor(() => expect(local.banner.textContent).toContain("Fallback active"));
+            expect(local.warning.dataset.selection).toBe("auto");
+            expect(local.warning.dataset.overrideApplied).toBe("false");
+            expect(local.warning.hidden).toBe(true);
+            local.select.value = "primary";
+            local.select.dispatchEvent(new Event("change"));
+            await vi.waitFor(() => expect(bridge.setSettingValue).toHaveBeenCalledWith(MODEL_TIER_OVERRIDE_SETTING_KEY, "primary"));
+            await vi.waitFor(() => expect(local.warning.hidden).toBe(false));
+            expect(local.warning.textContent).toContain("Primary override");
+            expect(local.warning.dataset.selection).toBe("primary");
+            local.select.value = "fallback";
+            local.select.dispatchEvent(new Event("change"));
+            await vi.waitFor(() => expect(bridge.setSettingValue).toHaveBeenCalledWith(MODEL_TIER_OVERRIDE_SETTING_KEY, "fallback"));
+            await vi.waitFor(() => expect(local.warning.dataset.selection).toBe("fallback"));
+            index = 1;
+            local.checkAgain.click();
+            await vi.waitFor(() => expect(local.banner.textContent).toContain("Below minimum"));
+            await vi.waitFor(() => expect(local.warning.textContent).toContain("Fallback override was rejected"));
+            expect(local.warning.dataset.overrideRejected).toBe("true");
+            index = 2;
+            local.checkAgain.click();
+            await vi.waitFor(() => expect(local.banner.textContent).toContain("Low disk"));
+            expect(local.warning.dataset.overrideApplied).toBe("true");
+            local.addSupervisor.click();
+            expect(root.querySelector<HTMLInputElement>('input[name="supervisor-endpoint"]')?.hidden).toBe(false);
+            expect(fakeDoc.activeElement).toBe(root.querySelector('input[name="supervisor-endpoint"]'));
+        } finally {
+            (globalThis as { document?: unknown }).document = previousDocument;
+        }
     });
 
     it("enforces strict MSA model ID allowlist and rejects unsafe inputs", () => {

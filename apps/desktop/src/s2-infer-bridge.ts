@@ -28,6 +28,7 @@ import {
     type LocalInferenceStatus,
     type VerifiedLocalInferenceResources,
 } from "./local-inference-bridge.js";
+import { ModelUpdater } from "./model-updater.js";
 
 export {
     getLocalInferenceSidecar,
@@ -224,6 +225,31 @@ export async function verifySidecarLicenseNotice(
     if (!foundOpenMdw) {
         throw new LocalInferenceError(`Sidecar LICENSE/NOTICE must declare ${OPENMDW_LICENSE_SPDX}`, "integrity");
     }
+}
+
+export async function dispatchModelUpdate(
+    userDataPath: string,
+    manifest: unknown,
+    config?: { features?: Record<string, unknown> },
+): Promise<unknown> {
+    if (!isMsaLocalSwitcherEnabled(config)) {
+        throw new LocalInferenceError("MSA local switcher is disabled by configuration", "acl");
+    }
+    const updater = new ModelUpdater({
+        root: path.join(resolveLocalInferenceCacheDir(userDataPath), "ota"),
+        publicKey: PACKAGED_MODEL_PIN_PUBLIC_KEY,
+        healthcheck: async (modelRoot) => {
+            await stopLocalInferenceSidecar();
+            const sidecar = getLocalInferenceSidecar(userDataPath, modelRoot);
+            const response = (await sidecar.dispatch({ action: "request", method: "bridge.ping" })) as { ok?: boolean };
+            return response?.ok === true;
+        },
+        afterRollback: async (modelRoot) => {
+            await stopLocalInferenceSidecar();
+            getLocalInferenceSidecar(userDataPath, modelRoot);
+        },
+    });
+    return updater.apply(manifest);
 }
 
 export async function dispatchS2InferRequest(

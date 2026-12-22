@@ -572,6 +572,41 @@ describe("factCheck IPC bridge", () => {
 
 const originalDispatchS2Infer = dispatchS2Infer.getMockImplementation();
 
+describe("hardware status IPC", () => {
+    it("returns the evaluated hardware status for a trusted renderer", async () => {
+        const trusted = { send };
+        (global as unknown as { mainWindow: unknown }).mainWindow = { webContents: trusted };
+        mockStore.get.mockImplementation((key: string) => (key === "modelTierOverride" ? "fallback" : undefined));
+
+        const status = await ipcHandlers["s2Infer:hardwareStatus"]({
+            sender: trusted,
+            senderFrame: { url: "vector://vector/webapp/" },
+        });
+        expect(status).toEqual(
+            expect.objectContaining({
+                tier: expect.stringMatching(/^(primary|fallback|disabled)$/),
+                detectedTier: expect.stringMatching(/^(primary|fallback|disabled)$/),
+                effectiveTier: expect.stringMatching(/^(primary|fallback|disabled)$/),
+                reason: expect.stringMatching(/^(ok|fallback-active|below-minimum|low-disk|probe-failed)$/),
+                overrideApplied: expect.any(Boolean),
+                overrideRejected: expect.any(Boolean),
+            }),
+        );
+        expect(status).not.toHaveProperty("targetDir");
+    });
+
+    it("rejects an untrusted sender", async () => {
+        const trusted = { send };
+        (global as unknown as { mainWindow: unknown }).mainWindow = { webContents: trusted };
+        await expect(
+            ipcHandlers["s2Infer:hardwareStatus"]({
+                sender: trusted,
+                senderFrame: { url: "https://attacker.example/" },
+            }),
+        ).rejects.toThrow("Invalid IPC sender");
+    });
+});
+
 describe("supervisor endpoint IPC forwarding", () => {
     afterEach(() => {
         dispatchS2Infer.mockImplementation(originalDispatchS2Infer!);

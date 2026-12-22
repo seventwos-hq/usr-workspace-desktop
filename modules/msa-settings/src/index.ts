@@ -14,6 +14,28 @@ export const MSA_SWITCHER_FEATURE_FLAG = "feature_msa_local_switcher";
 export const MSA_MODEL_SETTING_KEY = "Electron.msaModel";
 export const SUPERVISOR_MODEL_SETTING_KEY = "Electron.supervisorModel";
 export const SUPERVISOR_ENDPOINT_SETTING_KEY = "Electron.supervisorEndpoint";
+export const MODEL_TIER_OVERRIDE_SETTING_KEY = "Electron.modelTierOverride";
+
+export type ModelTierOverride = "auto" | "primary" | "fallback";
+export interface HardwareStatus {
+    tier: "primary" | "fallback" | "disabled";
+    detectedTier: "primary" | "fallback" | "disabled";
+    effectiveTier: "primary" | "fallback" | "disabled";
+    reason: "ok" | "fallback-active" | "below-minimum" | "low-disk" | "probe-failed";
+    overrideApplied: boolean;
+    overrideRejected: boolean;
+    totalRamBytes: number | null;
+    freeRamBytes: number | null;
+    freeDiskBytes: number | null;
+    gpuBackend: "metal" | "cuda" | "vulkan" | "none" | null;
+    requirements: {
+        minimumTotalRamBytes: number;
+        primaryTotalRamBytes: number;
+        primaryFreeRamBytes: number;
+        minimumFreeDiskBytes: number;
+    };
+}
+
 
 export const SUPERVISOR_MODEL_PRESETS = [
     "msa-small-int8",
@@ -51,6 +73,7 @@ const RAW_BASE_EXTENSIONS = [".safetensors", ".gguf", ".bin", ".pt", ".pth", ".c
 export interface ElectronSettingsBridge {
     getSettingValue(settingName: string): Promise<unknown>;
     setSettingValue(settingName: string, value: unknown): Promise<void>;
+    getS2InferHardwareStatus?(): Promise<HardwareStatus>;
 }
 
 export type MsaSettingsBridgeResolver = () => ElectronSettingsBridge | null;
@@ -184,6 +207,139 @@ export function createSupervisorPickerConfig(model: unknown, endpoint: unknown):
     };
 }
 
+const GIB = 1024 ** 3;
+
+function formatGiB(bytes: number | null): string {
+    return bytes === null ? "Unavailable" : `${(bytes / GIB).toFixed(1)} GiB`;
+}
+
+export function validateModelTierOverride(value: unknown): ModelTierOverride {
+    return value === "primary" || value === "fallback" ? value : "auto";
+}
+
+export interface LocalAiSettingsElements {
+    host: HTMLElement;
+    select: HTMLSelectElement;
+    warning: HTMLElement;
+    banner: HTMLElement;
+    checkAgain: HTMLButtonElement;
+    addSupervisor: HTMLButtonElement;
+}
+
+export function createLocalAiSettings(root: ParentNode, bridge: ElectronSettingsBridge): LocalAiSettingsElements {
+    const host = document.createElement("section");
+    host.className = "msa-local-ai-settings";
+    host.setAttribute("aria-label", "Local AI");
+    const heading = document.createElement("h2");
+    heading.textContent = "Local AI";
+    const label = document.createElement("label");
+    label.textContent = "Hardware tier";
+    const select = document.createElement("select");
+    select.name = "local-ai-tier";
+    select.setAttribute("aria-label", "Hardware tier");
+    for (const [value, text] of [["auto", "Auto (default)"], ["primary", "Primary"], ["fallback", "Fallback"]]) {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = text;
+        select.append(option);
+    }
+    label.append(select);
+    const warning = document.createElement("p");
+    warning.className = "msa-local-ai-settings__warning";
+    warning.setAttribute("role", "alert");
+    warning.hidden = true;
+    const banner = document.createElement("div");
+    banner.className = "msa-local-ai-settings__banner";
+    banner.setAttribute("role", "status");
+    banner.hidden = true;
+    const bannerText = document.createElement("p");
+    const actions = document.createElement("div");
+    actions.className = "msa-local-ai-settings__actions";
+    const checkAgain = document.createElement("button");
+    checkAgain.type = "button";
+    checkAgain.textContent = "Check again";
+    const addSupervisor = document.createElement("button");
+    addSupervisor.type = "button";
+    addSupervisor.textContent = "Add Supervisor endpoint";
+    actions.append(checkAgain, addSupervisor);
+    banner.append(bannerText, actions);
+    host.append(heading, label, warning, banner);
+    root.prepend(host);
+
+    const renderStatus = (status: HardwareStatus): void => {
+        const required = status.detectedTier === "fallback"
+            ? `Primary requires ${formatGiB(status.requirements.primaryTotalRamBytes)} total RAM and either an accelerator or ${formatGiB(status.requirements.primaryFreeRamBytes)} free RAM.`
+            : `Local AI requires at least ${formatGiB(status.requirements.minimumTotalRamBytes)} total RAM and ${formatGiB(status.requirements.minimumFreeDiskBytes)} free disk.`;
+        const detected = `Detected: ${formatGiB(status.totalRamBytes)} total RAM, ${formatGiB(status.freeRamBytes)} free RAM, ${formatGiB(status.freeDiskBytes)} free disk, GPU ${status.gpuBackend ?? "unavailable"}.`;
+        const titles: Record<HardwareStatus["reason"], string> = {
+            "ok": "Primary active",
+            "fallback-active": "Fallback active",
+            "below-minimum": "Below minimum",
+            "low-disk": "Low disk",
+            "probe-failed": "Hardware check unavailable",
+        };
+        const overrideName = select.value[0].toUpperCase() + select.value.slice(1);
+        const overrideProblem = status.overrideRejected
+            ? `${overrideName} override was rejected for this hardware configuration.`
+            : select.value === "primary" && status.detectedTier !== "primary"
+              ? "Primary override is above the detected capability."
+              : select.value === "fallback" && status.detectedTier === "disabled"
+                ? "Fallback override is below the minimum detected capability."
+                : "";
+        warning.hidden = overrideProblem.length === 0;
+        warning.textContent = warning.hidden ? "" : `${overrideProblem} ${detected} ${required}`;
+        warning.dataset.selection = select.value;
+        warning.dataset.overrideApplied = String(status.overrideApplied);
+        warning.dataset.overrideRejected = String(status.overrideRejected);
+        if (status.reason === "ok") {
+            banner.hidden = true;
+            bannerText.textContent = "";
+            return;
+        }
+        banner.hidden = false;
+        banner.dataset.state = status.reason;
+        bannerText.textContent = `${titles[status.reason]}. ${detected} ${required}`;
+    };
+    const checkStatus = async (): Promise<void> => {
+        checkAgain.disabled = true;
+        try {
+            if (!bridge.getS2InferHardwareStatus) throw new Error("Hardware status unavailable");
+            renderStatus(await bridge.getS2InferHardwareStatus());
+        } catch {
+            banner.hidden = false;
+            banner.dataset.state = "probe-failed";
+            bannerText.textContent = "Hardware check unavailable. Check again later or add a Supervisor endpoint.";
+        } finally {
+            checkAgain.disabled = false;
+        }
+    };
+    select.addEventListener("change", () => {
+        void bridge.setSettingValue(MODEL_TIER_OVERRIDE_SETTING_KEY, validateModelTierOverride(select.value))
+            .then(checkStatus)
+            .catch(() => {
+                warning.hidden = false;
+                warning.textContent = "Unable to save hardware tier override";
+            });
+    });
+    checkAgain.addEventListener("click", () => void checkStatus());
+    addSupervisor.addEventListener("click", () => {
+        const picker = root.querySelector<HTMLElement>(".msa-supervisor-picker");
+        const endpoint = picker?.querySelector<HTMLInputElement>('input[name="supervisor-endpoint"]');
+        const model = picker?.querySelector<HTMLSelectElement>('select[name="supervisor-model"]');
+        if (model) {
+            model.value = "custom";
+            model.dispatchEvent(new Event("change"));
+        }
+        picker?.scrollIntoView({ block: "center" });
+        endpoint?.focus();
+    });
+    void bridge.getSettingValue(MODEL_TIER_OVERRIDE_SETTING_KEY)
+        .then((value) => { select.value = validateModelTierOverride(value); })
+        .catch(() => { select.value = "auto"; })
+        .then(checkStatus);
+    return { host, select, warning, banner, checkAgain, addSupervisor };
+}
+
 export interface SupervisorPickerElements {
     host: HTMLElement;
     select: HTMLSelectElement;
@@ -313,6 +469,9 @@ export class MsaSettingsModule implements Module {
         this.active = true;
         setActiveModule(this);
         const bridge = getMsaSettingsBridge();
+        if (bridge && !this.api.rootNode.querySelector(".msa-local-ai-settings")) {
+            createLocalAiSettings(this.api.rootNode, bridge);
+        }
         if (bridge && !this.api.rootNode.querySelector(".msa-supervisor-picker")) {
             createSupervisorPicker(this.api.rootNode, bridge);
         }

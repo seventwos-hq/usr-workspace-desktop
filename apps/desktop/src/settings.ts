@@ -11,6 +11,7 @@ import * as tray from "./tray.js";
 import Store from "./store.js";
 import { AutoLaunch, type AutoLaunchState } from "./auto-launch.js";
 import { isTrustedAppSender } from "./ipc-sender.js";
+import { isModelTierOverride, type ModelTierOverride } from "./hardware-detect.js";
 
 interface Setting {
     read(): Promise<any>;
@@ -159,6 +160,18 @@ const Settings: Record<string, Setting> = {
         async write(value: unknown): Promise<void> {
             const validated = validateMsaModelId(value);
             Store.instance?.set("msaModel", validated ?? "");
+        },
+    },
+    "Electron.modelTierOverride": {
+        async read(): Promise<ModelTierOverride> {
+            const value = Store.instance?.get("modelTierOverride");
+            return isModelTierOverride(value) ? value : "auto";
+        },
+        async write(value: unknown): Promise<void> {
+            if (!isModelTierOverride(value)) {
+                throw new TypeError('Electron.modelTierOverride must be "auto", "primary", or "fallback"');
+            }
+            Store.instance?.set("modelTierOverride", value);
         },
     },
 };

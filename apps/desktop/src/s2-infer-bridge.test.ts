@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
     assertNoRawBaseArtifacts,
+    dispatchModelUpdate,
     dispatchS2InferRequest,
     getMaskedSupervisorApiKey,
     isMsaLocalSwitcherEnabled,
@@ -184,6 +185,69 @@ describe("s2-infer-bridge", () => {
         ).rejects.toThrow("MSA local switcher is disabled by configuration");
     });
 
+    it("dark-gates model updates unless feature_msa_local_switcher is explicitly true", async () => {
+        await expect(
+            dispatchModelUpdate("/tmp/unused", {}, { features: { feature_msa_local_switcher: false } }),
+        ).rejects.toThrow("MSA local switcher is disabled by configuration");
+    });
+
+    it("reloads the sidecar against the activated and restored model roots during OTA updates", async () => {
+        const userDataPath = "/tmp/s2-model-update";
+        const dispatch = vi.fn().mockResolvedValue({ ok: true });
+        const getSidecar = vi.fn(() => ({ dispatch }));
+        const stopSidecar = vi.fn().mockResolvedValue(undefined);
+
+        vi.doMock("./local-inference-bridge.js", async (importOriginal) => ({
+            ...(await importOriginal<typeof import("./local-inference-bridge.js")>()),
+            getLocalInferenceSidecar: getSidecar,
+            stopLocalInferenceSidecar: stopSidecar,
+        }));
+        vi.doMock("./model-updater.js", () => ({
+            ModelUpdater: class {
+                public constructor(
+                    private readonly options: {
+                        root: string;
+                        healthcheck: (modelRoot: string) => Promise<boolean>;
+                        afterRollback?: (modelRoot: string) => Promise<void>;
+                    },
+                ) {}
+
+                public async apply(manifest: { failHealthcheck?: boolean }): Promise<void> {
+                    const modelRoot = path.join(this.options.root, "current");
+                    if (manifest.failHealthcheck) {
+                        dispatch.mockResolvedValueOnce({ ok: false });
+                    }
+                    if (!(await this.options.healthcheck(modelRoot))) {
+                        await this.options.afterRollback?.(modelRoot);
+                    }
+                }
+            },
+        }));
+        vi.resetModules();
+
+        try {
+            const { dispatchModelUpdate } = await import("./s2-infer-bridge.js");
+            const modelRoot = path.join(userDataPath, "local-inference", "cache", "models", "ota", "current");
+
+            await dispatchModelUpdate(userDataPath, {}, { features: { feature_msa_local_switcher: true } });
+            expect(getSidecar).toHaveBeenCalledWith(userDataPath, modelRoot);
+
+            getSidecar.mockClear();
+            await dispatchModelUpdate(
+                userDataPath,
+                { failHealthcheck: true },
+                { features: { feature_msa_local_switcher: true } },
+            );
+            expect(getSidecar).toHaveBeenCalledTimes(2);
+            expect(getSidecar).toHaveBeenNthCalledWith(1, userDataPath, modelRoot);
+            expect(getSidecar).toHaveBeenNthCalledWith(2, userDataPath, modelRoot);
+            expect(stopSidecar).toHaveBeenCalledTimes(3);
+        } finally {
+            vi.doUnmock("./model-updater.js");
+            vi.doUnmock("./local-inference-bridge.js");
+            vi.resetModules();
+        }
+    });
     it("rejects raw base model weights and raw-base artifact names", () => {
         expect(() => assertNoRawBaseArtifacts(["s2-infer-bridge", "models.lock", "LICENSE", "NOTICE"])).not.toThrow();
 

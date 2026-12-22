@@ -14,6 +14,7 @@ import type { ConfigOptions } from "./config.js" with { "resolution-mode": "impo
 import type { LocalInferenceRequest, LocalInferenceStatus } from "./local-inference-bridge.js" with {
     "resolution-mode": "import",
 };
+import type { HardwareStatus } from "./hardware-detect.js" with { "resolution-mode": "import" };
 import type { WhisperProgress, WhisperStatus } from "./whisper.js" with { "resolution-mode": "import" };
 import type { FactCheckItem, FactCheckVerdict } from "./factcheck.js" with { "resolution-mode": "import" };
 import { installDataSaverPolicy, type DataSaverPolicyInput } from "./data-saver-policy.cjs";
@@ -47,6 +48,7 @@ const CHANNELS = [
     "whisper:cancel",
     "whisper:deleteModel",
     "whisper:progress",
+    "s2Infer:hardwareStatus",
     "factCheck:verifyItem",
 ];
 
@@ -175,6 +177,10 @@ contextBridge.exposeInMainWorld("electron", {
             ipcRenderer.on("whisper:progress", wrapped);
             return () => ipcRenderer.removeListener("whisper:progress", wrapped);
         },
+    },
+
+    async getS2InferHardwareStatus(): Promise<HardwareStatus> {
+        return ipcRenderer.invoke("s2Infer:hardwareStatus");
     },
 
     async getVerifiedTheme(sessionKey?: string): Promise<unknown> {

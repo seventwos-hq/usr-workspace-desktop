@@ -47,6 +47,22 @@ describe("settings IPC security", () => {
         global.mainWindow = { webContents: trustedWc } as never;
     });
 
+    it("validates and defaults Electron.modelTierOverride", async () => {
+        delete storeState.modelTierOverride;
+        expect(await handlers["getSettingValue"](trustedEv, "Electron.modelTierOverride")).toBe("auto");
+
+        for (const value of ["auto", "primary", "fallback"]) {
+            await handlers["setSettingValue"](trustedEv, "Electron.modelTierOverride", value);
+            expect(await handlers["getSettingValue"](trustedEv, "Electron.modelTierOverride")).toBe(value);
+        }
+
+        await expect(handlers["setSettingValue"](trustedEv, "Electron.modelTierOverride", "invalid")).rejects.toThrow(
+            "Electron.modelTierOverride",
+        );
+        storeState.modelTierOverride = "tampered";
+        expect(await handlers["getSettingValue"](trustedEv, "Electron.modelTierOverride")).toBe("auto");
+    });
+
     it("rejects setSettingValue from an untrusted sender or frame", async () => {
         await expect(
             handlers["setSettingValue"](
